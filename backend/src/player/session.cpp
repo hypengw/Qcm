@@ -5,11 +5,11 @@ import :player.session;
 import :player.process;
 import :player.queue;
 import :player.preferences;
-import :player.radio_resume;
 import qcm.backend.player.integration;
 import :api.radio;
 import :db.database;
 import :db.query.player;
+import :db.state.playback_resume;
 import :db.state.playlog;
 import :db.timestamp;
 import :event;
@@ -25,8 +25,6 @@ using rstd::collections::BTreeMap;
 using rstd::path::PathBuf;
 using rstd::sync::Arc;
 using rstd::sync::Weak;
-using rstd::time::Duration;
-using rstd::time::Instant;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 namespace ipc  = qcm::player_ipc;
@@ -61,93 +59,6 @@ void PlayerSession::save_preferences() {
         saved_preferences_ = preferences;
 }
 
-void PlayerSession::save_radio_resume(bool force) {
-    if (radio_resume_file_.is_none()) return;
-    if (! force && last_radio_checkpoint_.is_some() &&
-        last_radio_checkpoint_->elapsed() < Duration::from_secs(u64(15)))
-        return;
-    auto                current = queue_.current_entry_id();
-    Option<RadioResume> snapshot;
-    if (radio_session_.is_some() && current.is_some()) {
-        auto     index = usize(static_cast<rstd::size_t>(queue_.current_index().to_primitive()));
-        auto     begin = index > usize() ? index - usize(1) : usize();
-        auto     end   = (begin + RadioResume::max_songs).min(queue_.ids().len());
-        Vec<i64> songs;
-        for (auto i = begin; i < end; ++i) songs.push(i64(queue_.ids()[i]));
-        auto position = resume_position_.is_some() && resume_position_->entry == *current
-                            ? resume_position_->milliseconds
-                        : source_entry_id_ == current ? state_.position_ms
-                                                      : i64();
-        snapshot =
-            capture_radio_resume(*providers_.get(),
-                                 *radios_,
-                                 radio_session_->id(),
-                                 rstd::move(songs),
-                                 i32(static_cast<rstd::int32_t>((index - begin).to_primitive())),
-                                 position.max(i64()));
-    }
-    last_radio_checkpoint_ = Some(Instant::now());
-    if (snapshot.is_none() && ! has_radio_resume_) return;
-    // A paused checkpoint does not need to be rewritten on unrelated player events.
-    if (! force && snapshot.is_some() && has_radio_resume_ && state_.playback_state != i32())
-        return;
-    auto result = snapshot.is_some() ? snapshot->save(radio_resume_file_->as_path())
-                                     : RadioResume::clear(radio_resume_file_->as_path());
-    if (result.is_err())
-        rstd::log::warn("cannot update radio resume: {}", result.unwrap_err());
-    else
-        has_radio_resume_ = snapshot.is_some();
-}
-
-auto PlayerSession::restore_radio() -> coro<empty> {
-    if (radio_resume_file_.is_none()) co_return empty {};
-    auto loaded = RadioResume::load(radio_resume_file_->as_path());
-    if (loaded.is_err()) {
-        rstd::log::warn("cannot load radio resume: {}", loaded.unwrap_err());
-        co_return empty {};
-    }
-    auto resume = rstd::move(loaded).unwrap();
-    if (resume.is_none()) co_return empty {};
-    has_radio_resume_ = true;
-    auto restored     = co_await restore_radio_page_async(
-        *providers_.get(), *radios_, coordinator_, db_.clone(), *resume);
-    if (restored.is_err()) {
-        rstd::log::warn("cannot restore radio queue: {}", restored.unwrap_err());
-        co_return empty {};
-    }
-    auto page = rstd::move(restored).unwrap();
-    if (page.is_none()) co_return empty {};
-    auto id =
-        resume->song_ids[usize(static_cast<rstd::size_t>(page->current_index.to_primitive()))];
-    auto track = co_await database_run(db_.clone(), [id](sqlito::Connection& db) {
-        return player_track(db, id);
-    });
-    auto lease = radios_->retain_for_playback(page->page.session_id.as_str());
-    if (track.is_err() || ! track->can_play || lease.is_none() || stopping_) {
-        co_await radios_->close(
-            *providers_.get(), coordinator_, db_.clone(), rstd::move(page->page.session_id));
-        co_return empty {};
-    }
-    (void)queue_.set_shuffle(false);
-    (void)queue_.set_loop_mode(LoopMode::None);
-    (void)queue_.set_random_mode(false);
-    auto replaced = queue_.replace(rstd::move(page->page.song_ids), page->current_index);
-    if (replaced.is_err()) {
-        co_await radios_->close(
-            *providers_.get(), coordinator_, db_.clone(), rstd::move(page->page.session_id));
-        co_return empty {};
-    }
-    radio_id_      = resume->queue_id;
-    radio_session_ = rstd::move(lease);
-    update_radio(page->page);
-    name_         = rstd::move(page->name);
-    track_        = Some(rstd::move(*track));
-    auto position = resume->position_ms.min(i64(i32::MAX.to_primitive()));
-    if (track_->duration > i64()) position = position.min(track_->duration);
-    resume_position_ = Some(ResumePosition { *queue_.current_entry_id(), position });
-    co_return empty {};
-}
-
 auto PlayerSession::publish(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
     -> coro<empty> {
     u64 state_revision {}, queue_revision {};
@@ -157,7 +68,6 @@ auto PlayerSession::publish(Weak<PlayerSession> weak, rstd::async::watch::Receiv
         if (! session || session->stopping_) co_return empty {};
         auto& owner = *session;
         owner.save_preferences();
-        owner.save_radio_resume(queue_revision != owner.queue_revision_);
         if (queue_revision != owner.queue_revision_) {
             queue_revision = owner.queue_revision_;
             if (owner.integration_.is_some())
@@ -305,6 +215,7 @@ auto PlayerSession::release_radio(Rc<ProviderRuntime> providers, Arc<RadioSessio
 
 auto PlayerSession::close_radio() -> coro<empty> {
     if (radio_id_ > i64()) {
+        ++radio_resume_revision_;
         (void)queue_.set_loop_mode(
             static_cast<LoopMode>(configured_preferences_.loop_mode.to_primitive()));
         (void)queue_.set_shuffle(configured_preferences_.shuffle);
@@ -389,6 +300,7 @@ auto PlayerSession::select_source(u64 intent) -> coro<ProcessResult<empty>> {
 }
 
 void PlayerSession::update_radio(const RadioPage& page) {
+    ++radio_resume_revision_;
     radio_exhausted_     = page.exhausted;
     radio_configuration_ = page.configuration.clone();
     radio_presentation_  = page.presentation.clone();
@@ -670,9 +582,10 @@ auto PlayerSession::queue_state() const -> wire::M_PlayerQueueMsg {
 }
 
 auto PlayerSession::start() -> coro<empty> {
+    Option<PathBuf> legacy_file;
     if (preferences_file_.is_some()) {
         if (auto parent = preferences_file_->as_path().parent())
-            radio_resume_file_ = Some(PathBuf::from(*parent).join("radio-resume.json"_str));
+            legacy_file = Some(PathBuf::from(*parent).join("radio-resume.json"_str));
         auto preferences = PlayerPreferences::load(preferences_file_->as_path());
         if (preferences.is_err()) {
             rstd::log::warn("cannot load playback preferences: {}", preferences.unwrap_err());
@@ -689,10 +602,12 @@ auto PlayerSession::start() -> coro<empty> {
     }
     (void)co_await ensure_process();
     if (stopping_) co_return empty {};
-    co_await restore_radio();
+    co_await restore_resume(rstd::move(legacy_file));
     if (stopping_) co_return empty {};
-    publisher_ = Some(AbortOnDropHandle<empty> {
+    publisher_     = Some(AbortOnDropHandle<empty> {
         rstd::async::spawn_local(publish(self_.clone(), changed_.subscribe())) });
+    resume_writer_ = Some(AbortOnDropHandle<empty> {
+        rstd::async::spawn_local(persist_resume(self_.clone(), changed_.subscribe())) });
     changed(true);
     co_return empty {};
 }
@@ -713,7 +628,6 @@ auto PlayerSession::shutdown() -> coro<empty> {
     desired_playing_ = false;
     ++intent_;
     save_preferences();
-    save_radio_resume(true);
     if (prefetch_.is_some()) {
         prefetch_->abort();
         (void)co_await rstd::move(*prefetch_);
@@ -724,6 +638,12 @@ auto PlayerSession::shutdown() -> coro<empty> {
         (void)co_await rstd::move(*publisher_);
         publisher_ = None();
     }
+    if (auto writer = resume_writer_.take()) {
+        // Let a submitted write acknowledge its cursor before the final checkpoint.
+        changed();
+        (void)co_await rstd::move(*writer);
+    }
+    co_await save_resume(true);
     if (auto integration = integration_.take()) co_await (*integration)->shutdown();
     if (auto process = process_.take()) co_await (*process)->shutdown();
     if (event_worker_.is_some()) {
@@ -851,8 +771,8 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
     }
     const bool grows = action == Action::v_PLAYER_QUEUE_ACTION_APPEND ||
                        action == Action::v_PLAYER_QUEUE_ACTION_INSERT_NEXT;
-    if (request.f_song_ids.len() > usize(100000) ||
-        (grows && queue_.ids().len() > usize(100000) - request.f_song_ids.len()))
+    if (request.f_song_ids.len() > PlaybackResume::max_songs ||
+        (grows && queue_.ids().len() > PlaybackResume::max_songs - request.f_song_ids.len()))
         co_return Err(ProcessError::internal("playback queue is too large"_str));
     PlayerQueueChange change = PlayerQueueChange::Unchanged;
     switch (action) {
@@ -892,7 +812,8 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
     case Action::v_PLAYER_QUEUE_ACTION_CLEAR:
         co_await close_radio();
         name_.clear();
-        change = rstd_co_try(queue_.clear(), ProcessError::internal(rstd::move(_e)));
+        change                = rstd_co_try(queue_.clear(), ProcessError::internal(rstd::move(_e)));
+        resume_needs_replace_ = true;
         break;
     case Action::v_PLAYER_QUEUE_ACTION_LOOP: {
         auto mode = request.f_loop_mode.to_primitive();

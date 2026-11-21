@@ -2,7 +2,7 @@ module;
 #include <rstd/macro.hpp>
 module qcm.backend;
 import :api.radio;
-import :player.radio_resume;
+import :db.state.playback_resume;
 import :provider.runtime;
 import :protocol.message;
 import :error;
@@ -940,9 +940,8 @@ auto continue_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions
         co_return Err(ProcessError::radio(RadioError::Invalid("radio operation timed out"_Str)));
     co_return Ok(rstd_co_try(rstd::move(next).unwrap()));
 }
-auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id,
-                          Vec<i64> song_ids, i32 current_index, i64 position_ms)
-    -> Option<RadioResume> {
+auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id)
+    -> Option<PlaybackResumeRadio> {
     auto session = sessions.snapshot(session_id);
     if (! session || session->checkpoint.is_none() ||
         runtime.call_snapshot(session->provider_id, session->instance, Some(u64(session->epoch)))
@@ -950,32 +949,34 @@ auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref
         return None();
     auto key = session->instance->session_key();
     if (key.is_none() || key->is_empty()) return None();
-    return Some(RadioResume { session->provider_id,
-                              rstd::move(*key),
-                              session->queue_id,
-                              session->native_id.clone(),
-                              rstd::move(song_ids),
-                              current_index,
-                              position_ms,
-                              session->checkpoint->clone() });
+    return Some(PlaybackResumeRadio { session->provider_id,
+                                      rstd::move(*key),
+                                      session->queue_id,
+                                      session->native_id.clone(),
+                                      session->checkpoint->clone() });
 }
 auto restore_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                               SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                              RadioResume& resume)
+                              const PlaybackResume& resume)
     -> rstd::async::coro<ProcessResult<Option<RestoredRadioPage>>> {
-    RadioOpenInput input { .queue_id = resume.queue_id };
+    if (resume.radio.is_none() || resume.current_index < i32() ||
+        usize(static_cast<rstd::size_t>(resume.current_index.to_primitive())) >=
+            resume.song_ids.len())
+        co_return Ok(None());
+    const auto&    radio = *resume.radio;
+    RadioOpenInput input { .queue_id = radio.queue_id };
     auto           plan = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), input));
-    if (plan.provider_id != resume.provider_id || plan.row.native_id != resume.queue_native_id)
+    if (plan.provider_id != radio.provider_id || plan.row.native_id != radio.queue_native_id)
         co_return Ok(None());
     auto key = plan.instance->session_key();
-    if (key.is_none() || *key != resume.provider_session_key) co_return Ok(None());
+    if (key.is_none() || *key != radio.provider_session_key) co_return Ok(None());
     auto call = runtime.call_snapshot(plan.provider_id, plan.instance, Some(plan.epoch));
     if (call.is_none() || sessions.is_stopped()) co_return Ok(None());
     auto context  = call->context(db.clone(), coordinator.clone());
     auto sync     = context.sync.clone();
     auto restored = co_await rstd::async::timeout(
         rstd::async::into_future(plan.instance.get()->restore_queue_async(
-            rstd::move(context), plan.row.native_id.clone(), resume.checkpoint.clone())),
+            rstd::move(context), plan.row.native_id.clone(), radio.checkpoint.clone())),
         Duration::from_secs(u64(5)));
     if (restored.is_err())
         co_return Err(ProcessError::radio(RadioError::Invalid("radio restore timed out"_Str)));
@@ -984,7 +985,7 @@ auto restore_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
     if (batch.is_none()) co_return Ok(None());
     RadioSession session;
     session.id                      = new_instance_id();
-    session.queue_id                = resume.queue_id;
+    session.queue_id                = radio.queue_id;
     session.native_id               = rstd::move(plan.row.native_id);
     session.provider_id             = plan.provider_id;
     session.state                   = batch->state.clone();

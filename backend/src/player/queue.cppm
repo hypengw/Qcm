@@ -34,6 +34,7 @@ class PlayerQueue {
     bool               shuffle_ {};
     bool               random_mode_ {};
     u64                revision_ {};
+    u64                content_revision_ {};
     u64                next_entry_id_ { 1 };
     Option<Mt19937_64> random_;
 
@@ -93,6 +94,7 @@ public:
         return Some<u64>(entry_ids_[unsigned_index(current_index_)]);
     }
     auto revision() const -> u64 { return revision_; }
+    auto content_revision() const -> u64 { return content_revision_; }
     auto loop_mode() const -> LoopMode { return loop_mode_; }
     auto shuffle() const -> bool { return shuffle_; }
     auto random_mode() const -> bool { return random_mode_; }

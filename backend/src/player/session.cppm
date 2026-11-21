@@ -44,6 +44,11 @@ class PlayerSession {
         u64 entry;
         i64 milliseconds;
     };
+    struct ResumeStamp {
+        u64 contents {}, radio {};
+        i32 index { -1 };
+        i64 position_ms {};
+    };
     struct PlaylogEntry {
         i64           id;
         Timestamp     timestamp;
@@ -71,6 +76,7 @@ class PlayerSession {
     rstd::async::Mutex<empty>           commands_ { empty {} };
     rstd::async::watch::Sender<u64>     changed_ { u64() };
     Option<AbortOnDropHandle<empty>>    publisher_;
+    Option<AbortOnDropHandle<empty>>    resume_writer_;
     Option<AbortOnDropHandle<empty>>    prefetch_;
     Option<Sender<PlayerEvent>>         event_input_;
     Option<AbortOnDropHandle<empty>>    event_worker_;
@@ -84,10 +90,12 @@ class PlayerSession {
     bool connected_ {}, process_failed_ {}, stopping_ {}, radio_exhausted_ {}, desired_playing_ {};
     String                      error_, name_;
     Option<RadioPlaybackLease>  radio_session_;
-    Option<PathBuf>             radio_resume_file_;
-    Option<rstd::time::Instant> last_radio_checkpoint_;
+    Option<PathBuf>             imported_radio_file_;
+    Option<rstd::time::Instant> last_resume_write_, last_resume_failure_;
     Option<ResumePosition>      resume_position_;
-    bool                        has_radio_resume_ {};
+    ResumeStamp                 saved_resume_;
+    u64                         radio_resume_revision_ {};
+    bool                        resume_needs_replace_ {}, resume_has_radio_ {};
     i64                         radio_id_ {};
     QueuePresentation           radio_presentation_;
     BTreeMap<String, String>    radio_configuration_;
@@ -95,8 +103,11 @@ class PlayerSession {
     void        changed(bool queue = false);
     void        report_error(String text);
     void        save_preferences();
-    void        save_radio_resume(bool force);
-    auto        restore_radio() -> coro<empty>;
+    auto        resume_stamp() const -> ResumeStamp;
+    auto        save_resume(bool flush = false) -> coro<empty>;
+    auto        restore_resume(Option<PathBuf> legacy_file) -> coro<empty>;
+    static auto persist_resume(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
+        -> coro<empty>;
     static auto publish(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
         -> coro<empty>;
     static auto receive_events(Weak<PlayerSession> weak, Receiver<PlayerEvent> input)

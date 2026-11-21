@@ -1,7 +1,8 @@
 module;
 #include <rstd/macro.hpp>
 export module qcm.backend:player.radio_resume;
-export import rstd;
+import :db.state.playback_resume;
+import rstd;
 import rstd.json;
 import rstd.serde;
 
@@ -11,27 +12,14 @@ using namespace rstd::literals;
 
 export namespace qcm::backend
 {
-struct RadioResume {
-    static constexpr usize max_songs { 16 };
-
-    i64      provider_id {};
-    String   provider_session_key;
-    i64      queue_id {};
-    String   queue_native_id;
-    Vec<i64> song_ids;
-    i32      current_index {};
-    i64      position_ms {};
-    String   checkpoint;
-
-    static auto load(ref<Path> file) -> Result<Option<RadioResume>, String>;
-    auto        save(ref<Path> file) const -> Result<empty, String>;
-    static auto clear(ref<Path> file) -> Result<empty, String>;
-};
+auto load_legacy_radio_resume(ref<Path> file) -> Result<Option<PlaybackResume>, String>;
+auto remove_legacy_radio_resume(ref<Path> file) -> Result<empty, String>;
 } // namespace qcm::backend
 
 namespace qcm::backend
 {
-struct [[pmacro::derive("serde::derive")]] RadioResumeFile {
+struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", decode_only)]]
+RadioResumeFile {
     u32      version;
     i64      provider_id;
     String   provider_session_key;
@@ -49,11 +37,11 @@ constexpr u32   resume_version { 1 };
 constexpr usize max_file_bytes { 64 * 1024 };
 using rstd::io::ErrorKind;
 
-auto validate(const RadioResume& value) -> Result<empty, String> {
+auto validate(const RadioResumeFile& value) -> Result<empty, String> {
     if (value.provider_id <= i64() || value.queue_id <= i64() ||
         value.provider_session_key.is_empty() || value.queue_native_id.is_empty())
         return Err("invalid radio provider or queue identifier"_Str);
-    if (value.song_ids.is_empty() || value.song_ids.len() > RadioResume::max_songs)
+    if (value.song_ids.is_empty() || value.song_ids.len() > PlaybackResumeRadio::max_songs)
         return Err("invalid radio resume song count"_Str);
     for (const auto& id : value.song_ids.as_slice())
         if (id <= i64()) return Err("invalid radio resume song identifier"_Str);
@@ -99,7 +87,7 @@ auto read_resume_bytes(ref<Path> file) -> rstd::io::Result<Vec<u8>> {
 }
 } // namespace
 
-auto RadioResume::load(ref<Path> file) -> Result<Option<RadioResume>, String> {
+auto load_legacy_radio_resume(ref<Path> file) -> Result<Option<PlaybackResume>, String> {
     auto bytes = read_resume_bytes(file);
     if (bytes.is_err()) {
         auto error = rstd::move(bytes).unwrap_err();
@@ -112,47 +100,20 @@ auto RadioResume::load(ref<Path> file) -> Result<Option<RadioResume>, String> {
                           rstd::format("cannot decode radio resume '{}': {}", file, _e));
     if (data.version != resume_version)
         return Err(rstd::format("unsupported radio resume version {} in '{}'", data.version, file));
-    RadioResume result { data.provider_id,
-                         rstd::move(data.provider_session_key),
-                         data.queue_id,
-                         rstd::move(data.queue_native_id),
-                         rstd::move(data.song_ids),
-                         data.current_index,
-                         data.position_ms,
-                         rstd::move(data.checkpoint) };
-    rstd_try(validate(result), rstd::format("invalid radio resume '{}': {}", file, _e));
-    return Ok(Some(rstd::move(result)));
+    rstd_try(validate(data), rstd::format("invalid radio resume '{}': {}", file, _e));
+    return Ok(
+        Some(PlaybackResume { {},
+                              rstd::move(data.song_ids),
+                              data.current_index,
+                              data.position_ms,
+                              Some(PlaybackResumeRadio { data.provider_id,
+                                                         rstd::move(data.provider_session_key),
+                                                         data.queue_id,
+                                                         rstd::move(data.queue_native_id),
+                                                         rstd::move(data.checkpoint) }) }));
 }
 
-auto RadioResume::save(ref<Path> file) const -> Result<empty, String> {
-    rstd_try(validate(*this), rstd::format("invalid radio resume '{}': {}", file, _e));
-    auto key_size    = provider_session_key.len();
-    auto native_size = queue_native_id.len();
-    if (key_size > max_file_bytes || native_size > max_file_bytes - key_size ||
-        checkpoint.len() > max_file_bytes - key_size - native_size)
-        return Err(rstd::format("radio resume '{}' exceeds 64 KiB", file));
-
-    auto output = rstd_try(rstd::json::encode(RadioResumeFile { resume_version,
-                                                                provider_id,
-                                                                provider_session_key.clone(),
-                                                                queue_id,
-                                                                queue_native_id.clone(),
-                                                                song_ids.clone(),
-                                                                current_index,
-                                                                position_ms,
-                                                                checkpoint.clone() }),
-                           rstd::format("cannot encode radio resume '{}': {}", file, _e));
-    if (output.len() > max_file_bytes)
-        return Err(rstd::format("radio resume '{}' exceeds 64 KiB", file));
-    if (auto parent = file.parent(); parent.is_some() && ! parent->as_os_str().is_empty())
-        rstd_try(rstd::fs::create_dir_all(*parent),
-                 rstd::format("cannot create radio resume directory '{}': {}", *parent, _e));
-    rstd_try(rstd::fs::write_atomic(file, output.as_str().as_bytes()),
-             rstd::format("cannot save radio resume '{}': {}", file, _e));
-    return Ok(empty {});
-}
-
-auto RadioResume::clear(ref<Path> file) -> Result<empty, String> {
+auto remove_legacy_radio_resume(ref<Path> file) -> Result<empty, String> {
     auto removed = rstd::fs::remove_file(file);
     if (removed.is_err()) {
         auto error = rstd::move(removed).unwrap_err();

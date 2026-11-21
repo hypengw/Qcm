@@ -9,7 +9,10 @@ standard = "c++23"
 name = "qcm-backend"
 module = "qcm.backend"
 archive = "qcm_backend"
-source-groups = ["resource-impl", "sync-batch-impl"]
+source-groups = ["player-impl", "resource-impl", "sync-batch-impl"]
+
+[source-groups.player-impl]
+sources = ["src/player/session_resume.cpp"]
 
 [source-groups.resource-impl]
 sources = [

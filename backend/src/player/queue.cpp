@@ -199,7 +199,7 @@ auto PlayerQueue::replace(Vec<i64> songs, i32 index) -> Result<PlayerQueueChange
     order_         = rstd::move(order);
     current_index_ = index;
     reset_history();
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(current_change(before));
 }
 
@@ -214,7 +214,7 @@ auto PlayerQueue::append(Vec<i64> songs) -> Result<PlayerQueueChange, String> {
     entry_ids_.extend_from_slice(entries.as_slice());
     order_.append(order);
     if (random_playback()) remaining_.append(entries);
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(PlayerQueueChange::Unchanged);
 }
 
@@ -236,7 +236,7 @@ auto PlayerQueue::insert_next(Vec<i64> songs) -> Result<PlayerQueueChange, Strin
         remaining_.extend_from_slice(entries.as_slice());
     }
     next_entry_id_ += u64(entries.len().to_primitive());
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(PlayerQueueChange::Unchanged);
 }
 
@@ -249,7 +249,7 @@ auto PlayerQueue::clear() -> Result<PlayerQueueChange, String> {
     order_.clear();
     current_index_ = i32(-1);
     reset_history();
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(current_change(before));
 }
 
@@ -308,7 +308,7 @@ auto PlayerQueue::remove(i32 index, i32 count) -> Result<PlayerQueueChange, Stri
     } else if (before.is_some()) {
         current_index_ = signed_index(position(entry_ids_.as_slice(), *before));
     }
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(current_change(before));
 }
 
@@ -342,7 +342,7 @@ auto PlayerQueue::move(i32 from, i32 to, i32 count) -> Result<PlayerQueueChange,
     if (! shuffle_) order_ = entry_ids_.clone();
     if (before.is_some())
         current_index_ = signed_index(position(entry_ids_.as_slice(), *before));
-    revision_ = revision;
+    content_revision_ = revision_ = revision;
     return Ok(PlayerQueueChange::Unchanged);
 }
 

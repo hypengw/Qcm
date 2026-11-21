@@ -6,7 +6,7 @@ import :provider.queue;
 import :provider.runtime;
 import :db.sync.run;
 import :error;
-import :player.radio_resume;
+import :db.state.playback_resume;
 import :radio.error;
 import rstd;
 import sqlito;
@@ -178,12 +178,11 @@ auto continue_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions
                                SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
                                String session_id, Vec<i64> current_song_ids)
     -> rstd::async::coro<ProcessResult<RadioPage>>;
-auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id,
-                          Vec<i64> song_ids, i32 current_index, i64 position_ms)
-    -> Option<RadioResume>;
+auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id)
+    -> Option<PlaybackResumeRadio>;
 auto restore_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                               SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                              RadioResume& resume)
+                              const PlaybackResume& resume)
     -> rstd::async::coro<ProcessResult<Option<RestoredRadioPage>>>;
 auto next_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
                       SyncCoordinator& coordinator, sqlito::ExecutorHandle db, i32 request_id,

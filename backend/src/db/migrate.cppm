@@ -247,6 +247,23 @@ constexpr auto plugin_state = array<ref<str>, 1> { "CREATE TABLE plugin_installa
                                                    "namespace TEXT PRIMARY KEY NOT NULL,"
                                                    "revision BIGINT NOT NULL CHECK(revision > 0),"
                                                    "data TEXT NOT NULL)"_str };
+constexpr auto playback_resume = array<ref<str>, 2> {
+    "CREATE TABLE playback_resume("
+    "id INTEGER PRIMARY KEY CHECK(id=1),"
+    "name TEXT NOT NULL CHECK(length(CAST(name AS BLOB)) <= 65536),"
+    "current_index INTEGER NOT NULL CHECK(current_index >= -1),"
+    "position_ms INTEGER NOT NULL CHECK(position_ms >= 0),"
+    "provider_id INTEGER, provider_session_key TEXT, queue_id INTEGER, queue_native_id TEXT,"
+    "checkpoint TEXT,"
+    "CHECK((provider_id IS NULL) = (provider_session_key IS NULL) AND "
+    "(provider_id IS NULL) = (queue_id IS NULL) AND "
+    "(provider_id IS NULL) = (queue_native_id IS NULL) AND "
+    "(provider_id IS NULL) = (checkpoint IS NULL)),"
+    "CHECK(length(CAST(provider_session_key AS BLOB)) + length(CAST(queue_native_id AS BLOB)) + "
+    "length(CAST(checkpoint AS BLOB)) <= 65536))"_str,
+    "CREATE TABLE playback_resume_entry("
+    "ordinal INTEGER PRIMARY KEY CHECK(ordinal >= 0), song_id INTEGER NOT NULL)"_str
+};
 constexpr auto cache_tables =
     array<ref<str>, 2> { "CREATE TABLE IF NOT EXISTS cache("
                          "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,"
@@ -277,8 +294,8 @@ constexpr auto cache_blocks =
                          "CREATE UNIQUE INDEX IF NOT EXISTS cache_block_source_key_block_index "
                          "ON cache_block(source_key, block_index)"_str };
 
-auto table() -> array<Migration, 10> {
-    return array<Migration, 10> {
+auto table() -> array<Migration, 11> {
+    return array<Migration, 11> {
         Migration { "m20220101_000004_create_provider_table"_str, provider.as_slice() },
         Migration { "m20220101_000005_create_library_table"_str, library.as_slice() },
         Migration { "m20250824_000001_create_table"_str, main_tables.as_slice() },
@@ -289,6 +306,7 @@ auto table() -> array<Migration, 10> {
         Migration { "m20261019_000001_provider_settings"_str, provider_settings.as_slice() },
         Migration { "m20261019_000002_network_proxies"_str, network_proxies.as_slice() },
         Migration { "m20261104_000001_plugin_installation_state"_str, plugin_state.as_slice() },
+        Migration { "m20261121_000001_playback_resume"_str, playback_resume.as_slice() },
     };
 }
 auto cache_table() -> array<Migration, 2> {

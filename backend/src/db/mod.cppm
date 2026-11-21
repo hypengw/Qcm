@@ -10,4 +10,5 @@ export import :db.migrate;
 export import :db.sync.run;
 export import :db.sync.state;
 export import :db.state.playlog;
+export import :db.state.playback_resume;
 export import :db.sync_batch;
