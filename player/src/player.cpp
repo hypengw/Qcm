@@ -224,7 +224,7 @@ void Player::report_seeked(int64_t value) {
     if (! cancelled()) notify.seeked(seek_token, value);
 }
 
-void Player::open_source(ref<str> source) {
+void Player::open_source(ref<str> source, double position_ms) {
     send(notify::info::duration(0));
     if (source.is_empty() || cancelled()) {
         busy(false);
@@ -250,6 +250,15 @@ void Player::open_source(ref<str> source) {
         info.duration_seconds.is_some()
             ? static_cast<int64_t>((*info.duration_seconds).to_primitive() * 1000)
             : 0));
+    if (position_ms > 0 && info.seekable) {
+        auto target = rn::f64(position_ms / 1000);
+        if (info.duration_seconds.is_some()) target = target.min(*info.duration_seconds);
+        if (target > rn::f64() && ! (*decoder)->seek_to(target)) {
+            if (! cancelled()) fail("failed to restore media position"_str);
+            return;
+        }
+        position(static_cast<int64_t>(target.to_primitive() * 1000));
+    }
     if (! open_device()) {
         fail("failed to open audio device"_str);
         return;
@@ -335,7 +344,7 @@ void Player::command(Command command) {
         stop_media();
         media_io       = rn::move(command.media_io);
         current_source = rn::move(command.source);
-        open_source(current_source);
+        open_source(current_source, command.value);
         break;
     case CommandKind::Play: set_playing(true); break;
     case CommandKind::Pause: set_playing(false); break;
@@ -505,8 +514,8 @@ auto Player::process_actions() -> coro<void> {
     if (worker.is_some()) (void)rn::move(worker.take()).unwrap().join();
 }
 void Player::set_source(ref<str> value, Option<Box<dyn<wa::MediaIo>>> io, uint64_t token,
-                        bool autoplay) {
-    submit(CommandKind::Source, String::make(value), 0, rn::move(io), token, autoplay);
+                        bool autoplay, double position_ms) {
+    submit(CommandKind::Source, String::make(value), position_ms, rn::move(io), token, autoplay);
 }
 void Player::play(uint64_t token) { submit(CommandKind::Play, {}, 0, {}, token); }
 void Player::pause(uint64_t token) { submit(CommandKind::Pause, {}, 0, {}, token); }

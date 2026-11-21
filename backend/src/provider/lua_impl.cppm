@@ -43,6 +43,7 @@ struct LuaImpl {
     Option<luato::FunctionHandle> queue_definition;
     Option<luato::FunctionHandle> open_queue;
     Option<luato::FunctionHandle> next_queue;
+    Option<luato::FunctionHandle> restore_queue;
     Option<luato::FunctionHandle> close_queue;
     luato::FunctionHandle         favorite;
     Option<luato::FunctionHandle> qr;
@@ -101,6 +102,7 @@ struct LuaImpl {
             .queue_definition = rstd::move(queue_definition),
             .open_queue       = rstd::move(open_queue),
             .next_queue       = rstd::move(next_queue),
+            .restore_queue    = rstd_try(optional_lua_function(table, "restore_queue"_str)),
             .close_queue      = rstd::move(close_queue),
             .favorite         = rstd_try(required_lua_function(table, "favorite"_str)),
             .qr               = table.get_function("qr"_str).ok(),

@@ -41,7 +41,7 @@ public:
     void seek(int64_t, uint64_t token = 0);
 
     void set_source(ref<str>, Option<Box<dyn<wa::MediaIo>>> io = {}, uint64_t token = 0,
-                    bool autoplay = true);
+                    bool autoplay = true, double position_ms = 0);
 
     auto volume() const -> float;
     void set_volume(float, uint64_t token = 0);
@@ -78,23 +78,23 @@ private:
     void submit(CommandKind kind, String source = {}, double value = 0,
                 Option<Box<dyn<wa::MediaIo>>> io = {}, uint64_t token = 0, bool autoplay = true);
     bool cancelled() const;
-    static bool                                     interrupt(void* self) noexcept;
-    void                                            send(notify::info info);
-    void                                            busy(bool value);
-    void                                            state(PlayState value);
-    void                                            position(int64_t value);
-    void                                            stop_device();
-    void                                            stop_media();
-    bool                                            open_device();
-    void                                            fail(ref<str> message, uint64_t token = 0);
-    void                                            report_seeked(int64_t position);
-    void                                            open_source(ref<str> source);
-    void                                            set_playing(bool value);
-    void                                            seek_media(double milliseconds);
-    void                                            command(Command command);
-    void                                            tick();
-    void                                            run();
-    Notifier                                        notify;
+    static bool interrupt(void* self) noexcept;
+    void        send(notify::info info);
+    void        busy(bool value);
+    void        state(PlayState value);
+    void        position(int64_t value);
+    void        stop_device();
+    void        stop_media();
+    bool        open_device();
+    void        fail(ref<str> message, uint64_t token = 0);
+    void        report_seeked(int64_t position);
+    void        open_source(ref<str> source, double position_ms = 0);
+    void        set_playing(bool value);
+    void        seek_media(double milliseconds);
+    void        command(Command command);
+    void        tick();
+    void        run();
+    Notifier    notify;
     tuple<Receiver, CompletionQueueHandle<Command>> actions;
     tuple<Done, CompletionQueueHandle<bool>>        done;
     Mutex<empty>                                    ingress;

@@ -89,6 +89,9 @@ public:
                                   QueueOpenRequest request) -> coro<ProviderResult<RadioBatch>>;
     virtual auto next_queue_async(ProviderContext context, String native_id,
                                   QueueNextRequest request) -> coro<ProviderResult<RadioBatch>>;
+    // Reconstruct queue state and metadata without fetching songs.
+    virtual auto restore_queue_async(ProviderContext context, String native_id, String checkpoint)
+        -> coro<ProviderResult<Option<RadioBatch>>>;
     virtual auto legacy_queue_async(ProviderContext, String, Vec<String>, QueueConfiguration)
         -> coro<ProviderResult<RadioBatch>>;
     virtual auto close_queue_async(ProviderContext, String, String) -> coro<ProviderResult<empty>>;

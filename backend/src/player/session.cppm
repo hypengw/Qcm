@@ -40,6 +40,10 @@ class PlayerSession {
         u64  intent, epoch;
         bool ended;
     };
+    struct ResumePosition {
+        u64 entry;
+        i64 milliseconds;
+    };
     struct PlaylogEntry {
         i64           id;
         Timestamp     timestamp;
@@ -78,15 +82,21 @@ class PlayerSession {
     u64  state_revision_ {}, queue_revision_ {}, epoch_ {}, process_generation_ {}, command_id_ {};
     u64  sequence_ {}, ended_serial_ {}, seek_serial_ {}, intent_ {};
     bool connected_ {}, process_failed_ {}, stopping_ {}, radio_exhausted_ {}, desired_playing_ {};
-    String                   error_, name_, radio_session_;
-    i64                      radio_id_ {};
-    u64                      radio_version_ {};
-    QueuePresentation        radio_presentation_;
-    BTreeMap<String, String> radio_configuration_;
+    String                      error_, name_;
+    Option<RadioPlaybackLease>  radio_session_;
+    Option<PathBuf>             radio_resume_file_;
+    Option<rstd::time::Instant> last_radio_checkpoint_;
+    Option<ResumePosition>      resume_position_;
+    bool                        has_radio_resume_ {};
+    i64                         radio_id_ {};
+    QueuePresentation           radio_presentation_;
+    BTreeMap<String, String>    radio_configuration_;
 
     void        changed(bool queue = false);
     void        report_error(String text);
     void        save_preferences();
+    void        save_radio_resume(bool force);
+    auto        restore_radio() -> coro<empty>;
     static auto publish(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
         -> coro<empty>;
     static auto receive_events(Weak<PlayerSession> weak, Receiver<PlayerEvent> input)
@@ -101,7 +111,7 @@ class PlayerSession {
     auto        close_radio() -> coro<empty>;
     auto        clear_source(u64 intent) -> coro<ProcessResult<empty>>;
     auto        select_source(u64 intent) -> coro<ProcessResult<empty>>;
-    void        adopt_radio(const p_qcm::p_msg::p_model::M_QueueSession& session);
+    void        update_radio(const RadioPage& page);
     auto        next_radio() -> coro<ProcessResult<empty>>;
     static auto prefetch(Weak<PlayerSession> weak) -> coro<empty>;
     void        maybe_prefetch(bool force = false);

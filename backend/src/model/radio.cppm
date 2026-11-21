@@ -91,5 +91,8 @@ struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", rename
     QueuePresentation presentation;
     [[pmacro::helper("serde::derive", default)]]
     bool exhausted {};
+    // Provider-owned resume data, separate from runtime state and free of credentials.
+    [[pmacro::helper("serde::derive", default)]]
+    Option<String> checkpoint;
 };
 } // namespace qcm::backend

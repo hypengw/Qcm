@@ -106,6 +106,11 @@ auto Provider::next_queue_async(ProviderContext context, String native_id, Queue
     co_return Ok(rstd::move(result));
 }
 
+auto Provider::restore_queue_async(ProviderContext, String, String)
+    -> coro<ProviderResult<Option<RadioBatch>>> {
+    co_return Ok(None());
+}
+
 auto Provider::legacy_queue_async(ProviderContext, String, Vec<String>, QueueConfiguration)
     -> coro<ProviderResult<RadioBatch>> {
     co_return Err(ProviderError::NotImplemented());

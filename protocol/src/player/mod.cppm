@@ -24,7 +24,7 @@ struct Command {
     u64    id {}, epoch {};
     Action action { Action::Snapshot };
     String source;
-    double value {};
+    double value {}; // Source and Seek use milliseconds.
     bool   autoplay { true };
 
     auto clone() const -> Command {

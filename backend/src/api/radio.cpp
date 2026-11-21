@@ -2,6 +2,7 @@ module;
 #include <rstd/macro.hpp>
 module qcm.backend;
 import :api.radio;
+import :player.radio_resume;
 import :provider.runtime;
 import :protocol.message;
 import :error;
@@ -36,6 +37,9 @@ namespace qcm::backend
 {
 auto radio_now() -> i64 {
     return i64(Instant::now().duration_since_epoch().as_millis().to_primitive());
+}
+static auto radio_idle_expired(const RadioSession& session, i64 now) -> bool {
+    return session.playback_owner.expired() && now - session.touched >= i64(30 * 60 * 1000);
 }
 enum class RadioOperationIdStatus
 {
@@ -138,9 +142,21 @@ auto RadioSessions::snapshot(ref<str> id) -> RadioSessionHandle {
     if (found.is_none()) return {};
     const auto& session = **found;
     if (session->status == RadioSessionStatus::Active &&
-        radio_now() - session->touched < i64(30 * 60 * 1000))
+        ! radio_idle_expired(*session, radio_now()))
         return session.clone();
     return {};
+}
+
+auto RadioSessions::retain_for_playback(ref<str> id) -> Option<RadioPlaybackLease> {
+    auto session = snapshot(id);
+    if (! session) return None();
+    auto owner = session->playback_owner.upgrade();
+    if (owner.is_none()) {
+        auto lease                    = make_rc<empty>();
+        session.get()->playback_owner = lease.downgrade();
+        owner                         = Some(rstd::move(lease));
+    }
+    return Some(RadioPlaybackLease(session->id.clone(), rstd::move(owner).unwrap()));
 }
 
 auto RadioSessions::peek(ref<str> id) -> RadioSessionHandle {
@@ -226,16 +242,22 @@ struct RadioOpenPlan {
     u64                epoch {};
     Option<QueueInput> input;
 };
+auto radio_open_reason(i32 value) -> ProcessResult<QueueOpenReason> {
+    switch (value.to_primitive()) {
+    case 0: return Ok(QueueOpenReason::Initial);
+    case 1: return Ok(QueueOpenReason::Reconfigure);
+    case 2: return Ok(QueueOpenReason::Restart);
+    default: return Err(ProcessError::MissingFields("invalid radio reason"_Str));
+    }
+}
 static auto prepare_radio_open(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
-                               const p_qcm::p_msg::M_OpenQueueReq& entry)
+                               const RadioOpenInput& entry)
     -> rstd::async::coro<Result<RadioOpenPlan, ProcessError>> {
-    if (entry.f_queue_id.is_none())
-        co_return Err(ProcessError::MissingFields(String::make("queue_id"_str)));
-    if ((*entry.f_queue_id)->f_value <= i64())
-        co_return Err(ProcessError::WrongId(rstd::format("{}", (*entry.f_queue_id)->f_value)));
+    if (entry.queue_id <= i64())
+        co_return Err(ProcessError::WrongId(rstd::format("{}", entry.queue_id)));
     auto queue = rstd_co_try(
         co_await database_run(db.clone(),
-                              [queue_id = (*entry.f_queue_id)->f_value](
+                              [queue_id = entry.queue_id](
                                   sqlito::Connection& connection) -> ProcessResult<RadioQueueRow> {
                                   auto row = rstd_try(radio_queue_row(connection, queue_id));
                                   if (row.is_none()) return Err(ProcessError::NotFound());
@@ -250,12 +272,10 @@ static auto prepare_radio_open(ProviderRuntime& runtime, sqlito::ExecutorHandle 
     auto epoch = plan.instance->session_epoch();
     if (epoch.is_none()) co_return Err(ProcessError::radio(RadioError::Expired()));
     plan.epoch = *epoch;
-    if (entry.f_reason < i32() || entry.f_reason > i32(2))
-        co_return Err(ProcessError::MissingFields(String::make("invalid radio reason"_str)));
-    if (entry.f_input_id != i64()) {
+    if (entry.input_id != i64()) {
         plan.input = Some(rstd_co_try(co_await database_run(
             db.clone(),
-            [input_id = entry.f_input_id, provider_id = plan.provider_id](
+            [input_id = entry.input_id, provider_id = plan.provider_id](
                 sqlito::Connection& connection) -> ProcessResult<QueueInput> {
                 auto item = read_item_by_id(connection, input_id);
                 if (item.is_err())
@@ -378,7 +398,7 @@ auto RadioSessions::release_selected(ProviderRuntime& runtime, SyncCoordinator& 
                 auto epoch = session->instance ? session->instance->session_epoch() : Option<u64>();
                 if (epoch.is_some() && *epoch == session->epoch &&
                     runtime.find(session->provider_id) == session->instance.get() &&
-                    now - session->touched < i64(30 * 60 * 1000))
+                    ! radio_idle_expired(*session, now))
                     continue;
             }
             closing.push(session.clone());
@@ -433,8 +453,8 @@ public:
 };
 static auto finish_radio_open(ProviderRuntime& runtime, RadioSessions& sessions,
                               SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                              RadioSessionHandle session, RadioBatch batch)
-    -> rstd::async::coro<RadioResult> {
+                              RadioSessionHandle session, RadioBatch batch, Vec<i64> requested,
+                              bool restoring = false) -> rstd::async::coro<RadioResult> {
     auto guard = co_await session->gate.lock();
     auto valid = [&] {
         auto current = session->instance->session_epoch();
@@ -443,11 +463,9 @@ static auto finish_radio_open(ProviderRuntime& runtime, RadioSessions& sessions,
                *current == session->epoch;
     };
     if (! valid()) co_return Err(RadioError::Expired());
-    auto requested = radio_batch_ids(batch, true);
-    if (requested.is_none())
-        co_return Err(RadioError::Invalid(String::make("invalid queue batch"_str)));
+    auto     saved_order = restoring ? requested.clone() : Vec<i64>();
     Vec<i64> roots;
-    for (auto id : requested->as_slice()) roots.push(i64(id));
+    for (auto id : requested.as_slice()) roots.push(i64(id));
     if (batch.presentation.source_item_id.is_some())
         roots.push(i64(*batch.presentation.source_item_id));
     auto retained = co_await database_run(
@@ -455,7 +473,7 @@ static auto finish_radio_open(ProviderRuntime& runtime, RadioSessions& sessions,
         [coordinator = coordinator.clone(),
          provider_id = session->provider_id,
          roots       = rstd::move(roots),
-         requested   = rstd::move(*requested)](sqlito::Connection& connection) mutable {
+         requested   = rstd::move(requested)](sqlito::Connection& connection) mutable {
             return retain_radio_items(
                 connection, coordinator, provider_id, roots.as_slice(), requested.as_slice());
         });
@@ -469,6 +487,17 @@ static auto finish_radio_open(ProviderRuntime& runtime, RadioSessions& sessions,
     });
     if (songs.is_empty())
         co_return Err(RadioError::Invalid(String::make("radio has no songs"_str)));
+    if (restoring) {
+        for (auto id : saved_order.as_slice()) {
+            bool found = false;
+            for (auto retained_id : songs.as_slice()) found = found || id == retained_id;
+            if (! found)
+                co_return Err(
+                    RadioError::Invalid("radio resume songs are no longer available"_Str));
+        }
+        songs = rstd::move(saved_order);
+    }
+    session.get()->checkpoint    = rstd::move(batch.checkpoint);
     session.get()->configuration = rstd::move(batch.configuration);
     session.get()->presentation  = rstd::move(batch.presentation);
     session.get()->exhausted     = batch.exhausted;
@@ -477,10 +506,17 @@ static auto finish_radio_open(ProviderRuntime& runtime, RadioSessions& sessions,
         co_return Err(RadioError::Invalid(String::make("too many radio sessions"_str)));
     co_return Ok(rstd::move(page));
 }
+enum class PreviousRadioState
+{
+    Required,
+    IfAvailable,
+};
+
 static auto perform_open_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
                                      SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                                     const p_qcm::p_msg::M_OpenQueueReq& entry, RadioOpenPlan plan,
-                                     ProviderRequestOwnerHandle owner = {})
+                                     const RadioOpenInput& entry, RadioOpenPlan plan,
+                                     ProviderRequestOwnerHandle owner = {},
+                                     PreviousRadioState state_policy = PreviousRadioState::Required)
     -> rstd::async::coro<RadioResult> {
     auto  provider_id = plan.provider_id;
     auto  instance    = plan.instance.clone();
@@ -497,18 +533,21 @@ static auto perform_open_queue_async(ProviderRuntime& runtime, RadioSessions& se
         return snapshot.is_current();
     };
     Option<String> previous_state;
-    if (! entry.f_previous_session_id.is_empty()) {
-        auto previous = sessions.snapshot(entry.f_previous_session_id.as_str());
-        if (! previous) co_return Err(RadioError::Expired());
-        auto guard = co_await previous->gate.lock();
-        if (! valid() || previous->status != RadioSessionStatus::Active ||
-            radio_now() - previous->touched >= i64(30 * 60 * 1000) ||
-            previous->queue_id != (*entry.f_queue_id)->f_value ||
-            ! ProviderHandle::ptr_eq(previous->instance, instance) || previous->epoch != epoch)
+    if (! entry.previous_session_id.is_empty()) {
+        auto previous = sessions.snapshot(entry.previous_session_id.as_str());
+        if (previous) {
+            auto guard = co_await previous->gate.lock();
+            if (! valid()) co_return Err(RadioError::Expired());
+            if (previous->status == RadioSessionStatus::Active &&
+                ! radio_idle_expired(*previous, radio_now()) &&
+                previous->queue_id == entry.queue_id &&
+                ProviderHandle::ptr_eq(previous->instance, instance) && previous->epoch == epoch)
+                previous_state = Some(previous->state.clone());
+        }
+        if (previous_state.is_none() && state_policy == PreviousRadioState::Required)
             co_return Err(RadioError::Expired());
-        previous_state = Some(previous->state.clone());
     }
-    auto configuration = entry.f_configuration.clone();
+    auto configuration = entry.configuration.clone();
     auto context       = call->context(db.clone(), coordinator.clone());
     auto definition =
         co_await instance.get()->queue_definition_async(context.clone(), row.native_id.clone());
@@ -517,22 +556,19 @@ static auto perform_open_queue_async(ProviderRuntime& runtime, RadioSessions& se
     for (const auto& field : queue_definition.configuration.as_slice())
         if (! configuration.contains_key(field.key))
             configuration.insert(field.key.clone(), field.value.clone());
-    auto sync   = context.sync.clone();
-    auto reason = entry.f_reason == i32(1)   ? QueueOpenReason::Reconfigure
-                  : entry.f_reason == i32(2) ? QueueOpenReason::Restart
-                                             : QueueOpenReason::Initial;
+    auto sync = context.sync.clone();
     auto opened =
         co_await instance.get()->open_queue_async(rstd::move(context),
                                                   row.native_id.clone(),
                                                   QueueOpenRequest { rstd::move(configuration),
                                                                      rstd::move(plan.input),
-                                                                     reason,
+                                                                     entry.reason,
                                                                      rstd::move(previous_state) });
     if (opened.is_err() && ! valid()) co_return Err(RadioError::Expired());
     auto         result = rstd_co_try(rstd::move(opened));
     RadioSession session;
     session.id                      = new_instance_id();
-    session.queue_id                = (*entry.f_queue_id)->f_value;
+    session.queue_id                = entry.queue_id;
     session.native_id               = row.native_id.clone();
     session.provider_id             = provider_id;
     session.state                   = result.state.clone();
@@ -543,8 +579,16 @@ static auto perform_open_queue_async(ProviderRuntime& runtime, RadioSessions& se
     session.version                 = u64(1);
     auto                  candidate = sessions.adopt(rstd::move(session));
     RadioOpeningCandidate pending(runtime, sessions, coordinator, db.clone(), candidate.clone());
-    auto                  page = co_await finish_radio_open(
-        runtime, sessions, coordinator, db.clone(), candidate.clone(), rstd::move(result));
+    auto                  requested = radio_batch_ids(result, true);
+    RadioResult page = requested.is_some()
+                           ? co_await finish_radio_open(runtime,
+                                                        sessions,
+                                                        coordinator,
+                                                        db.clone(),
+                                                        candidate.clone(),
+                                                        rstd::move(result),
+                                                        rstd::move(*requested))
+                           : RadioResult(Err(RadioError::Invalid("invalid queue batch"_Str)));
     if (page.is_err()) {
         sessions.start_close(runtime, coordinator, db.clone(), candidate.clone());
         co_await wait_radio_session_closed(candidate.clone());
@@ -552,30 +596,20 @@ static auto perform_open_queue_async(ProviderRuntime& runtime, RadioSessions& se
     co_return rstd::move(page);
 }
 
-static auto perform_next_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
-                                     SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                                     const p_qcm::p_msg::M_GetQueueNextReq& entry,
-                                     Vec<String>                            current_native_ids,
-                                     ProviderRequestOwnerHandle             owner = {})
+static auto perform_next_queue_async(ProviderRuntime& runtime, SyncCoordinator& coordinator,
+                                     sqlito::ExecutorHandle db, RadioSessionHandle session,
+                                     Option<u64> expected_version, Vec<String> current_native_ids)
     -> rstd::async::coro<RadioResult> {
-    auto session = sessions.snapshot(entry.f_session_id.as_str());
-    if (! session) co_return Err(RadioError::Expired());
-    if (owner) {
-        owner.get()->provider_id = session->provider_id;
-        owner.get()->instance    = session->instance.clone();
-    }
     auto guard = co_await session->gate.lock();
-    if (session->status != RadioSessionStatus::Active ||
-        radio_now() - session->touched >= i64(30 * 60 * 1000))
+    if (session->status != RadioSessionStatus::Active || radio_idle_expired(*session, radio_now()))
         co_return Err(RadioError::Expired());
     auto current_instance = runtime.acquire(session->provider_id);
     auto epoch            = session->instance ? session->instance->session_epoch() : Option<u64>();
     if (! current_instance || ! ProviderHandle::ptr_eq(current_instance, session->instance) ||
         epoch.is_none() || *epoch != session->epoch)
         co_return Err(RadioError::Expired());
-    if (entry.f_queue_id.is_some() && (*entry.f_queue_id)->f_value != session->queue_id)
-        co_return Err(RadioError::Expired());
-    if (entry.f_expected_version != session->version) co_return Err(RadioError::Conflict());
+    if (expected_version.is_some() && *expected_version != session->version)
+        co_return Err(RadioError::Conflict());
     if (session->exhausted) co_return Err(RadioError::Invalid(String::make("radio has ended"_str)));
     auto call =
         runtime.call_snapshot(session->provider_id, session->instance, Some(u64(session->epoch)));
@@ -650,6 +684,7 @@ static auto perform_next_queue_async(ProviderRuntime& runtime, RadioSessions& se
         return RadioError(ProviderError::db(rstd::move(error)));
     });
     session.get()->retention     = Some(rstd::move(batch_items.retention));
+    session.get()->checkpoint    = rstd::move(result.checkpoint);
     session.get()->presentation  = rstd::move(result.presentation);
     session.get()->exhausted     = result.exhausted;
     session.get()->configuration = rstd::move(result.configuration);
@@ -760,10 +795,16 @@ static auto run_radio_operation(ProviderRuntime& runtime, RadioSessions& session
 static auto open_queue_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                                   SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
                                   const p_qcm::p_msg::M_OpenQueueReq& entry,
-                                  ProviderRequestOwnerHandle          owner = {})
+                                  ProviderRequestOwnerHandle          owner)
     -> rstd::async::coro<ProcessResult<RadioPage>> {
-    auto plan   = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), entry));
-    auto status = radio_operation_id(entry.f_operation_id.as_str());
+    if (entry.f_queue_id.is_none()) co_return Err(ProcessError::MissingFields("queue_id"_Str));
+    RadioOpenInput input { (*entry.f_queue_id)->f_value,
+                           entry.f_configuration.clone(),
+                           entry.f_input_id,
+                           rstd_co_try(radio_open_reason(entry.f_reason)),
+                           entry.f_previous_session_id.clone() };
+    auto           plan   = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), input));
+    auto           status = radio_operation_id(entry.f_operation_id.as_str());
     if (status != RadioOperationIdStatus::Valid)
         co_return Err(ProcessError::radio(radio_operation_id_error(status)));
     if (owner) {
@@ -773,18 +814,18 @@ static auto open_queue_page_async(ProviderRuntime& runtime, RadioSessions& sessi
     auto key = String::make("open/"_str);
     key.push_str(entry.f_operation_id.as_str());
     auto fingerprint = radio_open_fingerprint(entry, plan);
-    auto page        = rstd_co_try(co_await run_radio_operation(
-        runtime,
-        sessions,
-        plan.provider_id,
-        plan.instance,
-        plan.epoch,
-        rstd::move(key),
-        rstd::move(fingerprint),
-        [&] {
-            return perform_open_queue_async(
-                runtime, sessions, coordinator, db.clone(), entry, rstd::move(plan), owner);
-        }));
+    auto execute     = [&] {
+        return perform_open_queue_async(
+            runtime, sessions, coordinator, db.clone(), input, rstd::move(plan), owner);
+    };
+    auto page = rstd_co_try(co_await run_radio_operation(runtime,
+                                                         sessions,
+                                                         plan.provider_id,
+                                                         plan.instance,
+                                                         plan.epoch,
+                                                         rstd::move(key),
+                                                         rstd::move(fingerprint),
+                                                         execute));
     co_return Ok(rstd::move(page));
 }
 auto open_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
@@ -797,7 +838,7 @@ auto open_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
 }
 static auto prepared_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                                       SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                                      const p_qcm::p_msg::M_OpenQueueReq& entry, bool consume,
+                                      const RadioOpenInput& entry, bool consume,
                                       ProviderRequestOwnerHandle owner = {})
     -> rstd::async::coro<ProcessResult<RadioPage>> {
     auto plan = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), entry));
@@ -805,7 +846,7 @@ static auto prepared_radio_page_async(ProviderRuntime& runtime, RadioSessions& s
         owner.get()->provider_id = plan.provider_id;
         owner.get()->instance    = plan.instance.clone();
     }
-    auto slot  = rstd_co_try(sessions.preparation((*entry.f_queue_id)->f_value));
+    auto slot  = rstd_co_try(sessions.preparation(entry.queue_id));
     auto guard = co_await slot->gate.lock();
     auto call  = runtime.call_snapshot(plan.provider_id, plan.instance, Some(plan.epoch));
     if (call.is_none()) co_return Err(ProcessError::radio(RadioError::Expired()));
@@ -813,8 +854,8 @@ static auto prepared_radio_page_async(ProviderRuntime& runtime, RadioSessions& s
         auto previous = sessions.snapshot(slot->page->session_id.as_str());
         if (previous && ProviderHandle::ptr_eq(previous->instance, plan.instance) &&
             previous->epoch == plan.epoch &&
-            (slot->requested == entry.f_configuration ||
-             slot->page->configuration == entry.f_configuration)) {
+            (slot->requested == entry.configuration ||
+             slot->page->configuration == entry.configuration)) {
             if (consume) co_return Ok(rstd::move(slot.get()->page.take()).unwrap());
             co_return Ok(slot->page->clone());
         }
@@ -830,7 +871,7 @@ static auto prepared_radio_page_async(ProviderRuntime& runtime, RadioSessions& s
         co_return Err(ProcessError::radio(RadioError::Invalid("radio operation timed out"_Str)));
     auto page = rstd_co_try(rstd::move(opened).unwrap());
     if (! consume) {
-        slot.get()->requested = entry.f_configuration.clone();
+        slot.get()->requested = entry.configuration.clone();
         slot.get()->page      = Some(page.clone());
     }
     co_return Ok(rstd::move(page));
@@ -840,16 +881,12 @@ auto get_radio_preview_async(ProviderRuntime& runtime, RadioSessions& sessions,
                              i32 request_id, const p_qcm::p_msg::M_GetRadioPreviewReq& entry,
                              ProviderRequestOwnerHandle owner)
     -> rstd::async::coro<ProcessResult<p_qcm::p_msg::M_QcmMessage>> {
-    p_qcm::p_msg::M_OpenQueueReq open;
-    if (entry.f_queue_id.is_some()) {
-        auto id         = Box<p_qcm::p_msg::p_id::M_RadioQueueId>::make();
-        id->f_value     = (*entry.f_queue_id)->f_value;
-        open.f_queue_id = Some(rstd::move(id));
-    }
-    open.f_configuration = entry.f_configuration.clone();
-    auto page            = rstd_co_try(co_await prepared_radio_page_async(
+    if (entry.f_queue_id.is_none()) co_return Err(ProcessError::MissingFields("queue_id"_Str));
+    RadioOpenInput open { .queue_id      = (*entry.f_queue_id)->f_value,
+                          .configuration = entry.f_configuration.clone() };
+    auto           page     = rstd_co_try(co_await prepared_radio_page_async(
         runtime, sessions, coordinator, db.clone(), open, false, owner));
-    auto response        = Box<p_qcm::p_msg::M_GetRadioPreviewRsp>::make();
+    auto           response = Box<p_qcm::p_msg::M_GetRadioPreviewRsp>::make();
     if (! page.song_ids.is_empty()) {
         auto id             = Box<p_qcm::p_msg::p_id::M_SongId>::make();
         id->f_value         = page.song_ids[usize()];
@@ -865,13 +902,110 @@ auto get_radio_preview_async(ProviderRuntime& runtime, RadioSessions& sessions,
 }
 auto activate_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                                SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                               const p_qcm::p_msg::M_OpenQueueReq& entry)
+                               RadioOpenInput input)
     -> rstd::async::coro<ProcessResult<RadioPage>> {
-    if (entry.f_reason == i32() && entry.f_input_id == i64() &&
-        entry.f_previous_session_id.is_empty())
+    if (input.reason == QueueOpenReason::Initial && input.input_id == i64() &&
+        input.previous_session_id.is_empty())
         co_return co_await prepared_radio_page_async(
-            runtime, sessions, coordinator, db.clone(), entry, true);
-    co_return co_await open_queue_page_async(runtime, sessions, coordinator, db.clone(), entry);
+            runtime, sessions, coordinator, db.clone(), input, true);
+    auto state_policy = input.reason == QueueOpenReason::Reconfigure
+                            ? PreviousRadioState::Required
+                            : PreviousRadioState::IfAvailable;
+    auto plan         = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), input));
+    auto opened       = co_await rstd::async::timeout(
+        rstd::async::into_future(perform_open_queue_async(
+            runtime, sessions, coordinator, db.clone(), input, rstd::move(plan), {}, state_policy)),
+        Duration::from_secs(u64(180)));
+    if (opened.is_err())
+        co_return Err(ProcessError::radio(RadioError::Invalid("radio operation timed out"_Str)));
+    co_return Ok(rstd_co_try(rstd::move(opened).unwrap()));
+}
+auto continue_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
+                               SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
+                               String session_id, Vec<i64> current_song_ids)
+    -> rstd::async::coro<ProcessResult<RadioPage>> {
+    auto session = sessions.snapshot(session_id.as_str());
+    if (! session) co_return Err(ProcessError::radio(RadioError::Expired()));
+    auto ids  = rstd_co_try(co_await database_run(
+        db.clone(),
+        [provider_id = session->provider_id,
+         ids         = rstd::move(current_song_ids)](sqlito::Connection& connection) {
+            return radio_current_songs(connection, provider_id, ids.as_slice());
+        }));
+    auto next = co_await rstd::async::timeout(
+        rstd::async::into_future(perform_next_queue_async(
+            runtime, coordinator, db.clone(), rstd::move(session), None(), rstd::move(ids))),
+        Duration::from_secs(u64(180)));
+    if (next.is_err())
+        co_return Err(ProcessError::radio(RadioError::Invalid("radio operation timed out"_Str)));
+    co_return Ok(rstd_co_try(rstd::move(next).unwrap()));
+}
+auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id,
+                          Vec<i64> song_ids, i32 current_index, i64 position_ms)
+    -> Option<RadioResume> {
+    auto session = sessions.snapshot(session_id);
+    if (! session || session->checkpoint.is_none() ||
+        runtime.call_snapshot(session->provider_id, session->instance, Some(u64(session->epoch)))
+            .is_none())
+        return None();
+    auto key = session->instance->session_key();
+    if (key.is_none() || key->is_empty()) return None();
+    return Some(RadioResume { session->provider_id,
+                              rstd::move(*key),
+                              session->queue_id,
+                              session->native_id.clone(),
+                              rstd::move(song_ids),
+                              current_index,
+                              position_ms,
+                              session->checkpoint->clone() });
+}
+auto restore_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
+                              SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
+                              RadioResume& resume)
+    -> rstd::async::coro<ProcessResult<Option<RestoredRadioPage>>> {
+    RadioOpenInput input { .queue_id = resume.queue_id };
+    auto           plan = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), input));
+    if (plan.provider_id != resume.provider_id || plan.row.native_id != resume.queue_native_id)
+        co_return Ok(None());
+    auto key = plan.instance->session_key();
+    if (key.is_none() || *key != resume.provider_session_key) co_return Ok(None());
+    auto call = runtime.call_snapshot(plan.provider_id, plan.instance, Some(plan.epoch));
+    if (call.is_none() || sessions.is_stopped()) co_return Ok(None());
+    auto context  = call->context(db.clone(), coordinator.clone());
+    auto sync     = context.sync.clone();
+    auto restored = co_await rstd::async::timeout(
+        rstd::async::into_future(plan.instance.get()->restore_queue_async(
+            rstd::move(context), plan.row.native_id.clone(), resume.checkpoint.clone())),
+        Duration::from_secs(u64(5)));
+    if (restored.is_err())
+        co_return Err(ProcessError::radio(RadioError::Invalid("radio restore timed out"_Str)));
+    auto batch =
+        rstd_co_try(rstd::move(restored).unwrap(), ProcessError::radio(RadioError(rstd::move(_e))));
+    if (batch.is_none()) co_return Ok(None());
+    RadioSession session;
+    session.id                      = new_instance_id();
+    session.queue_id                = resume.queue_id;
+    session.native_id               = rstd::move(plan.row.native_id);
+    session.provider_id             = plan.provider_id;
+    session.state                   = batch->state.clone();
+    session.instance                = rstd::move(plan.instance);
+    session.epoch                   = plan.epoch;
+    session.sync                    = rstd::move(sync);
+    session.touched                 = radio_now();
+    auto                  candidate = sessions.adopt(rstd::move(session));
+    RadioOpeningCandidate pending(runtime, sessions, coordinator, db.clone(), candidate.clone());
+    if (! batch->songs.is_empty() || batch->checkpoint.is_none())
+        co_return Err(ProcessError::radio(RadioError::Invalid("invalid restored radio state"_Str)));
+    auto page = rstd_co_try(co_await finish_radio_open(runtime,
+                                                       sessions,
+                                                       coordinator,
+                                                       db.clone(),
+                                                       candidate.clone(),
+                                                       rstd::move(*batch),
+                                                       resume.song_ids.clone(),
+                                                       true));
+    co_return Ok(Some(
+        RestoredRadioPage { rstd::move(page), resume.current_index, rstd::move(plan.row.name) }));
 }
 static auto legacy_next_queue_async(ProviderRuntime& runtime, SyncCoordinator& coordinator,
                                     sqlito::ExecutorHandle db, i32 request_id,
@@ -997,8 +1131,12 @@ auto next_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
         rstd::move(key),
         rstd::move(fingerprint),
         [&] {
-            return perform_next_queue_async(
-                runtime, sessions, coordinator, db.clone(), entry, rstd::move(ids), owner);
+            return perform_next_queue_async(runtime,
+                                            coordinator,
+                                            db.clone(),
+                                            session.clone(),
+                                            Some(u64(entry.f_expected_version)),
+                                            rstd::move(ids));
         }));
     co_return Ok(radio_page_response(request_id, page, false));
 }

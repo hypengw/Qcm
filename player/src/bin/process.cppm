@@ -215,7 +215,7 @@ class Session {
             error(command.id, "stale or invalid source epoch"_str);
             return;
         }
-        if ((command.action == ipc::Action::Seek &&
+        if (((command.action == ipc::Action::Seek || command.action == ipc::Action::Source) &&
              (command.value < 0 || command.value >= 9223372036854775808.0)) ||
             (command.action == ipc::Action::Volume && (command.value < 0 || command.value > 1)) ||
             (command.action == ipc::Action::Fade &&
@@ -246,7 +246,8 @@ class Session {
                 publish(ipc::EventKind::State);
                 return;
             }
-            engine_.set_source(source->uri.as_str(), rstd::move(source->io), id, command.autoplay);
+            engine_.set_source(
+                source->uri.as_str(), rstd::move(source->io), id, command.autoplay, command.value);
             break;
         }
         case ipc::Action::Play:

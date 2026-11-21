@@ -6,6 +6,7 @@ import :provider.queue;
 import :provider.runtime;
 import :db.sync.run;
 import :error;
+import :player.radio_resume;
 import :radio.error;
 import rstd;
 import sqlito;
@@ -32,6 +33,18 @@ struct RadioPage {
         return { session_id.clone(),   version,  song_ids.clone(), configuration.clone(),
                  presentation.clone(), exhausted };
     }
+};
+struct RadioOpenInput {
+    i64                queue_id {};
+    QueueConfiguration configuration {};
+    i64                input_id {};
+    QueueOpenReason    reason { QueueOpenReason::Initial };
+    String             previous_session_id {};
+};
+struct RestoredRadioPage {
+    RadioPage page;
+    i32       current_index;
+    String    name;
 };
 using RadioResult = Result<RadioPage, RadioError>;
 struct RadioOperation {
@@ -60,11 +73,13 @@ struct RadioSession {
     String                      native_id;
     i64                         provider_id {};
     String                      state;
+    Option<String>              checkpoint;
     QueueConfiguration          configuration;
     QueuePresentation           presentation;
     bool                        exhausted {};
     u64                         version { 1 };
     i64                         touched {};
+    alloc::rc::Weak<empty>      playback_owner;
     Option<ItemRetentionHandle> retention;
     ProviderHandle              instance;
     u64                         epoch {};
@@ -75,6 +90,21 @@ struct RadioSession {
     radio_watch::Sender<bool>   released { false };
 };
 using RadioSessionHandle = Rc<RadioSession>;
+class RadioPlaybackLease {
+    String    id_;
+    Rc<empty> owner_;
+
+    RadioPlaybackLease(String id, Rc<empty> owner)
+        : id_(rstd::move(id)), owner_(rstd::move(owner)) {}
+    friend class RadioSessions;
+
+public:
+    RadioPlaybackLease(const RadioPlaybackLease&)                        = delete;
+    auto operator=(const RadioPlaybackLease&) -> RadioPlaybackLease&     = delete;
+    RadioPlaybackLease(RadioPlaybackLease&&) noexcept                    = default;
+    auto operator=(RadioPlaybackLease&&) noexcept -> RadioPlaybackLease& = default;
+    auto id() const noexcept -> ref<str> { return id_.as_str(); }
+};
 struct RadioPreparation {
     AsyncMutex<empty>  gate { empty {} };
     Option<RadioPage>  page;
@@ -108,6 +138,7 @@ public:
     auto adopt(RadioSession session) -> RadioSessionHandle;
     auto publish(RadioSessionHandle owner) -> bool;
     auto snapshot(ref<str> id) -> RadioSessionHandle;
+    auto retain_for_playback(ref<str> id) -> Option<RadioPlaybackLease>;
     auto peek(ref<str> id) -> RadioSessionHandle;
     auto start_close(ProviderRuntime& runtime, SyncCoordinator& coordinator,
                      sqlito::ExecutorHandle db, RadioSessionHandle session) -> void;
@@ -122,6 +153,7 @@ public:
 };
 
 auto radio_now() -> i64;
+auto radio_open_reason(i32 value) -> ProcessResult<QueueOpenReason>;
 auto queue_session_message(const RadioPage& page) -> Box<p_qcm::p_msg::p_model::M_QueueSession>;
 auto wait_radio_session_closed(RadioSessionHandle session) -> rstd::async::coro<empty>;
 auto close_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
@@ -141,8 +173,18 @@ auto get_radio_preview_async(ProviderRuntime& runtime, RadioSessions& sessions,
     -> rstd::async::coro<ProcessResult<p_qcm::p_msg::M_QcmMessage>>;
 auto activate_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
                                SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
-                               const p_qcm::p_msg::M_OpenQueueReq& entry)
+                               RadioOpenInput input) -> rstd::async::coro<ProcessResult<RadioPage>>;
+auto continue_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
+                               SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
+                               String session_id, Vec<i64> current_song_ids)
     -> rstd::async::coro<ProcessResult<RadioPage>>;
+auto capture_radio_resume(ProviderRuntime& runtime, RadioSessions& sessions, ref<str> session_id,
+                          Vec<i64> song_ids, i32 current_index, i64 position_ms)
+    -> Option<RadioResume>;
+auto restore_radio_page_async(ProviderRuntime& runtime, RadioSessions& sessions,
+                              SyncCoordinator& coordinator, sqlito::ExecutorHandle db,
+                              RadioResume& resume)
+    -> rstd::async::coro<ProcessResult<Option<RestoredRadioPage>>>;
 auto next_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
                       SyncCoordinator& coordinator, sqlito::ExecutorHandle db, i32 request_id,
                       const p_qcm::p_msg::M_GetQueueNextReq& entry,

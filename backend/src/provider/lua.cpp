@@ -639,6 +639,15 @@ public:
                                                   Some(rstd_co_try(encode(request)))));
         co_return Ok(rstd::move(encoded));
     }
+    auto restore_queue_async(Rc<LuaCallState> call, String native_id, String checkpoint)
+        -> rstd::async::coro<Result<Option<RadioBatch>, luato::Error>> {
+        if (funcs_.restore_queue.is_none()) co_return Ok(None());
+        co_return co_await queue_call_async<Option<RadioBatch>>(
+            rstd_co_try(funcs_.restore_queue->clone()),
+            rstd::move(call),
+            rstd::move(native_id),
+            Some(rstd_co_try(encode(checkpoint))));
+    }
     auto queue_definition_async(Rc<LuaCallState> call, String native_id)
         -> rstd::async::coro<Result<RadioDefinition, luato::Error>> {
         bool  legacy   = funcs_.queue_definition.is_none();
@@ -1074,6 +1083,18 @@ public:
              request = rstd::move(request)](LuaProviderHost& host, Rc<LuaCallState> call) mutable {
                 return host.next_queue_async(
                     rstd::move(call), rstd::move(native_id), rstd::move(request));
+            });
+    }
+    auto restore_queue_async(ProviderContext context, String native_id, String checkpoint)
+        -> rstd::async::coro<ProviderResult<Option<RadioBatch>>> override {
+        return call_with_context<Option<RadioBatch>>(
+            host_.clone(),
+            rstd::move(context),
+            [native_id = rstd::move(native_id),
+             checkpoint =
+                 rstd::move(checkpoint)](LuaProviderHost& host, Rc<LuaCallState> call) mutable {
+                return host.restore_queue_async(
+                    rstd::move(call), rstd::move(native_id), rstd::move(checkpoint));
             });
     }
     auto legacy_queue_async(ProviderContext context, String native_id, Vec<String> ids,
