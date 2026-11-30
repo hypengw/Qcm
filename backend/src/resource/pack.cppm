@@ -1,6 +1,7 @@
 export module qcm.backend:resource.pack;
 export import :resource.error;
 using namespace rstd::prelude;
+using rstd::bytes::Bytes;
 
 export namespace qcm::backend::resource_cache
 {
@@ -24,6 +25,6 @@ public:
         -> Result<Pack, Error>;
     auto recover(u64 committed) -> Result<empty, Error>;
     auto append(u64 committed, slice<u8> bytes) -> Result<PackEntry, Error>;
-    auto read(u64 committed, const PackEntry& entry) -> Result<Vec<u8>, Error>;
+    auto read(u64 committed, const PackEntry& entry) -> Result<Bytes, Error>;
 };
 } // namespace qcm::backend::resource_cache

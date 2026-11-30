@@ -42,6 +42,10 @@ import :provider;
 import :resource;
 import :sync_state;
 import :service;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::make_rc;
@@ -66,7 +70,7 @@ QcmService::QcmService(sqlito::ExecutorHandle db, ProviderRegistry providers,
       entity_queries_(db_.clone(), coordinator_.clone()),
       state_db_(rstd::move(state_db)),
       providers_(rstd::move(providers)),
-      radio_sessions_(Arc<RadioSessions>::make()),
+      radio_sessions_(rstd::rc::make_rc<RadioSessions>()),
       cache_dir_(rstd::move(cache_dir)),
       provider_runtime_(make_rc<ProviderRuntime>(rstd::move(runtime))),
       playback_(db_.clone(), provider_runtime_.clone()),
@@ -77,12 +81,14 @@ QcmService::~QcmService() = default;
 auto QcmService::make(sqlito::ExecutorHandle db, RuntimeHandle runtime_handle,
                       ProviderRegistry providers, Option<sqlito::ExecutorHandle> cache_db,
                       Option<String> cache_dir, Option<String> device_id,
-                      Option<String> state_db_path) -> coro<Result<Arc<QcmService>, ProcessError>> {
+                      Option<String> state_db_path) -> coro<Result<Rc<QcmService>, ProcessError>> {
     // Cancellation drops this owner, stopping and joining its database worker.
     Option<StateDatabase>          state_db;
     Option<sqlito::ExecutorHandle> state_handle;
     Option<PathBuf>                player_preferences;
+    String                         image_cache_profile;
     if (state_db_path.is_some()) {
+        image_cache_profile = state_db_path->clone();
         auto path = PathBuf::from(state_db_path->as_str());
         if (auto parent = path.as_path().parent())
             player_preferences = Some(PathBuf::from(*parent).join("playback.json"_str));
@@ -107,15 +113,16 @@ auto QcmService::make(sqlito::ExecutorHandle db, RuntimeHandle runtime_handle,
         if (state_db.is_some()) (void)co_await state_db->shutdown();
         co_return Err(rstd::move(error));
     }
-    auto service                 = Arc<QcmService>::make(rstd::move(db),
-                                                         rstd::move(providers),
-                                                         rstd::move(*runtime),
-                                                         rstd::move(cache_db),
-                                                         rstd::move(cache_dir),
-                                                         rstd::move(state_db));
-    service->self_               = service.downgrade();
-    service->player_preferences_ = rstd::move(player_preferences);
-    service->start_sync_events();
+    auto service                        = rstd::rc::make_rc<QcmService>(rstd::move(db),
+                                                                        rstd::move(providers),
+                                                                        rstd::move(*runtime),
+                                                                        rstd::move(cache_db),
+                                                                        rstd::move(cache_dir),
+                                                                        rstd::move(state_db));
+    service.get()->self_                = service.downgrade();
+    service.get()->player_preferences_  = rstd::move(player_preferences);
+    service.get()->image_cache_profile_ = rstd::move(image_cache_profile);
+    service.get()->start_sync_events();
     co_return Ok(rstd::move(service));
 }
 
@@ -129,7 +136,7 @@ auto QcmService::start_player(PathBuf program, String base) -> coro<empty> {
     auto events = EventSink::make(
         [weak = rstd::move(weak)](QcmMessage message) -> coro<ProcessResult<empty>> {
             if (auto service = weak.upgrade())
-                co_return co_await service->broadcast(rstd::move(message));
+                co_return co_await service->get()->broadcast(rstd::move(message));
             co_return Ok(empty {});
         });
     player_ = Some(PlayerSession::make(db_.clone(),
@@ -140,7 +147,7 @@ auto QcmService::start_player(PathBuf program, String base) -> coro<empty> {
                                        rstd::move(base),
                                        rstd::move(events),
                                        player_preferences_.clone()));
-    co_await (*player_)->start();
+    co_await player_->get()->start();
     co_return empty {};
 }
 
@@ -151,11 +158,11 @@ auto QcmService::attach_player_integration(Box<dyn<PlayerIntegration>> integrati
         co_return Err("player is unavailable"_Str);
     }
     auto player = (*player_).clone();
-    co_return co_await player->attach_integration(rstd::move(integration));
+    co_return co_await player.get()->attach_integration(rstd::move(integration));
 }
 
 auto QcmService::stop_player() -> coro<empty> {
-    if (auto player = player_.take()) co_await (*player)->shutdown();
+    if (auto player = player_.take()) co_await player->get()->shutdown();
     co_return empty {};
 }
 
@@ -163,25 +170,26 @@ auto QcmService::control_player(p_qcm::p_msg::M_PlayerControlReq request)
     -> coro<ProcessResult<empty>> {
     if (player_.is_none()) co_return Err(ProcessError::internal("player is unavailable"_str));
     auto player = (*player_).clone();
-    co_return co_await player->control(rstd::move(request));
+    co_return co_await player.get()->control(rstd::move(request));
 }
 
 auto QcmService::edit_player_queue(p_qcm::p_msg::M_PlayerQueueReq request)
     -> coro<ProcessResult<empty>> {
     if (player_.is_none()) co_return Err(ProcessError::internal("player is unavailable"_str));
     auto player = (*player_).clone();
-    co_return co_await player->queue(rstd::move(request));
+    co_return co_await player.get()->queue(rstd::move(request));
 }
 
-auto QcmService::populate_sync_event(Weak<QcmService> weak, QcmMessage message)
+auto QcmService::populate_sync_event(rstd::rc::Weak<QcmService> weak, QcmMessage message)
     -> coro<ProcessResult<QcmMessage>> {
     if (auto service = weak.upgrade())
-        co_return co_await service->ensure_entities(rstd::move(message));
+        co_return co_await service->get()->ensure_entities(rstd::move(message));
     co_return Err(ProcessError::internal("sync event service is unavailable"_str));
 }
 
-auto QcmService::refresh_sync_providers(Weak<QcmService> weak) -> coro<ProcessResult<QcmMessage>> {
-    if (auto service = weak.upgrade()) co_return co_await service->provider_status();
+auto QcmService::refresh_sync_providers(rstd::rc::Weak<QcmService> weak)
+    -> coro<ProcessResult<QcmMessage>> {
+    if (auto service = weak.upgrade()) co_return co_await service->get()->provider_status();
     co_return Err(ProcessError::internal("sync event service is unavailable"_str));
 }
 
@@ -248,16 +256,30 @@ auto QcmService::provider_instance(i64 id) -> ProviderHandle {
     return provider_runtime_.get()->acquire(id);
 }
 
-auto QcmService::complete_provider_mutation(Arc<QcmService>            service,
+auto QcmService::complete_provider_mutation(Rc<QcmService>             service,
                                             ProviderCommittedMutation& mutation)
     -> coro<ProcessResult<empty>> {
-    auto                 old       = mutation.install(*provider_runtime_.get(), db_.clone());
     ProcessResult<empty> completed = Ok(empty {});
-    if (mutation.kind == ProviderMutationKind::Deleted)
-        completed = co_await reload_provider_async(mutation.provider_id);
-    else if (mutation.replaces_instance())
-        co_await finish_provider_replacement(mutation.provider_id, rstd::move(old));
-    if (mutation.replaces_instance()) co_await invalidate_resource_cache(mutation.provider_id);
+    {
+        struct Change {
+            QcmService& owner;
+            explicit Change(QcmService& owner): owner(owner) {
+                ++owner.image_cache_mutations_;
+                ++owner.image_cache_revision_;
+                owner.image_cache_partition_.clear();
+            }
+            ~Change() {
+                --owner.image_cache_mutations_;
+                ++owner.image_cache_revision_;
+            }
+        } change(*this);
+        auto old = mutation.install(*provider_runtime_.get(), db_.clone());
+        if (mutation.kind == ProviderMutationKind::Deleted)
+            completed = co_await reload_provider_async(mutation.provider_id);
+        else if (mutation.replaces_instance())
+            co_await finish_provider_replacement(mutation.provider_id, rstd::move(old));
+        if (mutation.replaces_instance()) co_await invalidate_resource_cache(mutation.provider_id);
+    }
     auto event = [&] {
         switch (mutation.kind) {
         case ProviderMutationKind::Added: return BackendEvent::NewProvider(mutation.provider_id);
@@ -273,17 +295,18 @@ auto QcmService::complete_provider_mutation(Arc<QcmService>            service,
     co_return completed;
 }
 
-auto QcmService::run_sync_task(Arc<QcmService> service, i64 provider_id, ProviderHandle instance)
+auto QcmService::run_sync_task(Rc<QcmService> service, i64 provider_id, ProviderHandle instance)
     -> coro<empty> {
-    auto publisher = service->sync_publisher(provider_id, instance);
-    auto result = co_await service->sync_provider_async(provider_id, None(), rstd::move(instance));
+    auto publisher = service.get()->sync_publisher(provider_id, instance);
+    auto result =
+        co_await service.get()->sync_provider_async(provider_id, None(), rstd::move(instance));
     if (result.is_err())
         rstd::log::error("provider {} sync failed: {}", provider_id, result.as_ref().unwrap_err());
     if (publisher.is_some()) (void)publisher->refresh_providers();
     co_return empty {};
 }
 
-auto QcmService::start_sync_task(Arc<QcmService> service, i64 provider_id)
+auto QcmService::start_sync_task(Rc<QcmService> service, i64 provider_id)
     -> Result<i64, ProcessError> {
     if (provider_runtime_.get()->find(provider_id) == nullptr)
         return Err(ProcessError::NoSuchProvider(rstd::format("{}", provider_id)));
@@ -340,7 +363,7 @@ auto QcmService::finish_provider_replacement(i64 changed, ProviderHandle old) ->
         ProviderHandle provider;
         ~InvalidateOnDrop() { provider.get()->invalidate(); }
     } invalidate { old.clone() };
-    co_await radio_sessions_->invalidate(
+    co_await radio_sessions_.get()->invalidate(
         *provider_runtime_.get(), coordinator_, db_.clone(), old.clone());
     co_await playback_.invalidate(old.clone());
     (void)co_await old.get()->close_async();
@@ -349,7 +372,7 @@ auto QcmService::finish_provider_replacement(i64 changed, ProviderHandle old) ->
 
 auto QcmService::stop_providers() -> coro<empty> {
     co_await sync_events_.stop();
-    co_await radio_sessions_->shutdown(*provider_runtime_.get(), coordinator_, db_.clone());
+    co_await radio_sessions_.get()->shutdown(*provider_runtime_.get(), coordinator_, db_.clone());
     (void)co_await tmp_providers_.close_async();
     (void)co_await provider_runtime_.get()->close_async();
     if (state_db_.is_some()) {
@@ -451,22 +474,36 @@ auto QcmService::refresh_mix_async(i64 mix_id, bool force, ProviderRequestOwnerH
 }
 
 auto QcmService::image_resource_plan(i64 id, ref<str> item_type_name, ref<str> image_type_name,
-                                     const lihttpto::Headers& headers)
-    -> coro<Result<Option<ProviderResourcePlan>, ProcessError>> {
+                                    const lihttpto::Headers& headers, Option<ref<str>> partition)
+    -> coro<Result<Option<ImageResourcePlan>, ProcessError>> {
     auto descriptor = rstd_co_try(co_await database_run(
         db_.clone(),
         [id, item_type = String::make(item_type_name), image_type = String::make(image_type_name)](
             sqlito::Connection& db) {
             return image_resource_descriptor(db, id, item_type.as_str(), image_type.as_str());
         }));
-    if (descriptor.is_none()) co_return Ok(None<ProviderResourcePlan>());
+    if (descriptor.is_none()) co_return Ok(None<ImageResourcePlan>());
+    auto provider = provider_runtime_.get()->acquire(descriptor->provider_id);
+    if (! provider) co_return Err(rstd::into<ProcessError>(ProviderError::NotFound()));
+    const bool mismatch = partition && ! image_cache_partition_matches(*partition);
+    Option<lihttpto::Headers> unconditional;
+    if (mismatch) {
+        unconditional = Some(headers.clone());
+        unconditional->remove("if-none-match"_str);
+        unconditional->remove("if-modified-since"_str);
+    }
     auto plan = rstd_co_try(co_await provider_runtime_.get()->prepare_resource_async(
         descriptor->provider_id,
         Resource::Image(rstd::move(descriptor->native_id),
                         rstd::move(descriptor->image_native),
                         descriptor->image_type),
-        headers));
-    co_return Ok(Some(rstd::move(plan)));
+        unconditional ? *unconditional : headers,
+        rstd::move(provider)));
+    co_return Ok(Some(ImageResourcePlan { rstd::move(plan), mismatch }));
+}
+
+auto QcmService::image_cache_partition_matches(ref<str> partition) const -> bool {
+    return ! partition.is_empty() && image_cache_partition_.as_str() == partition;
 }
 
 auto QcmService::object_resource(ProviderResourcePlan plan, lihttpto::Headers headers)
@@ -489,11 +526,11 @@ auto QcmService::audio_resource_plan(i64 id, const lihttpto::Headers& headers)
 }
 
 auto QcmService::stop_radio_service() -> coro<empty> {
-    return radio_sessions_->shutdown(*provider_runtime_.get(), coordinator_, db_.clone());
+    return radio_sessions_.get()->shutdown(*provider_runtime_.get(), coordinator_, db_.clone());
 }
 
 auto QcmService::collect_radio_sessions() -> coro<empty> {
-    return radio_sessions_->collect(*provider_runtime_.get(), coordinator_, db_.clone());
+    return radio_sessions_.get()->collect(*provider_runtime_.get(), coordinator_, db_.clone());
 }
 
 auto QcmService::playback() -> PlaybackSessions& { return playback_; }
@@ -516,9 +553,9 @@ auto QcmService::broadcast(QcmMessage message) -> coro<Result<empty, ProcessErro
 
 auto QcmService::provider_meta_status() -> Option<QcmMessage> {
     if (providers_.metas().is_empty()) return None();
-    auto rsp = Box<p_qcm::p_msg::M_ProviderMetaStatusMsg>::make();
+    auto rsp = make_wire_box<p_qcm::p_msg::M_ProviderMetaStatusMsg>();
     for (const auto& meta : providers_.metas())
-        rsp->f_metas.push(rstd::into<Box<p_qcm::p_msg::p_model::M_ProviderMeta>>(
+        rsp->f_metas.push(rstd::into<WireBox<p_qcm::p_msg::p_model::M_ProviderMeta>>(
             ref<ProviderMetaInfo>::from_raw_parts(rstd::addressof(meta))));
     rsp->f_full  = true;
     auto message = qcm_message(i32(), rstd::move(rsp));
@@ -526,6 +563,8 @@ auto QcmService::provider_meta_status() -> Option<QcmMessage> {
 }
 
 auto QcmService::provider_status() -> coro<Result<QcmMessage, ProcessError>> {
+    const auto revision = image_cache_revision_;
+    const auto profile = image_cache_mutations_ ? ""_str : image_cache_profile_.as_str();
     auto snapshots = provider_runtime_.get()->status_snapshot();
     auto libraries = rstd_co_try(co_await database_run(db_.clone(), [](sqlito::Connection& db) {
         return provider_status_libraries(db);
@@ -541,13 +580,22 @@ auto QcmService::provider_status() -> coro<Result<QcmMessage, ProcessError>> {
         statuses.push(ProviderSyncStatus {
             status.provider_id, status.state, status.albums, status.artists, status.songs });
     auto response = rstd_co_try(co_await ensure_entities(provider_status_response(
-        rstd::move(snapshots), rstd::move(libraries), statuses.as_slice())));
-    response.o_payload->as_provider_status_msg()->f_statuses.retain([&](const auto& status) {
+        rstd::move(snapshots), rstd::move(libraries), statuses.as_slice(),
+        profile)));
+    auto& status_message = *response.o_payload->as_provider_status_msg();
+    const auto count = status_message.f_statuses.len();
+    status_message.f_statuses.retain([&](const auto& status) {
         if (status->f_id.is_none()) return false;
         auto check = checks.get((*status->f_id)->f_value);
         return check.is_some() && (*check)->epoch == status->f_epoch &&
                provider_runtime_.get()->status_is_current(**check);
     });
+    if (revision != image_cache_revision_ || status_message.f_statuses.len() != count)
+        status_message.f_image_cache_partition = {};
+    if (revision == image_cache_revision_) {
+        image_cache_partition_.clear();
+        image_cache_partition_.push_str(status_message.f_image_cache_partition.as_str());
+    }
     co_return Ok(rstd::move(response));
 }
 
@@ -557,9 +605,9 @@ auto QcmService::initial_messages() -> coro<Result<Vec<QcmMessage>, ProcessError
     messages.push(rstd_co_try(co_await provider_status()));
     if (player_.is_some()) {
         messages.push(qcm_message(
-            i32(), Box<p_qcm::p_msg::M_PlayerQueueMsg>::make((*player_)->queue_state())));
+            i32(), make_wire_box<p_qcm::p_msg::M_PlayerQueueMsg>(player_->get()->queue_state())));
         messages.push(
-            qcm_message(i32(), Box<p_qcm::p_msg::M_PlayerStateMsg>::make((*player_)->state())));
+            qcm_message(i32(), make_wire_box<p_qcm::p_msg::M_PlayerStateMsg>(player_->get()->state())));
     }
     co_return Ok(rstd::move(messages));
 }
@@ -578,7 +626,7 @@ auto QcmService::broadcast_status() -> coro<empty> {
     co_return empty {};
 }
 
-auto QcmService::process_backend_event(Arc<QcmService> service, BackendEvent event) -> coro<empty> {
+auto QcmService::process_backend_event(Rc<QcmService> service, BackendEvent event) -> coro<empty> {
     co_await broadcast_status();
     RSTD_MATCH(event) {
         RSTD_CASE(NewProvider, id) {
@@ -600,24 +648,24 @@ auto QcmService::ensure_entities(QcmMessage response, Option<Arc<QcmMessage>> re
 }
 
 class QcmService::RequestDispatcher {
-    Arc<QcmService> service_;
+    Rc<QcmService> service_;
 
 public:
-    explicit RequestDispatcher(Arc<QcmService> service): service_(rstd::move(service)) {}
+    explicit RequestDispatcher(Rc<QcmService> service): service_(rstd::move(service)) {}
     auto storage_info_async(i32 request_id) -> coro<Result<QcmMessage, ProcessError>> {
         resource_cache::Usage usage;
-        if (service_->resource_store_.is_some()) {
-            usage = rstd_co_try(co_await (*service_->resource_store_)->usage());
+        if (service_.get()->resource_store_.is_some()) {
+            usage = rstd_co_try(co_await (*service_.get()->resource_store_)->usage());
         }
         i64 cache_size {};
-        if (service_->cache_db_.is_some())
+        if (service_.get()->cache_db_.is_some())
             cache_size = rstd_co_try(
-                co_await database_run(service_->cache_db_->clone(),
+                co_await database_run(service_.get()->cache_db_->clone(),
                                       [](sqlito::Connection& db) -> Result<i64, sqlito::Error> {
                                           return Ok(sqlite_disk_bytes(db));
                                       }));
         auto main_size = rstd_co_try(co_await database_run(
-            service_->db_.clone(), [](sqlito::Connection& db) -> Result<i64, sqlito::Error> {
+            service_.get()->db_.clone(), [](sqlito::Connection& db) -> Result<i64, sqlito::Error> {
                 return Ok(sqlite_disk_bytes(db));
             }));
         auto total     = u64((main_size + cache_size).to_primitive());
@@ -629,53 +677,54 @@ public:
     }
     auto authenticate_temporary(const QcmMessage& request)
         -> coro<Result<QcmMessage, ProcessError>> {
-        co_return co_await auth_provider_async(
-            service_->tmp_providers_, request.f_id, *request.o_payload->as_auth_provider_req());
+        co_return co_await auth_provider_async(service_.get()->tmp_providers_,
+                                               request.f_id,
+                                               *request.o_payload->as_auth_provider_req());
     }
     auto temporary_qr(const QcmMessage& request) -> coro<Result<QcmMessage, ProcessError>> {
         co_return co_await qr_auth_url_async(
-            service_->tmp_providers_, request.f_id, *request.o_payload->as_qr_auth_url_req());
+            service_.get()->tmp_providers_, request.f_id, *request.o_payload->as_qr_auth_url_req());
     }
     auto mutate_provider(const QcmMessage& request, ProviderMutationWrite& write)
         -> coro<ProcessResult<ProviderMutationOutcome>> {
         RSTD_MATCH(*request.o_payload) {
             RSTD_CASE_PAYLOAD(add_provider_req, entry) {
-                service_->coordinator_.bump();
-                co_return co_await add_provider_async(service_->tmp_providers_,
-                                                      service_->providers_,
-                                                      service_->db_.clone(),
+                service_.get()->coordinator_.bump();
+                co_return co_await add_provider_async(service_.get()->tmp_providers_,
+                                                      service_.get()->providers_,
+                                                      service_.get()->db_.clone(),
                                                       *entry,
                                                       write);
             }
             RSTD_CASE_PAYLOAD(update_provider_req, entry) {
                 auto update = rstd_co_try(provider_update_request(*entry));
-                co_return co_await update_provider_async(service_->tmp_providers_,
-                                                         *service_->provider_runtime_.get(),
-                                                         service_->coordinator_,
-                                                         service_->providers_,
-                                                         service_->db_.clone(),
+                co_return co_await update_provider_async(service_.get()->tmp_providers_,
+                                                         *service_.get()->provider_runtime_.get(),
+                                                         service_.get()->coordinator_,
+                                                         service_.get()->providers_,
+                                                         service_.get()->db_.clone(),
                                                          rstd::move(update),
                                                          write);
             }
             RSTD_CASE_PAYLOAD(replace_provider_req, entry) {
-                co_return co_await replace_provider_async(service_->tmp_providers_,
-                                                          *service_->provider_runtime_.get(),
-                                                          service_->coordinator_,
-                                                          service_->providers_,
-                                                          service_->db_.clone(),
+                co_return co_await replace_provider_async(service_.get()->tmp_providers_,
+                                                          *service_.get()->provider_runtime_.get(),
+                                                          service_.get()->coordinator_,
+                                                          service_.get()->providers_,
+                                                          service_.get()->db_.clone(),
                                                           *entry,
                                                           write);
             }
             RSTD_CASE_PAYLOAD(delete_provider_req, entry) {
                 co_return co_await delete_provider_async(
-                    service_->db_.clone(), service_->coordinator_, *entry, write);
+                    service_.get()->db_.clone(), service_.get()->coordinator_, *entry, write);
             }
             RSTD_CASE_DEFAULT {
                 co_return Err(ProcessError::UnsupportedMessageType(request.f_type));
             }
         }
     }
-    auto execute_provider_action(Arc<QcmService> service, Arc<QcmMessage> input,
+    auto execute_provider_action(Rc<QcmService> service, Arc<QcmMessage> input,
                                  ProviderAction action, ProviderCancelHandle cancellable)
         -> coro<ProcessResult<QcmMessage>> {
         const auto&               request = *input;
@@ -687,7 +736,7 @@ public:
             break;
         case QcmPayload::Tag::qr_auth_url_req: response = co_await temporary_qr(request); break;
         case QcmPayload::Tag::delete_tmp_provider_req:
-            response = delete_tmp_provider(service_->tmp_providers_,
+            response = delete_tmp_provider(service_.get()->tmp_providers_,
                                            request.f_id,
                                            *request.o_payload->as_delete_tmp_provider_req());
             break;
@@ -695,48 +744,48 @@ public:
             ProviderMutationWrite write(rstd::move(cancellable));
             auto                  outcome = co_await mutate_provider(request, write);
             if (outcome.is_err()) {
-                if (action.persisted()) co_await service_->broadcast_status();
+                if (action.persisted()) co_await service_.get()->broadcast_status();
                 co_return Err(rstd::move(outcome).unwrap_err());
             }
             if (outcome->is_Committed()) {
-                rstd_co_try(co_await service_->complete_provider_mutation(
+                rstd_co_try(co_await service_.get()->complete_provider_mutation(
                     service.clone(), outcome->as_Committed().mutation));
             } else if (action.persisted()) {
-                co_await service_->broadcast_status();
+                co_await service_.get()->broadcast_status();
             }
             response = Ok(provider_mutation_response(request.f_id, rstd::move(*outcome)));
             break;
         }
         }
-        co_return co_await service_->ensure_entities(rstd_co_try(rstd::move(response)),
-                                                     Some(input.clone()));
+        co_return co_await service_.get()->ensure_entities(rstd_co_try(rstd::move(response)),
+                                                           Some(input.clone()));
     }
-    static auto run_item_sync_task(Arc<QcmService> service, Item item, ProviderHandle instance,
+    static auto run_item_sync_task(Rc<QcmService> service, Item item, ProviderHandle instance,
                                    ResponseSink sink, i32 request_id) -> coro<empty> {
         auto provider_id = item.provider_id;
-        auto publisher   = service->sync_publisher(provider_id, instance);
-        auto result      = co_await service->sync_provider_async(
+        auto publisher   = service.get()->sync_publisher(provider_id, instance);
+        auto result      = co_await service.get()->sync_provider_async(
             provider_id, Some(rstd::move(item)), rstd::move(instance));
         if (publisher.is_some()) (void)publisher->refresh_providers();
         Result<QcmMessage, ProcessError> response =
-            result.is_ok() ? co_await service->ensure_entities(ok_response(request_id))
+            result.is_ok() ? co_await service.get()->ensure_entities(ok_response(request_id))
                            : Result<QcmMessage, ProcessError>(Err(rstd::move(result).unwrap_err()));
         (void)co_await sink.respond(request_id, rstd::move(response));
         co_return empty {};
     }
-    auto start_item_sync_task(Arc<QcmService> service, i64 item_id, i32 request_id,
+    auto start_item_sync_task(Rc<QcmService> service, i64 item_id, i32 request_id,
                               ResponseSink sink) -> coro<Result<empty, ProcessError>> {
         auto item = rstd_co_try(
-            co_await database_run(service_->db_.clone(),
+            co_await database_run(service_.get()->db_.clone(),
                                   [item_id](sqlito::Connection& db) -> ProcessResult<Option<Item>> {
                                       return Ok(rstd_try(read_item_by_id(db, item_id)));
                                   }));
         if (item.is_none()) co_return Err(ProcessError::NotFound());
         auto provider_id = item->provider_id;
-        auto instance    = service_->provider_runtime_.get()->acquire(provider_id);
+        auto instance    = service_.get()->provider_runtime_.get()->acquire(provider_id);
         if (! instance)
             co_return Err(ProcessError::NoSuchProvider(rstd::format("{}", provider_id)));
-        rstd_co_try(service_->tasks_.get()->start_item_sync(
+        rstd_co_try(service_.get()->tasks_.get()->start_item_sync(
             provider_id,
             instance.clone(),
             request_id,
@@ -753,7 +802,7 @@ public:
             }));
         co_return Ok(empty {});
     }
-    static auto run_provider_request_task(Arc<QcmService> service, Arc<QcmMessage> input,
+    static auto run_provider_request_task(Rc<QcmService> service, Arc<QcmMessage> input,
                                           ProviderRequestOwnerHandle owner, ResponseSink sink)
         -> coro<empty> {
         RequestDispatcher dispatcher(service.clone());
@@ -762,10 +811,10 @@ public:
         (void)co_await sink.respond(input->f_id, rstd::move(response));
         co_return empty {};
     }
-    auto start_provider_request_task(Arc<QcmService> service, Arc<QcmMessage> input,
+    auto start_provider_request_task(Rc<QcmService> service, Arc<QcmMessage> input,
                                      ResponseSink sink) -> Result<empty, ProcessError> {
         auto request_id = input->f_id;
-        rstd_try(service_->tasks_.get()->start_provider_request(
+        rstd_try(service_.get()->tasks_.get()->start_provider_request(
             request_id,
             rstd::move(sink),
             [service = service.clone(), input = rstd::move(input)](ProviderRequestOwnerHandle owner,
@@ -775,12 +824,13 @@ public:
             }));
         return Ok(empty {});
     }
-    auto start_provider_change(Arc<QcmService> service, RequestInput request, ResponseSink sink)
+    auto start_provider_change(Rc<QcmService> service, RequestInput request, ResponseSink sink)
         -> bool {
         auto input      = request.message();
         auto action     = rstd::move(request).into_action();
         auto request_id = input->f_id;
-        return service_->tasks_.get()
+        return service_.get()
+            ->tasks_.get()
             ->start_provider_change(
                 request_id,
                 rstd::move(sink),
@@ -801,155 +851,160 @@ public:
             co_return Err(ProcessError::UnsupportedMessageType(request.f_type));
         RSTD_MATCH(*request.o_payload) {
             RSTD_CASE_PAYLOAD(get_home_recommendations_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(
-                        co_await get_home_recommendations_async(*service_->provider_runtime_.get(),
-                                                                service_->db_.clone(),
-                                                                service_->coordinator_,
-                                                                request.f_id,
-                                                                *payload,
-                                                                owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await get_home_recommendations_async(
+                        *service_.get()->provider_runtime_.get(),
+                        service_.get()->db_.clone(),
+                        service_.get()->coordinator_,
+                        request.f_id,
+                        *payload,
+                        owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_radio_queues_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await get_radio_queues_async(*service_->provider_runtime_.get(),
-                                                                service_->db_.clone(),
-                                                                service_->coordinator_,
-                                                                request.f_id,
-                                                                *payload,
-                                                                owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(
+                        co_await get_radio_queues_async(*service_.get()->provider_runtime_.get(),
+                                                        service_.get()->db_.clone(),
+                                                        service_.get()->coordinator_,
+                                                        request.f_id,
+                                                        *payload,
+                                                        owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(open_queue_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await open_queue_async(*service_->provider_runtime_.get(),
-                                                          *service_->radio_sessions_,
-                                                          service_->coordinator_,
-                                                          service_->db_.clone(),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await open_queue_async(*service_.get()->provider_runtime_.get(),
+                                                          *service_.get()->radio_sessions_.get(),
+                                                          service_.get()->coordinator_,
+                                                          service_.get()->db_.clone(),
                                                           request.f_id,
                                                           *payload,
                                                           owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_radio_preview_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await get_radio_preview_async(*service_->provider_runtime_.get(),
-                                                                 *service_->radio_sessions_,
-                                                                 service_->coordinator_,
-                                                                 service_->db_.clone(),
-                                                                 request.f_id,
-                                                                 *payload,
-                                                                 owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(
+                        co_await get_radio_preview_async(*service_.get()->provider_runtime_.get(),
+                                                         *service_.get()->radio_sessions_.get(),
+                                                         service_.get()->coordinator_,
+                                                         service_.get()->db_.clone(),
+                                                         request.f_id,
+                                                         *payload,
+                                                         owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_queue_next_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await next_queue_async(*service_->provider_runtime_.get(),
-                                                          *service_->radio_sessions_,
-                                                          service_->coordinator_,
-                                                          service_->db_.clone(),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await next_queue_async(*service_.get()->provider_runtime_.get(),
+                                                          *service_.get()->radio_sessions_.get(),
+                                                          service_.get()->coordinator_,
+                                                          service_.get()->db_.clone(),
                                                           request.f_id,
                                                           *payload,
                                                           owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(close_queue_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await close_queue_async(*service_->provider_runtime_.get(),
-                                                           *service_->radio_sessions_,
-                                                           service_->coordinator_,
-                                                           service_->db_.clone(),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await close_queue_async(*service_.get()->provider_runtime_.get(),
+                                                           *service_.get()->radio_sessions_.get(),
+                                                           service_.get()->coordinator_,
+                                                           service_.get()->db_.clone(),
                                                            request.f_id,
                                                            *payload,
                                                            owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_home_blocks_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await get_home_blocks_async(*service_->provider_runtime_.get(),
-                                                               service_->db_.clone(),
-                                                               service_->coordinator_,
-                                                               request.f_id,
-                                                               *payload,
-                                                               owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(
+                        co_await get_home_blocks_async(*service_.get()->provider_runtime_.get(),
+                                                       service_.get()->db_.clone(),
+                                                       service_.get()->coordinator_,
+                                                       request.f_id,
+                                                       *payload,
+                                                       owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_home_block_items_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(
-                        co_await get_home_block_items_async(*service_->provider_runtime_.get(),
-                                                            service_->db_.clone(),
-                                                            service_->coordinator_,
-                                                            request.f_id,
-                                                            *payload,
-                                                            owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await get_home_block_items_async(
+                        *service_.get()->provider_runtime_.get(),
+                        service_.get()->db_.clone(),
+                        service_.get()->coordinator_,
+                        request.f_id,
+                        *payload,
+                        owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_comments_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await comments_async(*service_->provider_runtime_.get(),
-                                                        service_->db_.clone(),
-                                                        service_->coordinator_,
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(co_await comments_async(*service_.get()->provider_runtime_.get(),
+                                                        service_.get()->db_.clone(),
+                                                        service_.get()->coordinator_,
                                                         request.f_id,
                                                         *payload,
                                                         owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_comment_replies_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await comment_replies_async(*service_->provider_runtime_.get(),
-                                                               service_->db_.clone(),
-                                                               service_->coordinator_,
-                                                               request.f_id,
-                                                               *payload,
-                                                               owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(
+                        co_await comment_replies_async(*service_.get()->provider_runtime_.get(),
+                                                       service_.get()->db_.clone(),
+                                                       service_.get()->coordinator_,
+                                                       request.f_id,
+                                                       *payload,
+                                                       owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(set_comment_like_req, payload) {
-                co_return co_await service_->ensure_entities(
-                    rstd_co_try(co_await set_comment_like_async(*service_->provider_runtime_.get(),
-                                                                service_->db_.clone(),
-                                                                service_->coordinator_,
-                                                                request.f_id,
-                                                                *payload,
-                                                                owner)),
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(
+                        co_await set_comment_like_async(*service_.get()->provider_runtime_.get(),
+                                                        service_.get()->db_.clone(),
+                                                        service_.get()->coordinator_,
+                                                        request.f_id,
+                                                        *payload,
+                                                        owner)),
                     Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_subtitle_req, payload) {
                 const auto& entry        = *payload;
                 auto        plan         = rstd_co_try(co_await prepare_subtitle(
-                    *service_->provider_runtime_.get(), service_->db_.clone(), entry));
+                    *service_.get()->provider_runtime_.get(), service_.get()->db_.clone(), entry));
                 owner.get()->provider_id = plan.target.provider_id;
                 owner.get()->instance    = plan.instance.clone();
-                auto response = co_await execute_subtitle(*service_->provider_runtime_.get(),
-                                                          service_->db_.clone(),
+                auto response = co_await execute_subtitle(*service_.get()->provider_runtime_.get(),
+                                                          service_.get()->db_.clone(),
                                                           request.f_id,
                                                           rstd::move(plan));
                 owner.get()->instance.reset();
-                co_return co_await service_->ensure_entities(rstd_co_try(rstd::move(response)),
-                                                             Some(input.clone()));
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(rstd::move(response)), Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(set_favorite_req, payload) {
                 const auto& entry        = *payload;
                 auto        plan         = rstd_co_try(co_await prepare_favorite(
-                    *service_->provider_runtime_.get(), service_->db_.clone(), entry));
+                    *service_.get()->provider_runtime_.get(), service_.get()->db_.clone(), entry));
                 owner.get()->provider_id = plan.target.provider_id;
                 owner.get()->instance    = plan.instance.clone();
-                auto response = co_await execute_favorite(*service_->provider_runtime_.get(),
-                                                          service_->coordinator_,
-                                                          service_->db_.clone(),
+                auto response = co_await execute_favorite(*service_.get()->provider_runtime_.get(),
+                                                          service_.get()->coordinator_,
+                                                          service_.get()->db_.clone(),
                                                           request.f_id,
                                                           entry,
                                                           rstd::move(plan));
                 owner.get()->instance.reset();
-                co_return co_await service_->ensure_entities(rstd_co_try(rstd::move(response)),
-                                                             Some(input.clone()));
+                co_return co_await service_.get()->ensure_entities(
+                    rstd_co_try(rstd::move(response)), Some(input.clone()));
             }
             RSTD_CASE_PAYLOAD(get_mix_songs_req, payload) {
                 const auto& entry = *payload;
                 auto        query = rstd_co_try(prepare_mix_songs(entry));
-                rstd_co_try(co_await service_->refresh_mix_async(
+                rstd_co_try(co_await service_.get()->refresh_mix_async(
                     query.mix_id, entry.f_force_refresh, owner));
                 auto response = rstd_co_try(co_await query_with_entities(
                     request.f_id, [request_id = request.f_id, query](auto& db) {
@@ -964,7 +1019,7 @@ public:
                 if (query.is_Songs())
                     for (const auto& filter : query.as_Songs().query.filters.values)
                         if (filter.value.is_MixId())
-                            rstd_co_try(co_await service_->refresh_mix_async(
+                            rstd_co_try(co_await service_.get()->refresh_mix_async(
                                 filter.value.as_MixId().id, false, owner));
                 auto response = rstd_co_try(co_await query_with_entities(
                     request.f_id, [request_id = request.f_id, query = rstd::move(query)](auto& db) {
@@ -978,7 +1033,7 @@ public:
         }
         co_return Err(ProcessError::UnsupportedMessageType(request.f_type));
     }
-    auto process_request(Arc<QcmService> service, QcmMessage request,
+    auto process_request(Rc<QcmService> service, QcmMessage request,
                          const ProtocolSession& protocol, ResponseSink sink)
         -> coro<ProcessResult<Option<QcmMessage>>> {
         rstd_co_try(protocol.check(request));
@@ -1005,17 +1060,17 @@ public:
         }
         auto dispatched = rstd_co_try(co_await dispatch_async(service.clone(), input.clone()));
         if (dispatched.is_none()) co_return Ok(None<QcmMessage>());
-        co_return Ok(Some(rstd_co_try(
-            co_await service_->ensure_entities(rstd::move(*dispatched), Some(input.clone())))));
+        co_return Ok(Some(rstd_co_try(co_await service_.get()->ensure_entities(
+            rstd::move(*dispatched), Some(input.clone())))));
     }
-    auto dispatch_async(Arc<QcmService> service, Arc<QcmMessage> input)
+    auto dispatch_async(Rc<QcmService> service, Arc<QcmMessage> input)
         -> coro<Result<Option<QcmMessage>, ProcessError>> {
         const auto& request = *input;
         auto        type    = request.f_type;
         if (request.o_payload->is_test_req()) {
-            auto rsp         = Box<p_qcm::p_msg::M_TestRsp>::make();
-            rsp->f_test_data = String::make("Echo: "_str);
-            rsp->f_test_data.push_str(request.o_payload->as_test_req()->f_test_data.as_str());
+            auto rsp         = make_wire_box<p_qcm::p_msg::M_TestRsp>();
+            rsp->f_test_data = make_wire_text(
+                rstd::format("Echo: {}", request.o_payload->as_test_req()->f_test_data.as_str()));
             if (request.o_payload->as_test_req()->f_ui_client) rsp->f_ui_accepted = Some(true);
             auto response = qcm_message(request.f_id, rstd::move(rsp));
             co_return co_await with_entities(request.f_id, rstd::move(response));
@@ -1029,7 +1084,7 @@ public:
                 command.f_fade_ms               = entry->f_fade_ms;
                 command.f_source                = entry->f_source.clone();
                 command.f_expected_source_epoch = entry->f_expected_source_epoch;
-                rstd_co_try(co_await service_->control_player(rstd::move(command)));
+                rstd_co_try(co_await service_.get()->control_player(rstd::move(command)));
                 co_return Ok(Some(ok_response(request.f_id)));
             }
             RSTD_CASE_PAYLOAD(player_queue_req, entry) {
@@ -1044,7 +1099,7 @@ public:
                 command.f_play        = entry->f_play;
                 command.f_name        = entry->f_name.clone();
                 if (entry->f_radio_queue_id.is_some()) {
-                    auto id                  = Box<p_qcm::p_msg::p_id::M_RadioQueueId>::make();
+                    auto id                  = make_wire_box<p_qcm::p_msg::p_id::M_RadioQueueId>();
                     id->f_value              = (*entry->f_radio_queue_id)->f_value;
                     command.f_radio_queue_id = Some(rstd::move(id));
                 }
@@ -1052,15 +1107,16 @@ public:
                 command.f_expected_revision = entry->f_expected_revision;
                 command.f_random_mode       = entry->f_random_mode;
                 command.f_radio_reason      = entry->f_radio_reason;
-                rstd_co_try(co_await service_->edit_player_queue(rstd::move(command)));
+                rstd_co_try(co_await service_.get()->edit_player_queue(rstd::move(command)));
                 co_return Ok(Some(ok_response(request.f_id)));
             }
             RSTD_CASE(playlog_req) {
                 co_return optional_response(co_await database_run(
-                    service_->db_.clone(),
-                    [input       = input.clone(),
-                     playing     = service_->provider_runtime_->playing_state(),
-                     coordinator = service_->coordinator_.clone()](sqlito::Connection& db) mutable {
+                    service_.get()->db_.clone(),
+                    [input   = input.clone(),
+                     playing = service_.get()->provider_runtime_->playing_state(),
+                     coordinator =
+                         service_.get()->coordinator_.clone()](sqlito::Connection& db) mutable {
                         return playlog(
                             db, coordinator, *playing, *input, *input->o_payload->as_playlog_req());
                     }));
@@ -1173,7 +1229,7 @@ public:
                     }));
             }
             RSTD_CASE(update_network_settings_req) {
-                service_->coordinator_.bump();
+                service_.get()->coordinator_.bump();
                 co_return optional_response(co_await database_request(
                     input.clone(), [](auto& db, auto&, const QcmMessage& request) {
                         return update_network_settings(
@@ -1181,31 +1237,34 @@ public:
                     }));
             }
             RSTD_CASE(get_provider_metas_req) {
-                co_return optional_response(get_provider_metas(service_->providers_, request.f_id));
+                co_return optional_response(
+                    get_provider_metas(service_.get()->providers_, request.f_id));
             }
             RSTD_CASE_PAYLOAD(create_tmp_provider_req, payload) {
-                co_return optional_response(create_tmp_provider(service_->tmp_providers_,
-                                                                service_->providers_,
-                                                                *service_->provider_runtime_.get(),
-                                                                request.f_id,
-                                                                *payload));
+                co_return optional_response(
+                    create_tmp_provider(service_.get()->tmp_providers_,
+                                        service_.get()->providers_,
+                                        *service_.get()->provider_runtime_.get(),
+                                        request.f_id,
+                                        *payload));
             }
             RSTD_CASE_PAYLOAD(get_provider_settings_req, payload) {
                 co_return optional_response(get_provider_settings(
-                    *service_->provider_runtime_.get(), request.f_id, *payload));
+                    *service_.get()->provider_runtime_.get(), request.f_id, *payload));
             }
             RSTD_CASE_PAYLOAD(get_share_link_req, payload) {
                 co_return optional_response(
-                    co_await get_share_link_async(*service_->provider_runtime_.get(),
-                                                  service_->db_.clone(),
+                    co_await get_share_link_async(*service_.get()->provider_runtime_.get(),
+                                                  service_.get()->db_.clone(),
                                                   request.f_id,
                                                   *payload));
             }
             RSTD_CASE_PAYLOAD(sync_req, payload) {
                 auto& entry      = *payload;
                 auto provider_id = rstd_co_try(required_id(entry.f_provider_id, "provider_id"_str));
-                auto handle = rstd_co_try(service_->start_sync_task(service.clone(), provider_id));
-                auto rsp    = Box<p_qcm::p_msg::M_SyncRsp>::make();
+                auto  handle =
+                    rstd_co_try(service_.get()->start_sync_task(service.clone(), provider_id));
+                auto rsp    = make_wire_box<p_qcm::p_msg::M_SyncRsp>();
                 rsp->f_handle = handle;
                 auto response = qcm_message(request.f_id, rstd::move(rsp));
                 co_return co_await with_entities(request.f_id, rstd::move(response));
@@ -1228,29 +1287,29 @@ public:
     auto database_request(Arc<QcmMessage> input, F function)
         -> coro<Result<QcmMessage, ProcessError>> {
         co_return co_await database_run(
-            service_->db_.clone(),
+            service_.get()->db_.clone(),
             [input       = rstd::move(input),
-             coordinator = service_->coordinator_.clone(),
+             coordinator = service_.get()->coordinator_.clone(),
              function    = rstd::move(function)](sqlito::Connection& db) mutable {
                 return function(db, coordinator, *input);
             });
     }
     auto with_entities(i32, QcmMessage response) -> coro<Result<Option<QcmMessage>, ProcessError>> {
-        co_return optional_response(co_await service_->ensure_entities(rstd::move(response)));
+        co_return optional_response(co_await service_.get()->ensure_entities(rstd::move(response)));
     }
     template<class F>
     auto query_with_entities(i32, F query) -> coro<Result<Option<QcmMessage>, ProcessError>> {
-        return service_->entity_queries_.query(rstd::move(query));
+        return service_.get()->entity_queries_.query(rstd::move(query));
     }
 
-    static auto execute_with_temporary(Arc<QcmService> service, Arc<QcmMessage> input,
+    static auto execute_with_temporary(Rc<QcmService> service, Arc<QcmMessage> input,
                                        ResponseSink sink, ProviderAction action,
                                        ProviderCancelHandle cancellable) -> coro<empty> {
         RequestDispatcher dispatcher(service.clone());
         auto              tmp =
             action.temporary.is_empty() || action.tag == QcmPayload::Tag::delete_tmp_provider_req
                 ? TmpProviderHandle {}
-                : service->temporary_provider(action.temporary.as_str());
+                : service.get()->temporary_provider(action.temporary.as_str());
         ProcessResult<QcmMessage> response =
             Err(ProcessError::UnsupportedMessageType(input->f_type));
         if (tmp) {
@@ -1265,11 +1324,11 @@ public:
         co_return empty {};
     }
 
-    static auto run_provider_change(Arc<QcmService> service, Arc<QcmMessage> input,
+    static auto run_provider_change(Rc<QcmService> service, Arc<QcmMessage> input,
                                     ResponseSink sink, ProviderCancelHandle cancellable,
                                     ProviderAction action) -> coro<empty> {
         if (action.persisted()) {
-            auto lock  = service->provider_change_lock(action.provider_id.unwrap_or(i64()));
+            auto lock  = service.get()->provider_change_lock(action.provider_id.unwrap_or(i64()));
             auto guard = co_await lock->lock();
             co_await execute_with_temporary(
                 service.clone(), input.clone(), sink.clone(), rstd::move(action), cancellable);
@@ -1281,7 +1340,7 @@ public:
     }
 };
 
-auto QcmService::process_request(Arc<QcmService> service, QcmMessage request,
+auto QcmService::process_request(Rc<QcmService> service, QcmMessage request,
                                  const ProtocolSession& protocol, ResponseSink sink)
     -> coro<ProcessResult<Option<QcmMessage>>> {
     RequestDispatcher dispatcher(service.clone());

@@ -15,15 +15,15 @@ using namespace rstd::prelude;
 export namespace qcm::backend
 {
 struct BindingsContext {
-    Arc<ProviderCommonData> common;
-    explicit BindingsContext(Arc<ProviderCommonData> data);
+    ProviderCommonData common;
+    explicit BindingsContext(ProviderCommonData data);
     Arc<PlayingState>                       playing { Arc<PlayingState>::make() };
     Option<Arc<LuaHttpBridge>>              http;
     Option<Rc<luato::extra::JsonContext>>   json;
     Option<Rc<luato::extra::http::Context>> http_bindings;
     Option<PluginContext>                   installation;
     ProviderGeneration                      generation;
-    Arc<ProviderSessionState>               session { Arc<ProviderSessionState>::make() };
+    ProviderSessionState                    session;
     Option<luato::FunctionHandle>           session_save;
     struct PreparedResource {
         resource_cache::PreparedRequest request;
@@ -32,15 +32,15 @@ struct BindingsContext {
         auto clone() const -> PreparedResource { return { request.clone(), generation }; }
     };
 };
-using BindingsContextArc = Arc<BindingsContext>;
+using BindingsContextHandle = Rc<BindingsContext>;
 
 namespace bindings
 {
 class HttpSource final : public luato::extra::http::ClientSource {
-    rstd::sync::Weak<BindingsContext> context_;
+    rstd::rc::Weak<BindingsContext> context_;
 
 public:
-    explicit HttpSource(rstd::sync::Weak<BindingsContext> context);
+    explicit HttpSource(rstd::rc::Weak<BindingsContext> context);
     auto current() -> luato::Result<luato::extra::http::TransportHandle> override;
 };
 using lua_http::http_error;

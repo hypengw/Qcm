@@ -4,20 +4,23 @@ module;
 export module qcm.backend:identity;
 export import :error;
 import :protocol.types;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
+using qcm::protocol::WireVector;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
 export namespace qcm::backend
 {
 template<class Id>
-auto required_id(const Option<Box<Id>>& field, ref<str> name) -> ProcessResult<i64> {
+auto required_id(const Option<WireBox<Id>>& field, ref<str> name) -> ProcessResult<i64> {
     if (field.is_none()) return Err(ProcessError::MissingFields(String::make(name)));
     auto id = (*field)->f_value;
     if (id <= i64()) return Err(ProcessError::WrongId(String::make(name)));
     return Ok(id);
 }
 template<class Ids>
-auto checked_ids(const Option<Box<Ids>>& field, ref<str> name) -> ProcessResult<Vec<i64>> {
+auto checked_ids(const Option<WireBox<Ids>>& field, ref<str> name) -> ProcessResult<Vec<i64>> {
     Vec<i64> ids;
     if (field.is_some()) {
         for (auto id : (*field)->f_values) {
@@ -27,7 +30,7 @@ auto checked_ids(const Option<Box<Ids>>& field, ref<str> name) -> ProcessResult<
     }
     return Ok(rstd::move(ids));
 }
-auto validate_album_filter_ids(const Vec<Box<p_qcm::p_msg::p_filter::M_AlbumFilter>>& filters)
+auto validate_album_filter_ids(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_AlbumFilter>>& filters)
     -> ProcessResult<empty> {
     for (const auto& filter : filters) {
         if (filter->o_payload.is_none()) continue;

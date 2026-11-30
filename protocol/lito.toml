@@ -11,7 +11,15 @@ module = "qcm.protocol"
 archive = "qcm_protocol"
 
 [dependencies]
+liproto = { workspace = true, pub = true }
+liproto-codegen = { workspace = true, usage = "tool" }
 rstd-std = { workspace = true, pub = true }
 rstd-json = { workspace = true }
+rstd-macro = { workspace = true }
 rstd-serde = { workspace = true }
-rstd-serde-macro = { workspace = true }
+
+[external-sources.qcm-proto]
+workspace = true
+
+[build-tools.protoc]
+path = "protoc"

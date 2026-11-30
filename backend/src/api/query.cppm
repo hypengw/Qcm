@@ -11,6 +11,9 @@ import :db.query.input;
 import :db.query.album;
 import :db.query.artist;
 import :db.timestamp;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
+using qcm::protocol::WireVector;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
@@ -21,7 +24,7 @@ namespace query_detail
 template<class T>
 auto text_filter(const T& value) -> TextFilter {
     return {
-        value.f_value.clone(),
+        String::make(value.f_value.as_str()),
         rstd::try_into<TextCondition>(value.f_condition).unwrap_or(TextCondition::Unspecified)
     };
 }
@@ -47,10 +50,10 @@ auto type_filter(const T& value) -> TypeFilter {
     };
 }
 auto type_text_filter(const p_qcm::p_msg::p_filter::M_TypeStringFilter& value) -> TypeTextFilter;
-auto filter_logics(const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& values)
+auto filter_logics(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& values)
     -> Vec<FilterLogic>;
-auto album_filters(const Vec<Box<p_qcm::p_msg::p_filter::M_AlbumFilter>>& values,
-                   const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
+auto album_filters(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_AlbumFilter>>& values,
+                   const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
     -> ProcessResult<QueryFilters<AlbumFilter>>;
 auto album_input(const p_qcm::p_msg::M_GetAlbumsReq& entry) -> ProcessResult<AlbumQuery>;
 template<class T>
@@ -82,8 +85,8 @@ auto artist_input(const T& entry) -> ProcessResult<ArtistQuery> {
 }
 auto artist_album_input(const p_qcm::p_msg::M_GetArtistAlbumReq& entry)
     -> ProcessResult<ArtistAlbumQuery>;
-auto song_filters(const Vec<Box<p_qcm::p_msg::p_filter::M_SongFilter>>&  values,
-                  const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
+auto song_filters(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_SongFilter>>&  values,
+                  const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
     -> ProcessResult<QueryFilters<SongFilter>>;
 auto prepare_song_query(const p_qcm::p_msg::M_GetSongIdsReq& entry) -> ProcessResult<SongIdsQuery>;
 auto mix_input(const p_qcm::p_msg::M_GetMixsReq& entry) -> MixQuery;

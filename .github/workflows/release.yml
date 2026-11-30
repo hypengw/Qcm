@@ -23,11 +23,20 @@ jobs:
         with:
           ref: ${{ inputs.tag || github.ref }}
 
+      - name: Locate release metadata
+        id: metadata
+        run: |
+          if [[ -f ui/assets/Qcm.releases.xml ]]; then
+            echo "file=ui/assets/Qcm.releases.xml" >> "$GITHUB_OUTPUT"
+          else
+            echo "file=app/assets/Qcm.releases.xml" >> "$GITHUB_OUTPUT"
+          fi
+
       - name: Prepare release notes
         id: release-notes
         uses: hypengw/appstream-release-notes-action@v0.1.0
         with:
-          file: app/assets/Qcm.releases.xml
+          file: ${{ steps.metadata.outputs.file }}
           version: ${{ inputs.tag || github.ref_name }}
 
       - name: Create release

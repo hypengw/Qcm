@@ -1,0 +1,10 @@
+module = "qcm.vui_ui:icons"
+namespace = "qcm::vui_ui::icons"
+icons = [
+  "add", "add_link", "album", "arrow_back", "arrow_downward", "arrow_forward", "arrow_upward", "chevron_left", "chevron_right", "clear_all", "close", "comment", "content_copy", "dark_mode", "delete", "drag_handle", "drag_indicator",
+  "equalizer", "expand_more", "favorite", "filter_list", "grid_on", "grid_view", "hard_drive", "home", "info", "library_music", "light_mode", "link", "lyrics", "media_output", "menu", "menu_open", "more_vert", "music_note",
+  "palette", "pause", "person", "play_arrow", "playlist_play", "queue_music", "radio", "refresh", "remove", "repeat",
+  "repeat_one", "restart_alt", "router", "save", "search", "settings", "shuffle", "skip_next", "skip_previous", "sort", "speed", "storage", "sync", "thumb_up", "title",
+  "view_list", "volume_down", "volume_off", "volume_up",
+]
+animated_fill = ["favorite", "home", "library_music", "search", "thumb_up"]

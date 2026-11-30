@@ -13,5 +13,6 @@ struct MediaSource {
     bool                          local {};
 };
 
-auto parse_source(ref<str>) -> Result<MediaSource, String>;
+auto parse_source(ref<str>, rstd::alloc::SharedAllocator allocator = {})
+    -> Result<MediaSource, String>;
 } // namespace qcm::player_process

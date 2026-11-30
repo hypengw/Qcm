@@ -2,6 +2,7 @@ module;
 #include <rstd/macro.hpp>
 #include <rstd/enum.hpp>
 module qcm.backend;
+import :memory;
 import :resource.service;
 import :resource.service_state;
 import :resource.store;
@@ -49,8 +50,8 @@ auto ResourceCache::download_closed(Arc<ResourceCache> cache, Arc<PreparedResour
     co_return empty {};
 }
 auto ResourceCache::block(Version version, Arc<PreparedResource> prepared, Headers base, u64 index,
-                          Option<Arc<Download>> initial, Arc<ReaderPosition> position, u64 window)
-    -> coro<ServiceResult<BlockOutput>> {
+                          Option<Arc<Download>> initial, Arc<ReaderPosition> position,
+                          u64 window) const -> coro<ServiceResult<BlockOutput>> {
     auto cached = rstd_co_try(co_await storage().read(version.clone(), index));
     if (cached.is_some())
         co_return Ok(BlockOutput { rstd::move(cached).unwrap(), rstd::move(initial) });
@@ -99,7 +100,8 @@ auto ResourceCache::block(Version version, Arc<PreparedResource> prepared, Heade
     }
 }
 auto ResourceCache::download(Version version, Arc<PreparedResource> prepared, Headers base,
-                             Range range, Option<Response> response, Arc<ReaderPosition> position)
+                             Range range, Option<Response> response,
+                             Arc<ReaderPosition> position) const
     -> coro<ServiceResult<Arc<Download>>> {
     auto                  active = co_await state_->downloads.lock();
     Option<Arc<Download>> found;
@@ -186,7 +188,7 @@ auto ResourceCache::run_download(Arc<ResourceCache> cache, Arc<Download> target,
     co_return empty {};
 }
 auto ResourceCache::flush_batch(Arc<Download> download, const Version& version,
-                                Vec<tuple<u64, Bytes>>& batch) -> coro<bool> {
+                                Vec<tuple<u64, Bytes>>& batch) const -> coro<bool> {
     Vec<u64> indexes;
     for (const auto& entry : batch) indexes.push(u64(rstd::get<0>(entry)));
     auto values = rstd::move(batch);
@@ -205,7 +207,7 @@ auto ResourceCache::flush_batch(Arc<Download> download, const Version& version,
 }
 auto ResourceCache::fetch_blocks(Arc<Download> target, Version version,
                                  Arc<PreparedResource> prepared, Headers headers, Range range,
-                                 Option<Response> response) -> coro<ServiceResult<empty>> {
+                                 Option<Response> response) const -> coro<ServiceResult<empty>> {
     Option<Arc<Semaphore>> resource_limit;
     {
         auto limits = co_await state_->per_resource.lock();
@@ -273,7 +275,7 @@ auto ResourceCache::fetch_blocks(Arc<Download> target, Version version,
     }
     bool persist = Policy::from_response(response->headers, now(), now()).store;
     if (! persist) rstd_co_try(co_await storage().retire(version.clone()));
-    BytesMut               buffered;
+    auto                   buffered = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
     u64                    cursor = range.start;
     Vec<tuple<u64, Bytes>> batch;
     usize                  batch_bytes {};

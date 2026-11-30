@@ -48,7 +48,7 @@ public:
 };
 } // namespace
 
-auto LuaRunCancellation::bind_generation(ProviderGenerationCheck check)
+auto LuaRunCancellation::bind_generation(ProviderGenerationCheck check) const
     -> Result<empty, sqlito::Error> {
     if (! check.is_current()) return Err(sync_guard_error("provider generation changed"_str));
     auto bound = generation.lock().unwrap();

@@ -219,7 +219,7 @@ auto Storage::object(ref<str> key) -> DbResult<Option<Object>> {
         PackEntry entry { offset, length, {} };
         for (usize i {}; i < usize(32); ++i) entry.digest[i] = digest[i];
         auto bytes = rstd_try(pack.read(committed, entry));
-        return Ok(Object { rstd::move(*metadata), Bytes::from_vec(rstd::move(bytes)) });
+        return Ok(Object { rstd::move(*metadata), rstd::move(bytes) });
     }();
     if (read.is_err()) {
         rstd::log::warn("packed object discarded: {}", rstd::move(read).unwrap_err());

@@ -4,6 +4,7 @@ import :error;
 import liserveto;
 import rstd;
 import rstd.json;
+using alloc::rc::Rc;
 using rstd::async::coro;
 using rstd::sync::Arc;
 using namespace rstd::prelude;
@@ -36,5 +37,5 @@ auto playback_resolve_http_request(liserveto::Request& request)
     -> coro<ProcessResult<PlaybackResolveHttpRequest>>;
 auto playback_resource_http_request(const liserveto::Request& request)
     -> ProcessResult<PlaybackResourceHttpRequest>;
-auto install_playback_http_routes(liserveto::Router& router, Arc<QcmService> service) -> void;
+auto install_playback_http_routes(liserveto::Router& router, Rc<QcmService> service) -> void;
 } // namespace qcm::backend

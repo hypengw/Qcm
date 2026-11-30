@@ -1,12 +1,14 @@
 export module qcm.backend:protocol.message;
 export import :protocol.types;
 import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
 using namespace rstd::prelude;
 
 export namespace qcm::backend
 {
 #define QCM_MESSAGE(PAYLOAD, TYPE, FIELD)                                                          \
-    auto qcm_message(i32 request_id, Box<p_qcm::p_msg::M_##PAYLOAD> payload)                       \
+    auto qcm_message(i32 request_id, WireBox<p_qcm::p_msg::M_##PAYLOAD> payload)                       \
         -> p_qcm::p_msg::M_QcmMessage {                                                            \
         p_qcm::p_msg::M_QcmMessage message;                                                        \
         message.f_id               = request_id;                                                   \

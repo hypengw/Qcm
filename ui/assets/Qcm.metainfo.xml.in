@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop">
+  <id>@APP_ID@</id>
+  <name>@APP_NAME@</name>
+  <summary>@APP_SUMMARY@</summary>
+  <developer id="io.github.hypengw">
+      <name>hypengw</name>
+  </developer>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>GPL-2.0</project_license>
+  <launchable type="desktop-id">@APP_ID@.desktop</launchable>
+  <description>
+    <p>Quick cloud music player. </p>
+    <p>  Music Service:</p>
+    <p>   Jellyfin</p>
+    <p>   Netease Cloud Music(网易云音乐)</p>
+  </description>
+  <url type="homepage">https://github.com/hypengw/Qcm</url>
+  <url type="bugtracker">https://github.com/hypengw/Qcm/issues</url>
+  <categories>
+    <category>Audio</category>
+  </categories>
+  <keywords>
+    <keyword>netease</keyword>
+    <keyword>jellyfin</keyword>
+  </keywords>
+  <content_rating type="oars-1.1"/>
+@APP_RELEASES@
+</component>

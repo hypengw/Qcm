@@ -3,10 +3,12 @@ module;
 module qcm.backend;
 import :api.http;
 import :error_response;
+import :memory;
 import :service;
 import :session;
 import liserveto;
 import liproto;
+import qcm.protocol.wire;
 import rstd.log;
 using alloc::rc::make_rc;
 using alloc::rc::Rc;
@@ -24,10 +26,6 @@ auto qcm_http_response(HttpResponseResult result) -> liserveto::ResponseResult {
     return Ok(rstd::move(*result));
 }
 
-auto qcm_encode(const QcmMessage& message) -> Result<Vec<u8>, liproto::Error> {
-    return liproto::encode_to_vec(message);
-}
-
 static auto
 complete_http_response(Rc<Mutex<rstd::async::oneshot::Sender<ProcessResult<QcmMessage>>>> sender,
                        ProcessResult<QcmMessage> response) -> coro<ProcessResult<empty>> {
@@ -36,7 +34,7 @@ complete_http_response(Rc<Mutex<rstd::async::oneshot::Sender<ProcessResult<QcmMe
     co_return Ok(empty {});
 }
 
-static auto process_http_message(Arc<QcmService> service, QcmMessage request,
+static auto process_http_message(Rc<QcmService> service, QcmMessage request,
                                  Arc<ProtocolSession> protocol) -> coro<ProcessResult<QcmMessage>> {
     auto channel = rstd::async::oneshot::channel<ProcessResult<QcmMessage>>();
     auto sender  = make_rc<Mutex<rstd::async::oneshot::Sender<ProcessResult<QcmMessage>>>>(
@@ -45,7 +43,7 @@ static auto process_http_message(Arc<QcmService> service, QcmMessage request,
         ResponseSink::make([sender = rstd::move(sender)](i32, ProcessResult<QcmMessage> response) {
             return complete_http_response(sender.clone(), rstd::move(response));
         });
-    auto processed = rstd_co_try(co_await service->process_request(
+    auto processed = rstd_co_try(co_await service.get()->process_request(
         service.clone(), rstd::move(request), *protocol, rstd::move(sink)));
     if (processed.is_some()) co_return Ok(rstd::move(*processed));
     auto response = co_await rstd::move(channel.get<1>());
@@ -60,13 +58,15 @@ static auto http_process_response(i32 id, ProcessResult<QcmMessage> result) -> H
     auto response =
         result.is_ok() ? rstd::move(*result) : error_response(id, rstd::move(result).unwrap_err());
     response.f_id = id;
-    auto encoded  = rstd_try(qcm_encode(response), [](auto error) {
-        return ProcessError::encode(rstd::move(error));
-    });
-    return Ok(liserveto::Response::bytes(Bytes::copy_from_slice(encoded.as_slice())));
+    auto encoded  = rstd_try(qcm::protocol::encode_bytes_in(
+                                 response, backend_memory_allocator(BackendMemoryKind::Http)),
+                             [](auto error) {
+                                 return ProcessError::encode(rstd::move(error));
+                             });
+    return Ok(liserveto::Response::bytes(rstd::move(encoded)));
 }
 
-static auto qcm_http_post(Arc<QcmService> service, Arc<SessionSlot> session,
+static auto qcm_http_post(Rc<QcmService> service, Arc<SessionSlot> session,
                           liserveto::Request request) -> coro<HttpResponseResult> {
     auto collected = rstd_co_try(co_await request.collect(u64(65536)), [](auto error) {
         return ProcessError::internal(rstd::move(error));
@@ -84,7 +84,7 @@ static auto qcm_http_post(Arc<QcmService> service, Arc<SessionSlot> session,
     co_return http_process_response(id, rstd::move(response).unwrap_left());
 }
 
-static auto qcm_http_post_request(Arc<QcmService> service, Arc<SessionRegistry> sessions,
+static auto qcm_http_post_request(Rc<QcmService> service, Arc<SessionRegistry> sessions,
                                   liserveto::Request request) -> coro<HttpResponseResult> {
     auto session = sessions->active_session();
     if (session.is_none()) {
@@ -103,7 +103,7 @@ static auto dispatch_qcm_http(liserveto::Endpoint post, liserveto::Endpoint rout
     co_return co_await routes.call(rstd::move(request));
 }
 
-auto qcm_http_dispatch(Arc<QcmService> service, Arc<SessionRegistry> sessions,
+auto qcm_http_dispatch(Rc<QcmService> service, Arc<SessionRegistry> sessions,
                        liserveto::Endpoint routes) -> liserveto::Endpoint {
     auto post = qcm_http_endpoint([service  = rstd::move(service),
                                    sessions = rstd::move(sessions)](liserveto::Request request) {

@@ -14,6 +14,7 @@ using rstd::u16;
 using rstd::u64;
 using rstd::u8;
 using rstd::usize;
+using rstd::alloc::SharedAllocator;
 using rstd::async::coro;
 using rstd::async::Runtime;
 using rstd::async::RuntimeBuilder;
@@ -55,6 +56,7 @@ struct [[pmacro::derive("serde::derive"),
          pmacro::helper("serde::derive", decode_only, ignore_unknown)]] EmptyReply {};
 
 class ControlHttp {
+    SharedAllocator             allocator_;
     Option<Runtime>             runtime_;
     Option<lifetchto::Engine>   engine_;
     Option<http::NativeBackend> backend_;
@@ -79,7 +81,8 @@ class ControlHttp {
         transport.receive_window             = usize(4096);
         transport.head_limit                 = CONTROL_LIMIT;
         backend_                             = Some(rstd_try(
-            http::NativeBackend::make(engine_->resources(), rstd::move(transport)), [](auto error) {
+            http::NativeBackend::make(engine_->resources(), rstd::move(transport), allocator_.clone()),
+            [](auto error) {
                 return rstd::format("resource HTTP backend: {}", error);
             }));
         http::ClientConfig config;
@@ -101,8 +104,8 @@ class ControlHttp {
         co_return empty {};
     }
 
-    static auto collect(lifetchto::Transfer<http::ResponseMessage>& transfer)
-        -> coro<Result<String, String>> {
+    auto collect(lifetchto::Transfer<http::ResponseMessage>& transfer)
+        -> coro<Result<Bytes, String>> {
         auto response = co_await transfer.output();
         if (response.is_err()) {
             (void)co_await transfer.control().wait();
@@ -112,7 +115,7 @@ class ControlHttp {
         Option<String> error;
         if (message.head.status.value() != u16(200))
             error = Some(rstd::format("resource HTTP status {}", message.head.status.value()));
-        Vec<u8> body;
+        Vec<u8, SharedAllocator> body(allocator_.clone());
         while (error.is_none()) {
             auto chunk = co_await message.body.next();
             if (chunk.is_err()) {
@@ -139,21 +142,18 @@ class ControlHttp {
         if (report->cleanup.is_err()) co_return Err("resource transfer cleanup failed"_Str);
         auto late_error = transfer.take_error();
         if (late_error.is_some()) co_return Err(rstd::format("resource transfer: {}", *late_error));
-        auto text = String::from_utf8(rstd::move(body));
-        if (text.is_err()) co_return Err("resource response is not UTF-8"_Str);
-        co_return Ok(rstd::move(text).unwrap());
+        co_return Ok(Bytes::from_vec(rstd::move(body)));
     }
 
-    auto request(const Url& url, String body, Duration timeout, Interrupt interrupt)
-        -> coro<Result<String, String>> {
+    auto request(const Url& url, Bytes body, Duration timeout, Interrupt interrupt)
+        -> coro<Result<Bytes, String>> {
         if (interrupt.cancelled()) co_return Err("resource request cancelled"_Str);
         lihttpto::Headers headers;
         auto              added = headers.add("content-type"_str, "application/json"_str);
         if (added.is_err()) co_return Err("invalid resource request headers"_Str);
         auto                   method = lihttpto::Method::parse("POST"_str).unwrap();
         http::ExecutionRequest input { { url.clone(), rstd::move(method), rstd::move(headers) },
-                                       http::UploadPlan::bytes(
-                                           Bytes::copy_from_slice(body.as_str().as_bytes())) };
+                                       http::UploadPlan::bytes(rstd::move(body)) };
         http::ExecuteOptions   options;
         options.total_timeout         = Some(http::TotalTimeout::after(timeout));
         options.transfer.max_attempts = usize(1);
@@ -178,13 +178,18 @@ class ControlHttp {
     }
 
 public:
+    explicit ControlHttp(SharedAllocator allocator): allocator_(rstd::move(allocator)) {}
     ~ControlHttp() { close(); }
 
     template<class Reply, class Request>
     auto post(const Url& url, const Request& body, Duration timeout, Interrupt interrupt = {})
         -> Result<Reply, String> {
         if (interrupt.cancelled()) return Err("resource request cancelled"_Str);
-        auto encoded = rstd_try(rstd::json::encode(body), [](auto error) {
+        using ControlString = rstd::string::SmallString<rstd::string::SmallStr::inline_capacity,
+                                                      SharedAllocator>;
+        auto encoded = ControlString::make_in(allocator_.clone());
+        rstd::fmt::Formatter formatter(encoded);
+        rstd_try(rstd::json::encode_into(formatter, body), [](auto error) {
             return rstd::format("resource request JSON: {}", error);
         });
         if (encoded.len() > CONTROL_LIMIT) return Err("resource request exceeds 64 KiB"_Str);
@@ -196,9 +201,12 @@ public:
                 return Err(rstd::move(error));
             }
         }
+        auto payload = Bytes::copy_from_slice_in(encoded.as_str().as_bytes(), allocator_.clone());
         auto response =
-            rstd_try(runtime_->block_on(request(url, rstd::move(encoded), timeout, interrupt)));
-        return rstd::json::decode_direct<Reply>(response.as_str()).map_err([](auto error) {
+            rstd_try(runtime_->block_on(request(url, rstd::move(payload), timeout, interrupt)));
+        auto text = rstd::str_::from_utf8(response.as_slice());
+        if (text.is_err()) return Err("resource response is not UTF-8"_Str);
+        return rstd::json::decode_direct<Reply>(*text).map_err([](auto error) {
             return rstd::format("resource response JSON: {}", error);
         });
     }
@@ -268,7 +276,8 @@ class ResourceSession {
     }
 
 public:
-    explicit ResourceSession(Url source): source_(rstd::move(source)) {}
+    ResourceSession(Url source, SharedAllocator allocator)
+        : source_(rstd::move(source)), http_(rstd::move(allocator)) {}
 
     auto resolve(const wa::MediaIoRequest& request) -> Result<wa::MediaInput, String> {
         Interrupt interrupt { request.context, request.cancelled };
@@ -328,7 +337,8 @@ class ResourceIo final : public DefaultInClass<ResourceIo, wa::MediaIo> {
     Mutex<ResourceSession> state_;
 
 public:
-    explicit ResourceIo(Url source): state_(rstd::move(source)) {}
+    ResourceIo(Url source, SharedAllocator allocator)
+        : state_(rstd::move(source), rstd::move(allocator)) {}
     ~ResourceIo() { close(); }
     auto resolve(const wa::MediaIoRequest& request) -> Result<wa::MediaInput, wa::MediaError> {
         auto state  = state_.lock().unwrap();
@@ -343,7 +353,7 @@ public:
     void close() noexcept { state_.lock().unwrap()->close(); }
 };
 
-auto parse_source(ref<str> input) -> Result<MediaSource, String> {
+auto parse_source(ref<str> input, SharedAllocator allocator) -> Result<MediaSource, String> {
     if (input.contains("\0"_str)) return Err("source contains NUL"_Str);
     if (input.is_empty()) return Ok(MediaSource { {}, {}, false });
     if (ref<Path>(input).has_root()) return Ok(MediaSource { String::make(input), {}, true });
@@ -370,7 +380,7 @@ auto parse_source(ref<str> input) -> Result<MediaSource, String> {
         url.path().starts_with("/playback/source/"_str)) {
         if (url.userinfo().is_some() || url.fragment().is_some())
             return Err("invalid backend playback source"_Str);
-        auto io = Box<ResourceIo>::make(rstd::move(url));
+        auto io = Box<ResourceIo>::make(rstd::move(url), rstd::move(allocator));
         return Ok(MediaSource {
             rstd::move(uri), Some(rstd::move(io).into_dyn<dyn<wa::MediaIo>>()), false });
     }

@@ -84,7 +84,7 @@ auto parse_proxy(ref<str> url) -> Result<NetworkProxy, lifetchto::Error>;
 // the native backend; callers keep one client per runtime.
 struct HttpResponse {
     u16               status {};
-    Vec<u8>           body;
+    Bytes             body;
     lihttpto::Headers headers;
     String            url;
 };
@@ -109,10 +109,10 @@ public:
     auto head() const -> const lihttpto::ResponseHead& { return message_.head; }
     auto url() const -> ref<str> { return url_.as_str(); }
     auto control() const -> lifetchto::http::BodyControl { return message_.body.completion(); }
-    auto next() -> coro<Result<Option<Bytes>, lifetchto::Error>>;
-    auto cancel() -> void;
-    auto read(usize limit) -> coro<Result<Vec<u8>, lifetchto::Error>>;
-    auto close() -> coro<empty>;
+    auto next() const -> coro<Result<Option<Bytes>, lifetchto::Error>>;
+    auto cancel() const -> void;
+    auto read(usize limit) const -> coro<Result<Bytes, lifetchto::Error>>;
+    auto close() const -> coro<empty>;
 };
 class HttpClient {
     struct Clients {
@@ -130,23 +130,25 @@ class HttpClient {
                lifetchto::http::Client stream, CookieSession jar);
     static auto make_client(const lifetchto::Engine& engine, const network::ClientPolicy& policy,
                             bool streaming) -> Result<lifetchto::http::Client, lifetchto::Error>;
-    auto        client(bool streaming) -> Result<lifetchto::http::Client, lifetchto::Error>;
+    auto        client(bool streaming) const -> Result<lifetchto::http::Client, lifetchto::Error>;
 
 public:
     static auto make(RuntimeHandle runtime) -> Result<HttpClient, lifetchto::Error>;
-    auto        set_scope(Option<i64> scope) -> void;
+    auto        set_scope(Option<i64> scope) const -> void;
     auto        cookie_session() const -> CookieSession;
-    auto        reset_session() -> lifetchto::Result<empty>;
-    auto        invalidate_session() -> void;
-    auto        get(ref<str> url, usize limit) -> coro<Result<String, lifetchto::Error>>;
+    auto        reset_session() const -> lifetchto::Result<empty>;
+    auto        invalidate_session() const -> void;
+    auto        get(ref<str> url, usize limit) const -> coro<Result<String, lifetchto::Error>>;
     auto open(ref<str> method_text, ref<str> url, lihttpto::Headers headers, Option<Vec<u8>> body,
-              Option<Duration> timeout = None())
+              Option<Duration> timeout = None()) const
         -> coro<Result<HttpResponseStream, lifetchto::Error>>;
     auto open_session(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
                       Option<Vec<u8>> body, Option<Duration> timeout, CookieSession session,
-                      bool streaming = false) -> coro<Result<HttpResponseStream, lifetchto::Error>>;
+                      bool streaming = false) const
+        -> coro<Result<HttpResponseStream, lifetchto::Error>>;
     auto open_session(lihttpto::RequestParts parts, Option<Duration> timeout, CookieSession session,
-                      bool streaming = false) -> coro<Result<HttpResponseStream, lifetchto::Error>>;
+                      bool streaming = false) const
+        -> coro<Result<HttpResponseStream, lifetchto::Error>>;
 
 private:
     static auto open_request(lifetchto::http::Client selected, lihttpto::RequestParts parts,
@@ -159,20 +161,22 @@ private:
 
 public:
     auto request(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
-                 Option<Vec<u8>> body, usize limit, Option<Duration> timeout = None())
+                 Option<Vec<u8>> body, usize limit, Option<Duration> timeout = None()) const
         -> coro<Result<HttpResponse, lifetchto::Error>>;
     auto request_session(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
                          Option<Vec<u8>> body, usize limit, Option<Duration> timeout,
-                         CookieSession session) -> coro<Result<HttpResponse, lifetchto::Error>>;
+                         CookieSession session) const
+        -> coro<Result<HttpResponse, lifetchto::Error>>;
     auto request_session(lihttpto::RequestParts parts, usize limit, Option<Duration> timeout,
-                         CookieSession session) -> coro<Result<HttpResponse, lifetchto::Error>>;
-    auto cookie(ref<str> url, ref<str> name) -> Option<String>;
-    auto set_cookie(ref<str> url, ref<str> cookie) -> bool;
-    auto clear_cookies() -> void;
+                         CookieSession session) const
+        -> coro<Result<HttpResponse, lifetchto::Error>>;
+    auto        cookie(ref<str> url, ref<str> name) const -> Option<String>;
+    auto        set_cookie(ref<str> url, ref<str> cookie) const -> bool;
+    auto        clear_cookies() const -> void;
     static auto apply_cookies(const CookieSession& jar, const lihttpto::Url& url,
                               lihttpto::Headers& headers) -> void;
-    auto        load_cookies(ref<str> data) -> bool;
-    auto        save_cookies() -> Result<String, lifetchto::Error>;
-    auto        close() -> coro<empty>;
+    auto        load_cookies(ref<str> data) const -> bool;
+    auto        save_cookies() const -> Result<String, lifetchto::Error>;
+    auto        close() const -> coro<empty>;
 };
 } // namespace qcm::backend

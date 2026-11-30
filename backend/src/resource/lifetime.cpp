@@ -7,7 +7,7 @@ namespace qcm::backend
 {
 auto PlaybackResourceLifetime::active() const -> bool { return ! *cancelled_.borrow(); }
 
-auto PlaybackResourceLifetime::cancelled() -> coro<empty> {
+auto PlaybackResourceLifetime::cancelled() const -> coro<empty> {
     auto receiver = cancelled_.subscribe();
     while (! *receiver.borrow_and_update()) {
         auto changed = co_await receiver.changed();
@@ -16,5 +16,5 @@ auto PlaybackResourceLifetime::cancelled() -> coro<empty> {
     co_return empty {};
 }
 
-auto PlaybackResourceLifetime::cancel() -> void { (void)cancelled_.send_replace(true); }
+auto PlaybackResourceLifetime::cancel() const -> void { (void)cancelled_.send_replace(true); }
 } // namespace qcm::backend

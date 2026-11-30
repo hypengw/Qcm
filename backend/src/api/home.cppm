@@ -13,58 +13,61 @@ import :provider.item;
 import :pagination;
 import :convert;
 export import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
 export namespace qcm::backend
 {
 auto home_blocks_response(i32 request_id, Vec<HomeBlock> blocks) -> p_qcm::p_msg::M_QcmMessage {
-    auto rsp = Box<p_qcm::p_msg::M_GetHomeBlocksRsp>::make();
+    auto rsp = make_wire_box<p_qcm::p_msg::M_GetHomeBlocksRsp>();
     for (auto& source : blocks) {
-        rsp->f_blocks.push(rstd::into<Box<p_qcm::p_msg::p_model::M_HomeBlock>>(rstd::move(source)));
+        rsp->f_blocks.push(rstd::into<WireBox<p_qcm::p_msg::p_model::M_HomeBlock>>(rstd::move(source)));
     }
     return qcm_message(request_id, rstd::move(rsp));
 }
 auto home_block_items_response(i32 request_id, const HomeBlockItems& content, Page page)
     -> p_qcm::p_msg::M_QcmMessage {
-    auto rsp  = Box<p_qcm::p_msg::M_GetHomeBlockItemsRsp>::make();
+    auto rsp  = make_wire_box<p_qcm::p_msg::M_GetHomeBlockItemsRsp>();
     auto more = page.more(i64(content.total.to_primitive()));
     RSTD_MATCH(content.content) {
         RSTD_CASE(Albums, items) {
-            auto albums        = Box<p_qcm::p_msg::M_GetAlbumsRsp>::make();
+            auto albums        = make_wire_box<p_qcm::p_msg::M_GetAlbumsRsp>();
             albums->f_total    = content.total;
             albums->f_has_more = more;
-            auto ids           = Box<p_qcm::p_msg::p_id::M_AlbumIds>::make();
+            auto ids           = make_wire_box<p_qcm::p_msg::p_id::M_AlbumIds>();
             for (const auto& model : items.as_slice()) ids->f_values.push(i64(model.id));
             albums->f_ids  = Some(rstd::move(ids));
             rsp->o_content = Some(
                 p_qcm::p_msg::M_GetHomeBlockItemsRsp::C_o_content::make_albums(rstd::move(albums)));
         }
         RSTD_CASE(Mixes, items) {
-            auto mixes        = Box<p_qcm::p_msg::M_GetMixsRsp>::make();
+            auto mixes        = make_wire_box<p_qcm::p_msg::M_GetMixsRsp>();
             mixes->f_total    = content.total;
             mixes->f_has_more = more;
-            auto ids          = Box<p_qcm::p_msg::p_id::M_MixIds>::make();
+            auto ids          = make_wire_box<p_qcm::p_msg::p_id::M_MixIds>();
             for (const auto& model : items.as_slice()) ids->f_values.push(i64(model.id));
             mixes->f_ids   = Some(rstd::move(ids));
             rsp->o_content = Some(
                 p_qcm::p_msg::M_GetHomeBlockItemsRsp::C_o_content::make_mixes(rstd::move(mixes)));
         }
         RSTD_CASE(Artists, items) {
-            auto artists        = Box<p_qcm::p_msg::M_GetArtistsRsp>::make();
+            auto artists        = make_wire_box<p_qcm::p_msg::M_GetArtistsRsp>();
             artists->f_total    = content.total;
             artists->f_has_more = more;
-            auto ids            = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+            auto ids            = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
             for (const auto& model : items.as_slice()) ids->f_values.push(i64(model.id));
             artists->f_ids = Some(rstd::move(ids));
             rsp->o_content = Some(p_qcm::p_msg::M_GetHomeBlockItemsRsp::C_o_content::make_artists(
                 rstd::move(artists)));
         }
         RSTD_CASE(Songs, items) {
-            auto songs        = Box<p_qcm::p_msg::M_GetSongsRsp>::make();
+            auto songs        = make_wire_box<p_qcm::p_msg::M_GetSongsRsp>();
             songs->f_total    = content.total;
             songs->f_has_more = more;
-            auto ids          = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+            auto ids          = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
             for (const auto& model : items.as_slice()) ids->f_values.push(i64(model.id));
             songs->f_ids   = Some(rstd::move(ids));
             rsp->o_content = Some(
@@ -123,7 +126,7 @@ auto get_home_block_items_async(ProviderRuntime& runtime, sqlito::ExecutorHandle
                                       coordinator,
                                       request_id,
                                       provider_id,
-                                      Some(entry.f_block_id.clone()),
+                                      Some(String::make(entry.f_block_id.as_str())),
                                       entry.f_page,
                                       entry.f_page_size,
                                       owner);

@@ -14,8 +14,13 @@ import :db.state.playlog;
 import :db.timestamp;
 import :event;
 import :protocol.message;
+import :protocol.provider;
 import :provider.runtime;
 import rstd.log;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_texts;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::make_wire_box;
 using alloc::rc::Rc;
 using rstd::async::AbortOnDropHandle;
 using rstd::async::coro;
@@ -23,8 +28,6 @@ using rstd::async::mpsc::Receiver;
 using rstd::async::mpsc::Sender;
 using rstd::collections::BTreeMap;
 using rstd::path::PathBuf;
-using rstd::sync::Arc;
-using rstd::sync::Weak;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 namespace ipc  = qcm::player_ipc;
@@ -59,14 +62,14 @@ void PlayerSession::save_preferences() {
         saved_preferences_ = preferences;
 }
 
-auto PlayerSession::publish(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
-    -> coro<empty> {
+auto PlayerSession::publish(rstd::rc::Weak<PlayerSession>     weak,
+                            rstd::async::watch::Receiver<u64> changes) -> coro<empty> {
     u64 state_revision {}, queue_revision {};
     for (;;) {
         if ((co_await changes.changed()).is_err()) co_return empty {};
         auto session = weak.upgrade();
-        if (! session || session->stopping_) co_return empty {};
-        auto& owner = *session;
+        if (! session || session->get()->stopping_) co_return empty {};
+        auto& owner = *session->get();
         owner.save_preferences();
         if (queue_revision != owner.queue_revision_) {
             queue_revision = owner.queue_revision_;
@@ -74,7 +77,7 @@ auto PlayerSession::publish(Weak<PlayerSession> weak, rstd::async::watch::Receiv
                 (void)co_await (*owner.integration_)
                     ->update_queue(PlayerQueueSnapshot::make(owner.queue_state()));
             auto message =
-                qcm_message(i32(), Box<wire::M_PlayerQueueMsg>::make(owner.queue_state()));
+                qcm_message(i32(), make_wire_box<wire::M_PlayerQueueMsg>(owner.queue_state()));
             if ((co_await owner.events_.send_message(rstd::move(message))).is_err())
                 rstd::log::warn("cannot publish player queue");
         }
@@ -83,19 +86,20 @@ auto PlayerSession::publish(Weak<PlayerSession> weak, rstd::async::watch::Receiv
             if (owner.integration_.is_some())
                 (void)co_await (*owner.integration_)
                     ->update_state(PlayerStateSnapshot::make(owner.state()));
-            auto message = qcm_message(i32(), Box<wire::M_PlayerStateMsg>::make(owner.state()));
+            auto message = qcm_message(i32(), make_wire_box<wire::M_PlayerStateMsg>(owner.state()));
             if ((co_await owner.events_.send_message(rstd::move(message))).is_err())
                 rstd::log::warn("cannot publish player state");
         }
     }
 }
 
-auto PlayerSession::receive_events(Weak<PlayerSession> weak, Receiver<PlayerEvent> input)
+auto PlayerSession::receive_events(rstd::rc::Weak<PlayerSession> weak, Receiver<PlayerEvent> input)
     -> coro<empty> {
     while (auto pending = co_await input.recv()) {
         auto owner = weak.upgrade();
-        if (! owner || owner->stopping_) co_return empty {};
-        co_await owner->on_event(rstd::move(pending->event), pending->generation, pending->intent);
+        if (! owner || owner->get()->stopping_) co_return empty {};
+        co_await owner->get()->on_event(
+            rstd::move(pending->event), pending->generation, pending->intent);
     }
     co_return empty {};
 }
@@ -130,9 +134,9 @@ auto PlayerSession::ensure_process() -> coro<ProcessResult<empty>> {
         program_.clone(),
         PlayerEventHandler::make([weak = rstd::move(weak),
                                   generation](ipc::Event event) -> coro<empty> {
-            if (auto session = weak.upgrade(); session && ! session->stopping_) {
-                auto input  = session->event_input_->clone();
-                auto intent = session->intent_;
+            if (auto session = weak.upgrade(); session && ! session->get()->stopping_) {
+                auto input  = session->get()->event_input_->clone();
+                auto intent = session->get()->intent_;
                 (void)co_await input.send(PlayerEvent { rstd::move(event), generation, intent });
             }
             co_return empty {};
@@ -206,10 +210,10 @@ auto PlayerSession::issue(u64 intent, ipc::Action action, double value, String s
     co_return Ok(empty {});
 }
 
-auto PlayerSession::release_radio(Rc<ProviderRuntime> providers, Arc<RadioSessions> radios,
+auto PlayerSession::release_radio(Rc<ProviderRuntime> providers, Rc<RadioSessions> radios,
                                   SyncCoordinator coordinator, sqlito::ExecutorHandle db, String id)
     -> coro<empty> {
-    co_await radios->close(*providers.get(), coordinator, rstd::move(db), rstd::move(id));
+    co_await radios.get()->close(*providers.get(), coordinator, rstd::move(db), rstd::move(id));
     co_return empty {};
 }
 
@@ -312,7 +316,7 @@ auto PlayerSession::next_radio() -> coro<ProcessResult<empty>> {
     Vec<i64> ids;
     for (auto song : queue_.ids()) ids.push(i64(song));
     auto result = co_await continue_radio_page_async(*providers_.get(),
-                                                     *radios_,
+                                                     *radios_.get(),
                                                      coordinator_,
                                                      db_.clone(),
                                                      String::make(radio_session_->id()),
@@ -326,23 +330,24 @@ auto PlayerSession::next_radio() -> coro<ProcessResult<empty>> {
     co_return Ok(empty {});
 }
 
-auto PlayerSession::prefetch(Weak<PlayerSession> weak) -> coro<empty> {
+auto PlayerSession::prefetch(rstd::rc::Weak<PlayerSession> weak) -> coro<empty> {
     if (auto session = weak.upgrade()) {
-        auto generation = session->radio_generation_;
-        auto result     = co_await session->next_radio();
-        auto guard      = co_await session->commands_.lock();
-        if (session->stopping_ || generation != session->radio_generation_) co_return empty {};
+        auto generation = session->get()->radio_generation_;
+        auto result     = co_await session->get()->next_radio();
+        auto guard      = co_await session->get()->commands_.lock();
+        if (session->get()->stopping_ || generation != session->get()->radio_generation_)
+            co_return empty {};
         if (result.is_err()) {
-            session->pending_advance_ = None();
-            session->report_error(rstd::format("{}", result.unwrap_err()));
-        } else if (auto pending = session->pending_advance_.take()) {
-            if (pending->intent == session->intent_ &&
+            session->get()->pending_advance_ = None();
+            session->get()->report_error(rstd::format("{}", result.unwrap_err()));
+        } else if (auto pending = session->get()->pending_advance_.take()) {
+            if (pending->intent == session->get()->intent_ &&
                 (! pending->ended ||
-                 (pending->epoch == session->epoch_ && session->desired_playing_))) {
+                 (pending->epoch == session->get()->epoch_ && session->get()->desired_playing_))) {
                 auto advanced =
-                    co_await session->advance(false, pending->ended, pending->intent, false);
+                    co_await session->get()->advance(false, pending->ended, pending->intent, false);
                 if (advanced.is_err())
-                    session->report_error(rstd::format("{}", advanced.unwrap_err()));
+                    session->get()->report_error(rstd::format("{}", advanced.unwrap_err()));
             }
         }
     }
@@ -462,8 +467,8 @@ auto PlayerSession::record_logs(sqlito::ExecutorHandle db, Rc<ProviderRuntime> p
         if (logged.is_err()) {
             rstd::log::warn("cannot record playback: {}", logged.unwrap_err());
         } else {
-            auto message       = Box<wire::M_PlaylogMsg>::make();
-            auto id            = Box<p_qcm::p_msg::p_id::M_SongId>::make();
+            auto message       = make_wire_box<wire::M_PlaylogMsg>();
+            auto id            = make_wire_box<p_qcm::p_msg::p_id::M_SongId>();
             id->f_value        = entry->id;
             message->f_song_id = Some(rstd::move(id));
             if ((co_await events.send_message(qcm_message(i32(), rstd::move(message)))).is_err())
@@ -480,9 +485,8 @@ auto PlayerSession::log(i64 id, PlayingAction action) -> coro<empty> {
 }
 
 PlayerSession::PlayerSession(sqlito::ExecutorHandle db, Rc<ProviderRuntime> providers,
-                             Arc<RadioSessions> radios, SyncCoordinator coordinator,
-                             PathBuf program, String base, EventSink events,
-                             Option<PathBuf> preferences_file)
+                             Rc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
+                             String base, EventSink events, Option<PathBuf> preferences_file)
     : db_(rstd::move(db)),
       providers_(rstd::move(providers)),
       radios_(rstd::move(radios)),
@@ -493,18 +497,18 @@ PlayerSession::PlayerSession(sqlito::ExecutorHandle db, Rc<ProviderRuntime> prov
       preferences_file_(rstd::move(preferences_file)) {}
 
 auto PlayerSession::make(sqlito::ExecutorHandle db, Rc<ProviderRuntime> providers,
-                         Arc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
+                         Rc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
                          String base, EventSink events, Option<PathBuf> preferences_file)
-    -> Arc<PlayerSession> {
-    auto owner   = Arc<PlayerSession>::make(rstd::move(db),
-                                            rstd::move(providers),
-                                            rstd::move(radios),
-                                            rstd::move(coordinator),
-                                            rstd::move(program),
-                                            rstd::move(base),
-                                            rstd::move(events),
-                                            rstd::move(preferences_file));
-    owner->self_ = owner.downgrade();
+    -> Rc<PlayerSession> {
+    auto owner         = rstd::rc::make_rc<PlayerSession>(rstd::move(db),
+                                                          rstd::move(providers),
+                                                          rstd::move(radios),
+                                                          rstd::move(coordinator),
+                                                          rstd::move(program),
+                                                          rstd::move(base),
+                                                          rstd::move(events),
+                                                          rstd::move(preferences_file));
+    owner.get()->self_ = owner.downgrade();
     return owner;
 }
 
@@ -513,7 +517,7 @@ auto PlayerSession::state() const -> wire::M_PlayerStateMsg {
     message.f_revision       = state_revision_;
     message.f_source_epoch   = epoch_;
     message.f_connected      = connected_;
-    message.f_source         = state_.source.clone();
+    message.f_source         = make_wire_text(state_.source);
     message.f_playback_state = state_.playback_state;
     message.f_position_ms    = state_.position_ms;
     message.f_duration_ms    = state_.duration_ms;
@@ -525,7 +529,7 @@ auto PlayerSession::state() const -> wire::M_PlayerStateMsg {
     message.f_cache_end      = f64(state_.cache_end);
     message.f_ended_serial   = ended_serial_;
     message.f_seek_serial    = seek_serial_;
-    message.f_error          = error_.clone();
+    message.f_error          = make_wire_text(error_);
     auto song                = source_song_;
     if (resume_position_.is_some() && Some(resume_position_->entry) == queue_.current_entry_id()) {
         message.f_position_ms = resume_position_->milliseconds;
@@ -536,16 +540,16 @@ auto PlayerSession::state() const -> wire::M_PlayerStateMsg {
         }
     }
     if (auto id = song) {
-        auto field        = Box<p_qcm::p_msg::p_id::M_SongId>::make();
+        auto field        = make_wire_box<p_qcm::p_msg::p_id::M_SongId>();
         field->f_value    = *id;
         message.f_song_id = Some(rstd::move(field));
-        message.f_art_url = rstd::format("{}/image/Song/{}/Primary", base_, *id);
+        message.f_art_url = make_wire_text(rstd::format("{}/image/Song/{}/Primary", base_, *id));
     }
     if (track_.is_some()) {
-        message.f_title         = track_->title.clone();
-        message.f_album         = track_->album.clone();
-        message.f_artists       = track_->artists.clone();
-        message.f_album_artists = track_->album_artists.clone();
+        message.f_title         = make_wire_text(track_->title);
+        message.f_album         = make_wire_text(track_->album);
+        message.f_artists       = make_wire_texts(track_->artists.as_slice());
+        message.f_album_artists = make_wire_texts(track_->album_artists.as_slice());
     }
     return message;
 }
@@ -564,15 +568,15 @@ auto PlayerSession::queue_state() const -> wire::M_PlayerQueueMsg {
     message.f_can_previous     = queue_.can_previous();
     message.f_can_jump         = true;
     message.f_can_remove       = radio_id_ <= i64();
-    message.f_name             = name_.clone();
+    message.f_name             = make_wire_text(name_);
     message.f_exhausted        = radio_exhausted_;
-    message.f_configuration    = radio_configuration_.clone();
+    message.f_configuration    = protocol::encode_queue_configuration(radio_configuration_);
     if (radio_id_ > i64()) {
-        auto id                        = Box<p_qcm::p_msg::p_id::M_RadioQueueId>::make();
+        auto id                        = make_wire_box<p_qcm::p_msg::p_id::M_RadioQueueId>();
         id->f_value                    = radio_id_;
         message.f_radio_queue_id       = Some(rstd::move(id));
-        auto presentation              = Box<p_qcm::p_msg::p_model::M_QueuePresentation>::make();
-        presentation->f_description    = radio_presentation_.description.clone();
+        auto presentation              = make_wire_box<p_qcm::p_msg::p_model::M_QueuePresentation>();
+        presentation->f_description    = make_wire_text(radio_presentation_.description);
         presentation->f_source_item_id = radio_presentation_.source_item_id.is_some()
                                              ? *radio_presentation_.source_item_id
                                              : i64();
@@ -737,7 +741,7 @@ auto PlayerSession::control(wire::M_PlayerControlReq request) -> coro<ProcessRes
         (void)rstd_co_try(queue_.clear(), ProcessError::internal(rstd::move(_e)));
         track_ = None();
         changed(true);
-        co_return co_await issue(ticket, ipc::Action::Source, 0, rstd::move(request.f_source));
+        co_return co_await issue(ticket, ipc::Action::Source, 0, String::make(request.f_source.as_str()));
     case Action::v_PLAYER_ACTION_SNAPSHOT: changed(true); co_return Ok(empty {});
     case Action::v_PLAYER_ACTION_UNSPECIFIED: break;
     }
@@ -778,13 +782,13 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
     switch (action) {
     case Action::v_PLAYER_QUEUE_ACTION_REPLACE:
         co_await close_radio();
-        name_  = rstd::move(request.f_name);
-        change = rstd_co_try(queue_.replace(rstd::move(request.f_song_ids), request.f_index),
+        name_  = String::make(request.f_name.as_str());
+        change = rstd_co_try(queue_.replace(Vec<i64>::from(request.f_song_ids.as_slice()), request.f_index),
                              ProcessError::internal(rstd::move(_e)));
         break;
     case Action::v_PLAYER_QUEUE_ACTION_APPEND: {
         auto first = i32(static_cast<int>(queue_.ids().len().to_primitive()));
-        change     = rstd_co_try(queue_.append(rstd::move(request.f_song_ids)),
+        change     = rstd_co_try(queue_.append(Vec<i64>::from(request.f_song_ids.as_slice())),
                                  ProcessError::internal(rstd::move(_e)));
         if (request.f_play &&
             usize(static_cast<rstd::size_t>(first.to_primitive())) < queue_.ids().len())
@@ -792,7 +796,7 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
         break;
     }
     case Action::v_PLAYER_QUEUE_ACTION_INSERT_NEXT:
-        change = rstd_co_try(queue_.insert_next(rstd::move(request.f_song_ids)),
+        change = rstd_co_try(queue_.insert_next(Vec<i64>::from(request.f_song_ids.as_slice())),
                              ProcessError::internal(rstd::move(_e)));
         break;
     case Action::v_PLAYER_QUEUE_ACTION_SELECT:
@@ -844,25 +848,25 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
             co_return Err(ProcessError::internal("radio queue ID is required"_str));
         auto           queue_id = (*request.f_radio_queue_id)->f_value;
         RadioOpenInput open { .queue_id      = queue_id,
-                              .configuration = rstd::move(request.f_configuration),
+                              .configuration = protocol::decode_queue_configuration(request.f_configuration),
                               .reason = rstd_co_try(radio_open_reason(request.f_radio_reason)) };
         if (queue_id == radio_id_ && radio_session_.is_some())
             open.previous_session_id = String::make(radio_session_->id());
         auto page = rstd_co_try(co_await activate_radio_page_async(
-            *providers_.get(), *radios_, coordinator_, db_.clone(), rstd::move(open)));
+            *providers_.get(), *radios_.get(), coordinator_, db_.clone(), rstd::move(open)));
         if (ticket != intent_ || stopping_) {
-            co_await radios_->close(
+            co_await radios_.get()->close(
                 *providers_.get(), coordinator_, db_.clone(), page.session_id.clone());
             co_return Ok(empty {});
         }
-        auto session = radios_->retain_for_playback(page.session_id.as_str());
+        auto session = radios_.get()->retain_for_playback(page.session_id.as_str());
         if (session.is_none()) co_return Err(ProcessError::radio(RadioError::Expired()));
         co_await close_radio();
         radio_id_      = queue_id;
         radio_session_ = rstd::move(session);
         update_radio(page);
         if (request.f_play) desired_playing_ = true;
-        name_ = rstd::move(request.f_name);
+        name_ = String::make(request.f_name.as_str());
         (void)rstd_co_try(queue_.set_shuffle(false), ProcessError::internal(rstd::move(_e)));
         (void)rstd_co_try(queue_.set_loop_mode(LoopMode::None),
                           ProcessError::internal(rstd::move(_e)));

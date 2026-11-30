@@ -18,6 +18,11 @@ import :db.sync.run;
 import :db.database;
 import :convert;
 import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::WireVector;
+using qcm::protocol::make_wire_box;
 using rstd::collections::HashMap;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -27,10 +32,10 @@ using HomeRecommendation = p_qcm::p_msg::p_model::M_HomeRecommendation;
 
 namespace qcm::backend
 {
-static auto copy_home_radio(const HomeRadio& source) -> Box<HomeRadio> {
-    auto result = Box<HomeRadio>::make();
+static auto copy_home_radio(const HomeRadio& source) -> WireBox<HomeRadio> {
+    auto result = make_wire_box<HomeRadio>();
     if (source.f_id.is_some()) {
-        auto id      = Box<p_qcm::p_msg::p_id::M_RadioQueueId>::make();
+        auto id      = make_wire_box<p_qcm::p_msg::p_id::M_RadioQueueId>();
         id->f_value  = (*source.f_id)->f_value;
         result->f_id = Some(rstd::move(id));
     }
@@ -39,13 +44,13 @@ static auto copy_home_radio(const HomeRadio& source) -> Box<HomeRadio> {
     result->f_can_restart   = source.f_can_restart;
     result->f_restart_label = source.f_restart_label.clone();
     for (const auto& original : source.f_configuration.as_slice()) {
-        auto field           = Box<p_qcm::p_msg::p_model::M_QueueConfigField>::make();
+        auto field           = make_wire_box<p_qcm::p_msg::p_model::M_QueueConfigField>();
         field->f_key         = original->f_key.clone();
         field->f_name        = original->f_name.clone();
         field->f_description = original->f_description.clone();
         field->f_value       = original->f_value.clone();
         for (const auto& option : original->f_options.as_slice()) {
-            auto copy           = Box<p_qcm::p_msg::p_model::M_QueueConfigOption>::make();
+            auto copy           = make_wire_box<p_qcm::p_msg::p_model::M_QueueConfigOption>();
             copy->f_value       = option->f_value.clone();
             copy->f_name        = option->f_name.clone();
             copy->f_description = option->f_description.clone();
@@ -65,7 +70,7 @@ struct HomeResolved {
     ItemType   type;
     HomeTarget target;
 
-    auto name() const -> const String& {
+    auto name() const -> ref<str> {
         RSTD_MATCH(target) {
             RSTD_CASE(Song, model) { return model.name; }
             RSTD_CASE(Album, model) { return model.name; }
@@ -78,21 +83,21 @@ struct HomeResolved {
         RSTD_MATCH(target) {
             RSTD_CASE(Song, model) {
                 return HomeCard::C_o_target::make_song(
-                    rstd::into<Box<p_qcm::p_msg::p_model::M_Song>>(
+                    rstd::into<WireBox<p_qcm::p_msg::p_model::M_Song>>(
                         ref<qcm::backend::Song>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Album, model) {
                 return HomeCard::C_o_target::make_album(
-                    rstd::into<Box<p_qcm::p_msg::p_model::M_Album>>(
+                    rstd::into<WireBox<p_qcm::p_msg::p_model::M_Album>>(
                         ref<qcm::backend::Album>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Artist, model) {
                 return HomeCard::C_o_target::make_artist(
-                    rstd::into<Box<p_qcm::p_msg::p_model::M_Artist>>(
+                    rstd::into<WireBox<p_qcm::p_msg::p_model::M_Artist>>(
                         ref<qcm::backend::Artist>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Mix, model) {
-                return HomeCard::C_o_target::make_mix(rstd::into<Box<p_qcm::p_msg::p_model::M_Mix>>(
+                return HomeCard::C_o_target::make_mix(rstd::into<WireBox<p_qcm::p_msg::p_model::M_Mix>>(
                     ref<qcm::backend::Mix>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Radio, model) {
@@ -105,7 +110,7 @@ struct HomeResolved {
 using HomeTargets = HashMap<i64, Option<Box<HomeResolved>>>;
 
 static auto read_home_target(sqlito::Transaction& tx, const Item& item,
-                             const Vec<Box<HomeRadio>>& radios)
+                             const WireVector<WireBox<HomeRadio>>& radios)
     -> ProcessResult<Option<Box<HomeResolved>>> {
     if (item.type == ItemType::Song) {
         auto model = home_song(tx, item.id);
@@ -144,7 +149,7 @@ static auto read_home_target(sqlito::Transaction& tx, const Item& item,
     }
 }
 static auto resolve_home_target(sqlito::Transaction& tx, i64 provider, const ItemRef& reference,
-                                const Vec<Box<HomeRadio>>& radios, HomeTargets& targets)
+                                const WireVector<WireBox<HomeRadio>>& radios, HomeTargets& targets)
     -> ProcessResult<Option<ref<HomeResolved>>> {
     auto found = resolve_optional(tx, provider, reference, slice<ItemType> {});
     if (found.is_err()) return Err(rstd::into<ProcessError>(rstd::move(found).unwrap_err()));
@@ -190,7 +195,7 @@ static auto home_entry_valid(const HomeEntry& entry, ItemType type) -> bool {
             type == ItemType::Radio);
 }
 auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 provider,
-                      Vec<HomeEntry>& entries, Vec<Box<HomeRadio>>& radios,
+                      Vec<HomeEntry>& entries, WireVector<WireBox<HomeRadio>>& radios,
                       p_qcm::p_msg::p_model::M_HomeRecommendation& output) -> ProcessResult<empty> {
     if (entries.len() > usize(100)) return Err(ProcessError::internal("too many home entries"_str));
     auto snapshot = coordinator.lock_snapshot();
@@ -213,7 +218,7 @@ auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 
         if (target.is_err()) return Err(rstd::move(target).unwrap_err());
         if (target->is_none()) {
             output.f_diagnostics.push(
-                rstd::format("{}: missing target or metadata", entry.key.as_str()));
+                make_wire_text(rstd::format("{}: missing target or metadata", entry.key.as_str())));
             continue;
         }
         const auto& resolved = ***target;
@@ -227,25 +232,25 @@ auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 
             if (cover.is_err()) return Err(rstd::move(cover).unwrap_err());
             if (cover->is_none()) {
                 output.f_diagnostics.push(
-                    rstd::format("{}: missing cover or metadata", entry.key.as_str()));
+                    make_wire_text(rstd::format("{}: missing cover or metadata", entry.key.as_str())));
                 continue;
             }
             cover_id   = (***cover).id;
             cover_type = (***cover).type;
         }
-        auto card                = Box<HomeCard>::make();
-        auto owner               = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+        auto card                = make_wire_box<HomeCard>();
+        auto owner               = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
         owner->f_value           = provider;
         card->f_provider_id      = Some(rstd::move(owner));
-        card->f_entry_key        = entry.key.clone();
+        card->f_entry_key        = make_wire_text(entry.key);
         const auto& presentation = entry.presentation;
-        card->f_title =
-            presentation.title.is_some() ? presentation.title->clone() : resolved.name().clone();
-        card->f_subtitle       = presentation.subtitle.clone();
-        card->f_badge          = presentation.badge.clone().unwrap_or(String::make());
+        card->f_title = make_wire_text(presentation.title.is_some() ? presentation.title->as_str()
+                                                                   : resolved.name());
+        card->f_subtitle       = make_wire_text(presentation.subtitle);
+        card->f_badge          = make_wire_text(presentation.badge).unwrap_or(rstd::string::SmallStr {});
         card->f_style          = presentation.style == HomeCardStyle::Radio ? i32(1) : i32();
         card->f_cover_kind     = presentation.cover.is_RadioCurrent() ? i32(1) : i32();
-        auto image             = Box<p_qcm::p_msg::p_model::M_ImageReference>::make();
+        auto image             = make_wire_box<p_qcm::p_msg::p_model::M_ImageReference>();
         image->f_type          = i32(static_cast<int>(cover_type));
         image->f_id            = cover_id;
         card->f_cover          = Some(rstd::move(image));
@@ -355,7 +360,7 @@ auto get_home_recommendations_async(ProviderRuntime& runtime, sqlito::ExecutorHa
                                     const p_qcm::p_msg::M_GetHomeRecommendationsReq& entry,
                                     ProviderRequestOwnerHandle                       owner)
     -> rstd::async::coro<ProcessResult<p_qcm::p_msg::M_QcmMessage>> {
-    auto     rsp = Box<p_qcm::p_msg::M_GetHomeRecommendationsRsp>::make();
+    auto     rsp = make_wire_box<p_qcm::p_msg::M_GetHomeRecommendationsRsp>();
     Vec<i64> seen;
     auto     providers = rstd_co_try(checked_ids(entry.f_provider_ids, "provider_ids"_str));
     for (auto id : providers) {
@@ -364,8 +369,8 @@ auto get_home_recommendations_async(ProviderRuntime& runtime, sqlito::ExecutorHa
             if (previous == id) duplicate = true;
         if (duplicate) continue;
         seen.push(i64(id));
-        auto candidate           = Box<p_qcm::p_msg::p_model::M_HomeRecommendation>::make();
-        auto provider            = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+        auto candidate           = make_wire_box<p_qcm::p_msg::p_model::M_HomeRecommendation>();
+        auto provider            = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
         provider->f_value        = id;
         candidate->f_provider_id = Some(rstd::move(provider));
         auto error =
@@ -374,7 +379,7 @@ auto get_home_recommendations_async(ProviderRuntime& runtime, sqlito::ExecutorHa
             candidate->f_for_you     = {};
             candidate->f_radios      = {};
             candidate->f_diagnostics = {};
-            candidate->f_error       = rstd::format("{}", rstd::move(error).unwrap_err());
+            candidate->f_error       = make_wire_text(rstd::format("{}", rstd::move(error).unwrap_err()));
         }
         rsp->f_providers.push(rstd::move(candidate));
     }

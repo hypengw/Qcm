@@ -22,15 +22,15 @@ public:
     auto operator=(LuaHttpBridge&&) -> LuaHttpBridge&      = default;
 
     static auto make(RuntimeHandle runtime) -> Result<LuaHttpBridge, lifetchto::Error>;
-    auto        set_scope(Option<i64> scope) -> void { client_.set_scope(scope); }
-    auto        request_async(ref<str> method, ref<str> url, lihttpto::Headers headers,
-                              Option<Vec<u8>> body, usize limit, Option<Duration> timeout = None())
+    auto        set_scope(Option<i64> scope) const -> void { client_.set_scope(scope); }
+    auto request_async(ref<str> method, ref<str> url, lihttpto::Headers headers,
+                       Option<Vec<u8>> body, usize limit, Option<Duration> timeout = None()) const
         -> rstd::async::coro<Result<HttpResponse, lifetchto::Error>> {
         return client_.request(method, url, rstd::move(headers), rstd::move(body), limit, timeout);
     }
     auto request_session_async(ref<str> method, ref<str> url, lihttpto::Headers headers,
                                Option<Vec<u8>> body, usize limit, Option<Duration> timeout,
-                               CookieSession session)
+                               CookieSession session) const
         -> rstd::async::coro<Result<HttpResponse, lifetchto::Error>> {
         return client_.request_session(method,
                                        url,
@@ -41,32 +41,35 @@ public:
                                        rstd::move(session));
     }
     auto open_session_async(ref<str> method, ref<str> url, lihttpto::Headers headers,
-                            Option<Vec<u8>> body, Option<Duration> timeout, CookieSession session)
+                            Option<Vec<u8>> body, Option<Duration> timeout,
+                            CookieSession session) const
         -> rstd::async::coro<Result<HttpResponseStream, lifetchto::Error>>;
     auto request_prepared_async(lihttpto::RequestParts request, usize limit,
-                                Option<Duration> timeout, CookieSession session)
+                                Option<Duration> timeout, CookieSession session) const
         -> rstd::async::coro<Result<HttpResponse, lifetchto::Error>> {
         return client_.request_session(rstd::move(request), limit, timeout, rstd::move(session));
     }
     auto open_prepared_async(lihttpto::RequestParts request, Option<Duration> timeout,
-                             CookieSession session)
+                             CookieSession session) const
         -> rstd::async::coro<Result<HttpResponseStream, lifetchto::Error>>;
     auto cookie_session() const -> CookieSession { return client_.cookie_session(); }
     auto runtime() const -> RuntimeHandle { return runtime_.clone(); }
-    auto reset_session() -> lifetchto::Result<empty> { return client_.reset_session(); }
-    auto invalidate_session() -> void { client_.invalidate_session(); }
-    auto cancel_streams() -> void { client_.cookie_session().cancel_streams(); }
-    auto cookie(ref<str> url, ref<str> name) -> Option<String> { return client_.cookie(url, name); }
-    auto set_cookie(ref<str> url, ref<str> cookie) -> bool {
+    auto reset_session() const -> lifetchto::Result<empty> { return client_.reset_session(); }
+    auto invalidate_session() const -> void { client_.invalidate_session(); }
+    auto cancel_streams() const -> void { client_.cookie_session().cancel_streams(); }
+    auto cookie(ref<str> url, ref<str> name) const -> Option<String> {
+        return client_.cookie(url, name);
+    }
+    auto set_cookie(ref<str> url, ref<str> cookie) const -> bool {
         return client_.set_cookie(url, cookie);
     }
-    auto clear_cookies() -> void { client_.clear_cookies(); }
-    auto load_cookies(ref<str> data) -> bool { return client_.load_cookies(data); }
-    auto save_cookies() -> Result<String, lifetchto::Error> { return client_.save_cookies(); }
+    auto clear_cookies() const -> void { client_.clear_cookies(); }
+    auto load_cookies(ref<str> data) const -> bool { return client_.load_cookies(data); }
+    auto save_cookies() const -> Result<String, lifetchto::Error> { return client_.save_cookies(); }
     template<class A>
-    auto spawn(A awaitable) -> JoinHandle<rstd::async::await_output_t<A>> {
+    auto spawn(A awaitable) const -> JoinHandle<rstd::async::await_output_t<A>> {
         return runtime_.spawn(rstd::move(awaitable));
     }
-    auto close() -> rstd::async::coro<empty>;
+    auto close() const -> rstd::async::coro<empty>;
 };
 } // namespace qcm::backend

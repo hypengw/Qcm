@@ -18,14 +18,16 @@ name = "qcm-player"
 module = "qcm.player.bin"
 path = "src/bin/main.cppm"
 source-root = "src/bin"
+link-stdlib = false
 
 [dependencies]
 qcm-protocol = { workspace = true, pub = true }
 rstd-std = { workspace = true, pub = true }
+rstd-nostd = { workspace = true, usage = "link" }
 rstd-log = { workspace = true }
 wavsen = { workspace = true, pub = true }
 lifetchto = { workspace = true }
 lihttpto = { workspace = true }
 rstd-json = { workspace = true }
+rstd-macro = { workspace = true }
 rstd-serde = { workspace = true }
-rstd-serde-macro = { workspace = true }

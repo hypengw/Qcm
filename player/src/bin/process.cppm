@@ -8,6 +8,8 @@ import :transport;
 import rstd;
 
 using alloc::collections::VecDeque;
+using rstd::alloc::SharedAllocator;
+using rstd::alloc::SharedHeap;
 using rstd::async::AbortOnDropHandle;
 using rstd::async::coro;
 using rstd::async::Notify;
@@ -112,7 +114,7 @@ public:
     }
     void command_consumed() const { (void)changed_.notifier().notify(); }
     auto notified() const -> rstd::async::NotifyFuture { return changed_.notified(); }
-    auto take() -> Batch {
+    auto take() const -> Batch {
         auto lock = pending_.lock().unwrap();
         return { rstd::exchange(lock->items, Vec<Notification> {}),
                  lock->generation,
@@ -143,6 +145,8 @@ namespace qcm::player_process
 
 class Session {
     Arc<NotifyChannel>          channel_;
+    SharedAllocator             queue_allocator_;
+    SharedAllocator             http_allocator_;
     player::Player              engine_;
     rstd::async::pipe::Receiver input_pipe_;
     PipeWriter                  writer_;
@@ -227,7 +231,7 @@ class Session {
         const auto id = command.id.to_primitive();
         switch (command.action) {
         case ipc::Action::Source: {
-            auto source        = parse_source(command.source.as_str());
+            auto source        = parse_source(command.source.as_str(), http_allocator_.clone());
             state_.epoch       = command.epoch;
             state_.source      = rstd::move(command.source);
             state_.position_ms = state_.duration_ms = i64();
@@ -334,10 +338,14 @@ class Session {
     }
 
 public:
-    Session(Notify changed, rstd::async::pipe::Receiver input, PipeWriter writer)
+    Session(Notify changed, rstd::async::pipe::Receiver input, PipeWriter writer,
+            SharedAllocator queues, SharedAllocator http)
         : channel_(Arc<NotifyChannel>::make(rstd::move(changed))),
+          queue_allocator_(rstd::move(queues)),
+          http_allocator_(rstd::move(http)),
           engine_("Qcm"_str,
-                  player::Notifier(Arc<dyn<player::detail::NotifySink>>::make(channel_.clone()))),
+                  player::Notifier(Arc<dyn<player::detail::NotifySink>>::make(channel_.clone())),
+                  queue_allocator_.as_ref()),
           input_pipe_(rstd::move(input)),
           writer_(rstd::move(writer)) {}
 
@@ -377,6 +385,20 @@ public:
 };
 
 export auto run() -> coro<Result<i32, String>> {
+    auto heap = SharedHeap::try_make();
+    if (heap.is_err()) co_return Err("player memory heap allocation failed"_Str);
+    auto queues = SharedAllocator::try_make_in(heap->allocator(), heap->allocator());
+    if (queues.is_err()) co_return Err("player audio allocator initialization failed"_Str);
+    auto http_pool = heap->try_make_pool({ .slab_bytes             = usize(64 * 1024),
+                                           .retained_bytes         = usize(),
+                                           .size_classes           = rstd::alloc::PoolSizeClasses::Fine,
+                                           .target_blocks_per_slab = usize(8),
+                                           .min_slab_bytes         = heap->page_size(),
+                                           .slab_granularity       = heap->page_size() });
+    if (http_pool.is_err()) co_return Err("player HTTP pool initialization failed"_Str);
+    auto http = SharedAllocator::try_make_in(heap->allocator(), rstd::move(http_pool).unwrap());
+    if (http.is_err()) co_return Err("player HTTP allocator initialization failed"_Str);
+
     auto input = rstd::async::pipe::Receiver::stdin();
     if (input.is_err()) co_return Err(rstd::format("stdin pipe: {}", input.unwrap_err()));
     auto output = rstd::async::pipe::Sender::stdout();
@@ -395,8 +417,9 @@ export auto run() -> coro<Result<i32, String>> {
         (void)co_await rstd::move(input).unwrap().close();
         co_return Err(rstd::move(writer).unwrap_err());
     }
-    Session session(
-        rstd::move(changed).unwrap(), rstd::move(input).unwrap(), rstd::move(writer).unwrap());
+    Session session(rstd::move(changed).unwrap(), rstd::move(input).unwrap(),
+                    rstd::move(writer).unwrap(), rstd::move(queues).unwrap(),
+                    rstd::move(http).unwrap());
     co_return Ok(co_await session.run());
 }
 } // namespace qcm::player_process

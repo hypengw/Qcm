@@ -5,8 +5,6 @@ export module qcm.backend:provider.lua.resource;
 export import :provider.lua.support;
 import :provider.lua_error;
 using qcm::backend::resource_cache::CacheMode;
-using rstd::sync::Arc;
-using rstd::sync::Weak;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
@@ -17,12 +15,12 @@ namespace bindings
 struct PreparedResourceCall {
     BindingsContext::PreparedResource resource;
     Option<luato::FunctionHandle>     validator;
-    Weak<BindingsContext>             owner;
+    rstd::rc::Weak<BindingsContext>   owner;
 
     auto clone() const -> Result<PreparedResourceCall, luato::Error> {
         auto context = owner.upgrade();
-        if (! context || ! context->session->active() ||
-            context->generation.current() != resource.generation)
+        if (! context || ! (*context)->session.active() ||
+            (*context)->generation.current() != resource.generation)
             return Err(invalid_session());
         Option<luato::FunctionHandle> copied;
         if (validator.is_some()) copied = Some(rstd_try(validator->clone()));
@@ -30,10 +28,11 @@ struct PreparedResourceCall {
     }
 };
 struct PreparedResourceHandle {
-    Weak<BindingsContext>        owner;
+    rstd::rc::Weak<BindingsContext> owner;
     Option<PreparedResourceCall> call;
 };
-inline auto take_resource_request(BindingsContext& context, const luato::UserDataHandle& input)
+inline auto take_resource_request(const BindingsContext&       context,
+                                  const luato::UserDataHandle& input)
     -> Result<BindingsContext::PreparedResource, luato::Error> {
     namespace http = luato::extra::http;
     Option<resource_cache::PreparedRequest> prepared;
@@ -53,7 +52,7 @@ inline auto take_resource_request(BindingsContext& context, const luato::UserDat
     return Ok(
         BindingsContext::PreparedResource { rstd::move(*prepared), context.generation.current() });
 }
-inline auto take_prepared(BindingsContextArc context, const luato::UserDataHandle& handle)
+inline auto take_prepared(BindingsContextHandle context, const luato::UserDataHandle& handle)
     -> Result<PreparedResourceCall, luato::Error> {
     if (! rstd_try(handle.is<PreparedResourceHandle>()))
         return Ok(PreparedResourceCall {
@@ -61,16 +60,16 @@ inline auto take_prepared(BindingsContextArc context, const luato::UserDataHandl
     return handle.with_mut<PreparedResourceHandle>(
         [&](PreparedResourceHandle& value) -> Result<PreparedResourceCall, luato::Error> {
             auto owner = value.owner.upgrade();
-            if (! owner || ! Arc<BindingsContext>::ptr_eq(owner, context))
+            if (! owner || (*owner).get() != context.get())
                 return Err(fail("resource belongs to another provider"_str));
             if (value.call.is_none()) return Err(fail("resource already consumed"_str));
-            if (! context->session->active() ||
+            if (! context->session.active() ||
                 value.call->resource.generation != context->generation.current())
                 return Err(invalid_session());
             return Ok(rstd::move(*value.call.take()));
         });
 }
-inline auto resource_prepare(BindingsContextArc context, luato::CallFrame& frame)
+inline auto resource_prepare(BindingsContextHandle context, luato::CallFrame& frame)
     -> luato::BindingResult {
     auto count = frame.argument_count();
     if (count != usize(2) && count != usize(3))
@@ -133,7 +132,7 @@ inline auto resource_prepare(BindingsContextArc context, luato::CallFrame& frame
     return luato::extra::http::return_value(frame, luato::LuaValue::UserData(rstd::move(handle)));
 }
 
-inline auto install_resource(BindingsContextArc context, luato::State& state)
+inline auto install_resource(BindingsContextHandle context, luato::State& state)
     -> Result<luato::ModuleSpec, luato::Error> {
     rstd_try(
         state.register_userdata(luato::UserDataSpec<PreparedResourceHandle>("qcm.resource"_Str)));

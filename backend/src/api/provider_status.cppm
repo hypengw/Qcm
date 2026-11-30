@@ -5,9 +5,41 @@ export import :provider.runtime;
 import :protocol.message;
 import :protocol.provider;
 import :convert;
+import licrypto;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using rstd::collections::BTreeMap;
 using namespace rstd::prelude;
 using namespace rstd::literals;
+
+namespace qcm::backend
+{
+namespace
+{
+auto image_cache_partition(ref<str> profile, slice<ProviderStatusSnapshot> snapshots)
+    -> String {
+    if (profile.is_empty() || snapshots.is_empty()) return {};
+    BTreeMap<i64, const ProviderStatusSnapshot*> ordered;
+    for (const auto& snapshot : snapshots) {
+        if (! snapshot.session_key || snapshot.session_key->is_empty()) return {};
+        ordered.insert(snapshot.check.provider_id, &snapshot);
+    }
+    auto input = rstd::format("qcm-image-cache-v1:{}:{}", profile.as_bytes().len(), profile);
+    for (auto value : ordered.values()) {
+        const auto* snapshot = *value;
+        const auto key = snapshot->session_key->as_str();
+        input.push_str(rstd::format("\n{}:{}:{}:{}",
+                                     snapshot->check.provider_id,
+                                     snapshot->settings_revision,
+                                     key.as_bytes().len(),
+                                     key).as_str());
+    }
+    return licrypto::sha256_hex(input.as_str().as_bytes()).unwrap_or(String {});
+}
+} // namespace
+} // namespace qcm::backend
 
 export namespace qcm::backend
 {
@@ -17,8 +49,9 @@ struct ProviderSyncStatus {
 };
 
 auto provider_status_response(Vec<ProviderStatusSnapshot> snapshots, Vec<Library> libraries,
-                              slice<ProviderSyncStatus> sync_statuses) -> QcmMessage {
-    auto                        rsp = Box<p_qcm::p_msg::M_ProviderStatusMsg>::make();
+                              slice<ProviderSyncStatus> sync_statuses, ref<str> profile) -> QcmMessage {
+    auto rsp = make_wire_box<p_qcm::p_msg::M_ProviderStatusMsg>();
+    rsp->f_image_cache_partition = make_wire_text(image_cache_partition(profile, snapshots.as_slice()));
     BTreeMap<i64, Vec<Library>> grouped_libraries;
     for (auto& library : libraries) {
         auto provider_id = library.provider_id;
@@ -32,14 +65,14 @@ auto provider_status_response(Vec<ProviderStatusSnapshot> snapshots, Vec<Library
     }
     for (auto& entry : snapshots) {
         auto provider_id    = entry.check.provider_id;
-        auto status         = Box<p_qcm::p_msg::p_model::M_ProviderStatus>::make();
-        auto id             = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+        auto status         = make_wire_box<p_qcm::p_msg::p_model::M_ProviderStatus>();
+        auto id             = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
         id->f_value         = provider_id;
         status->f_id        = Some(rstd::move(id));
-        status->f_name      = rstd::move(entry.common.name);
-        status->f_type_name = rstd::move(entry.common.type_name);
-        auto sync           = Box<p_qcm::p_msg::p_model::M_ProviderSyncStatus>::make();
-        auto sync_id        = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+        status->f_name      = make_wire_text(entry.common.name);
+        status->f_type_name = make_wire_text(entry.common.type_name);
+        auto sync           = make_wire_box<p_qcm::p_msg::p_model::M_ProviderSyncStatus>();
+        auto sync_id        = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
         sync_id->f_value    = provider_id;
         sync->f_id          = Some(rstd::move(sync_id));
         for (const auto& current : sync_statuses) {
@@ -52,12 +85,12 @@ auto provider_status_response(Vec<ProviderStatusSnapshot> snapshots, Vec<Library
         }
         status->f_sync_status = Some(rstd::move(sync));
         status->f_auth_info =
-            Some(rstd::into<Box<p_qcm::p_msg::p_model::M_AuthInfo>>(rstd::move(entry.common.auth)));
+            Some(rstd::into<WireBox<p_qcm::p_msg::p_model::M_AuthInfo>>(rstd::move(entry.common.auth)));
         status->f_epoch = entry.check.epoch;
         if (auto group = grouped_libraries.remove(provider_id))
             for (auto& library : *group)
                 status->f_libraries.push(
-                    rstd::into<Box<p_qcm::p_msg::p_model::M_Library>>(rstd::move(library)));
+                    rstd::into<WireBox<p_qcm::p_msg::p_model::M_Library>>(rstd::move(library)));
         rsp->f_statuses.push(rstd::move(status));
     }
     rsp->f_full = true;

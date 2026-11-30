@@ -57,6 +57,7 @@ public:
     virtual auto auth_async(AuthInput) -> coro<ProviderResult<AuthOutcome>> = 0;
     virtual auto load_session(ref<str>) -> ProviderResult<empty>            = 0;
     virtual auto save_session() -> ProviderResult<String>                   = 0;
+    virtual auto set_network_scope(Option<i64>) -> void {}
     virtual auto resource_scope() -> ProviderResult<Option<String>> { return Ok(None()); }
     virtual auto sync_async(ProviderContext, Option<Item>) -> coro<ProviderResult<u32>> = 0;
     virtual auto prepare_playback_resource_async(ref<str>, ref<str>, const lihttpto::Headers&)

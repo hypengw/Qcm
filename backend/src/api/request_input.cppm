@@ -169,25 +169,25 @@ class RequestInput {
         };
         RSTD_MATCH(*request.o_payload) {
             RSTD_CASE_PAYLOAD(update_provider_req, entry) {
-                return { tag, provider_id(entry->f_provider_id), entry->f_tmp_provider.clone() };
+                return { tag, provider_id(entry->f_provider_id), String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(replace_provider_req, entry) {
-                return { tag, provider_id(entry->f_provider_id), entry->f_tmp_provider.clone() };
+                return { tag, provider_id(entry->f_provider_id), String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(delete_provider_req, entry) {
                 return { tag, provider_id(entry->f_provider_id), {} };
             }
             RSTD_CASE_PAYLOAD(add_provider_req, entry) {
-                return { tag, None(), entry->f_tmp_provider.clone() };
+                return { tag, None(), String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(auth_provider_req, entry) {
-                return { tag, None(), entry->f_tmp_provider.clone() };
+                return { tag, None(), String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(qr_auth_url_req, entry) {
-                return { tag, None(), entry->f_tmp_provider.clone() };
+                return { tag, None(), String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(delete_tmp_provider_req, entry) {
-                return { tag, None(), entry->f_key.clone() };
+                return { tag, None(), String::make(entry->f_key.as_str()) };
             }
             RSTD_CASE_DEFAULT { rstd::panic { "request is not a Provider action" }; }
         }

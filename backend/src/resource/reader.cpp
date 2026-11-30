@@ -17,7 +17,6 @@ using rstd::async::OwnedSemaphorePermit;
 namespace watch = rstd::async::watch;
 using rstd::bytes::Bytes;
 using rstd::sync::Arc;
-namespace watch = rstd::async::watch;
 
 namespace qcm::backend::resource_cache
 {
@@ -25,129 +24,80 @@ struct ResourceCache::UpstreamBody {
     Arc<ResourceCache>            cache;
     watch::Receiver<bool>         stopped;
     Option<Arc<PreparedResource>> prepared;
-    Option<ResourceBody>          body;
+    ResourceBody                  body;
+    Vec<Bytes>::IntoIter          prefix;
     Option<OwnedSemaphorePermit>  reader;
     Option<OwnedSemaphorePermit>  buffer;
     Option<OwnedSemaphorePermit>  transfer;
-    bool                          cancelled {};
 
     UpstreamBody(Arc<ResourceCache> cache, Option<Arc<PreparedResource>> prepared,
-                 ResourceBody body, OwnedSemaphorePermit reader,
+                 ResourceBody body, Vec<Bytes> prefix, OwnedSemaphorePermit reader,
                  Option<OwnedSemaphorePermit> buffer, Option<OwnedSemaphorePermit> transfer)
         : cache(rstd::move(cache)),
           stopped(this->cache->state_->stop.subscribe()),
           prepared(rstd::move(prepared)),
-          body(Some(rstd::move(body))),
+          body(rstd::move(body)),
+          prefix(rstd::move(prefix).into_iter()),
           reader(Some(rstd::move(reader))),
           buffer(rstd::move(buffer)),
           transfer(rstd::move(transfer)) {}
-    ~UpstreamBody() { cancel(); }
     void cancel() {
-        if (body.is_some()) body->cancel();
-        cancelled = true;
-        reader    = None();
-        buffer    = None();
-        transfer  = None();
+        body.cancel();
+        prefix   = Vec<Bytes>().into_iter();
+        reader   = None();
+        buffer   = None();
+        transfer = None();
     }
     auto close() -> coro<empty> {
-        if (body.is_some()) (void)co_await body->close();
-        body = None();
+        co_await body.close();
         cancel();
         co_return empty {};
     }
-    static auto read_body(Arc<UpstreamBody> owner)
-        -> coro<Option<tuple<ServiceResult<Bytes>, Arc<UpstreamBody>>>> {
-        if (owner->body.is_none()) co_return None();
-        auto result = co_await owner->body->next();
-        if (result.is_err())
-            co_return Some(tuple<ServiceResult<Bytes>, Arc<UpstreamBody>> {
-                Err(rstd::move(result).unwrap_err()), rstd::move(owner) });
-        if (result->is_none()) co_return None();
-        co_return Some(tuple<ServiceResult<Bytes>, Arc<UpstreamBody>> {
-            Ok(rstd::move(result).unwrap().unwrap()), rstd::move(owner) });
+    auto invalidated() const -> bool {
+        return prepared.is_some() && (! (*prepared)->is_valid() || *stopped.borrow());
     }
-    template<class Stream>
-    struct Content {
-        Arc<UpstreamBody> owner;
-        Stream            stream;
-    };
-    template<class Stream>
-    static auto advance(Option<Content<Stream>> state)
-        -> coro<Option<tuple<ServiceResult<Bytes>, Option<Content<Stream>>>>> {
-        if (state.is_none()) co_return None();
-        auto owner = state->owner.clone();
-        if (owner->cancelled) co_return None();
-        auto invalidated = [&]() {
-            return owner->prepared.is_some() &&
-                   (! (*owner->prepared)->is_valid() || *owner->stopped.borrow());
-        };
-        Option<ServiceResult<Bytes>> item;
-        if (invalidated()) {
-            item = Some(ServiceResult<Bytes>(Err(Error::invalidated())));
-        } else if (owner->prepared.is_none()) {
-            item = co_await rstd::stream::next(state->stream);
-        } else {
-            auto selected = co_await rstd::async::select(
-                rstd::stream::next(state->stream),
-                rstd::async::select((*owner->prepared)->cancelled().into_future(),
-                                    owner->stopped.changed()));
-            if (selected.is_right() || invalidated())
-                item = Some(ServiceResult<Bytes>(Err(Error::invalidated())));
-            else
-                item = rstd::move(selected).unwrap_left();
-        }
-        if (item.is_none() || item->is_err()) {
-            // Drop the chained read future before closing the body it borrows.
-            state = None();
-            co_await owner->close();
-        }
-        if (item.is_none()) co_return None();
-        co_return Some(tuple<ServiceResult<Bytes>, Option<Content<Stream>>> {
-            rstd::move(item).unwrap(), rstd::move(state) });
+    auto read() -> coro<ServiceResult<Option<Bytes>>> {
+        if (invalidated()) co_return Err(Error::invalidated());
+        if (auto chunk = prefix.next()) co_return Ok(rstd::move(chunk));
+        if (prepared.is_none()) co_return co_await body.next();
+
+        auto selected = co_await rstd::async::select(
+            body.next().into_future(),
+            rstd::async::select((*prepared)->cancelled().into_future(), stopped.changed()));
+        if (selected.is_right() || invalidated()) co_return Err(Error::invalidated());
+        co_return rstd::move(selected).unwrap_left();
     }
-    static auto stream(Arc<UpstreamBody> owner, Vec<Bytes> prefix) {
-        auto head    = rstd::stream::map(rstd::stream::iter(rstd::move(prefix)),
-                                         [](Bytes bytes) -> ServiceResult<Bytes> {
-                                          return Ok(rstd::move(bytes));
-                                         });
-        auto tail    = rstd::stream::unfold(owner.clone(), [](Arc<UpstreamBody> state) {
-            return read_body(rstd::move(state)).into_future();
-        });
-        auto content = rstd::stream::chain(rstd::move(head), rstd::move(tail));
-        using State  = Option<Content<decltype(content)>>;
-        return rstd::stream::unfold(
-            State(Some(Content<decltype(content)> { rstd::move(owner), rstd::move(content) })),
-            [](State state) {
-                return advance(rstd::move(state)).into_future();
-            });
+    auto next() -> coro<ServiceResult<Option<Bytes>>> {
+        if (reader.is_none()) co_return Ok(None());
+        auto result = co_await read();
+        if (result.is_err() || result->is_none()) co_await close();
+        co_return rstd::move(result);
     }
 };
 auto ResourceCache::passthrough(Response response, OwnedSemaphorePermit reader,
                                 Arc<PreparedResource> prepared, Option<OwnedSemaphorePermit> buffer,
-                                Option<OwnedSemaphorePermit> transfer, Vec<Bytes> prefix)
+                                Option<OwnedSemaphorePermit> transfer, Vec<Bytes> prefix) const
     -> ResourceDelivery {
     response.headers = forwarded(response.headers);
-    auto body        = Arc<UpstreamBody>::make(owner(),
-                                               Some(rstd::move(prepared)),
-                                               rstd::move(response.body),
-                                               rstd::move(reader),
-                                               rstd::move(buffer),
-                                               rstd::move(transfer));
-    auto stream      = UpstreamBody::stream(body.clone(), rstd::move(prefix));
-    response.body    = resource_body(rstd::move(stream), rstd::move(body));
+    response.body    = resource_body(UpstreamBody(owner(),
+                                                  Some(rstd::move(prepared)),
+                                                  rstd::move(response.body),
+                                                  rstd::move(prefix),
+                                                  rstd::move(reader),
+                                                  rstd::move(buffer),
+                                                  rstd::move(transfer)));
     return ResourceDelivery::Body(rstd::move(response));
 }
-auto ResourceCache::forward(Response response) -> coro<ServiceResult<ResourceDelivery>> {
+auto ResourceCache::forward(Response response) const -> coro<ServiceResult<ResourceDelivery>> {
     auto reader      = rstd_co_try(co_await state_->readers.clone().acquire_owned(), acquire_error);
     response.headers = forwarded(response.headers);
-    auto body        = Arc<UpstreamBody>::make(owner(),
-                                               None<Arc<PreparedResource>>(),
-                                               rstd::move(response.body),
-                                               rstd::move(reader),
-                                               None<OwnedSemaphorePermit>(),
-                                               None<OwnedSemaphorePermit>());
-    auto stream      = UpstreamBody::stream(body.clone(), Vec<Bytes> {});
-    response.body    = resource_body(rstd::move(stream), rstd::move(body));
+    response.body    = resource_body(UpstreamBody(owner(),
+                                                  None<Arc<PreparedResource>>(),
+                                                  rstd::move(response.body),
+                                                  Vec<Bytes> {},
+                                                  rstd::move(reader),
+                                                  None<OwnedSemaphorePermit>(),
+                                                  None<OwnedSemaphorePermit>()));
     co_return Ok(ResourceDelivery::Body(rstd::move(response)));
 }
 
@@ -156,6 +106,7 @@ struct ResourceCache::Reader {
     Version                      version;
     Arc<PreparedResource>        prepared;
     Headers                      base;
+    Range                        range;
     Option<tuple<u64, Bytes>>    block;
     Option<Arc<Download>>        initial;
     Option<OwnedSemaphorePermit> permit;
@@ -171,6 +122,7 @@ struct ResourceCache::Reader {
           version(rstd::move(version)),
           prepared(rstd::move(prepared)),
           base(rstd::move(base)),
+          range(range),
           block(rstd::move(block)),
           initial(rstd::move(initial)),
           permit(Some(rstd::move(permit))),
@@ -178,7 +130,6 @@ struct ResourceCache::Reader {
           only_cached(only_cached),
           window(range.start == u64() ? FETCH_BYTES : MAX_BLOCK),
           pin(Some(rstd::move(pin))) {}
-    ~Reader() { cancel(); }
     void cancel() {
         // ResourceBody owns the source until its active read future has been destroyed.
         position = None();
@@ -192,7 +143,7 @@ struct ResourceCache::Reader {
         cancel();
         co_return empty {};
     }
-    auto read(Range range) -> coro<ServiceResult<Option<Bytes>>> {
+    auto next() -> coro<ServiceResult<Option<Bytes>>> {
         auto cursor = range.start;
         auto end    = range.end;
         if (permit.is_none()) co_return Ok(None());
@@ -249,31 +200,10 @@ struct ResourceCache::Reader {
             OUTPUT_BYTES,
             rstd::cmp::min(bytes.len() - offset, usize((end - cursor).to_primitive())));
         auto chunk = bytes.slice(offset, offset + length);
-        cursor += u64(length.to_primitive());
-        (*position)->cursor.store(cursor, rstd::sync::atomic::Ordering::Release);
+        range.start += u64(length.to_primitive());
+        (*position)->cursor.store(range.start, rstd::sync::atomic::Ordering::Release);
         if (initial.is_some()) (void)(*initial)->readable.notifier().notify();
         co_return Ok(Some(rstd::move(chunk)));
-    }
-    using State = tuple<Arc<Reader>, Range>;
-    static auto advance(Option<State> state)
-        -> coro<Option<tuple<ServiceResult<Bytes>, Option<State>>>> {
-        if (state.is_none()) co_return None();
-        auto& [owner, range] = *state;
-        auto result          = co_await owner->read(range);
-        if (result.is_err())
-            co_return Some(tuple<ServiceResult<Bytes>, Option<State>> {
-                Err(rstd::move(result).unwrap_err()), None() });
-        if (result->is_none()) co_return None();
-        auto bytes = rstd::move(result).unwrap().unwrap();
-        range.start += u64(bytes.len().to_primitive());
-        co_return Some(tuple<ServiceResult<Bytes>, Option<State>> { Ok(rstd::move(bytes)),
-                                                                    rstd::move(state) });
-    }
-    static auto stream(Arc<Reader> owner, Range range) {
-        return rstd::stream::unfold(Option<State>(Some(State { rstd::move(owner), range })),
-                                    [](Option<State> state) {
-                                        return advance(rstd::move(state)).into_future();
-                                    });
     }
 };
 
@@ -282,7 +212,8 @@ auto ResourceCache::resource_generation() -> ServiceResult<String> {
     return Ok(value.simple());
 }
 
-auto ResourceCache::respond(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>> {
+auto ResourceCache::respond(ResourceRequest request) const
+    -> coro<ServiceResult<ResourceDelivery>> {
     if (*state_->stop.borrow()) co_return Err(Error::invalidated());
     auto permit   = rstd_co_try(co_await state_->readers.clone().acquire_owned(), acquire_error);
     auto prepared = request.prepared.clone();
@@ -524,22 +455,18 @@ auto ResourceCache::respond(ResourceRequest request) -> coro<ServiceResult<Resou
         initial = rstd::move(read->download);
     }
     if (! version.is_valid() || ! prepared->is_valid()) co_return Err(Error::invalidated());
-    auto reader = Arc<Reader>::make(owner(),
-                                    rstd::move(version),
-                                    rstd::move(prepared),
-                                    rstd::move(base),
-                                    range,
-                                    rstd::move(first),
-                                    rstd::move(initial),
-                                    rstd::move(permit),
-                                    rstd::move(position),
-                                    cached_only,
-                                    rstd::move(pin));
-    auto stream = Reader::stream(reader.clone(), range);
-    co_return Ok(
-        ResourceDelivery::Body(Response { i32(partial ? 206 : 200),
-                                          rstd::move(headers),
-                                          resource_body(rstd::move(stream), rstd::move(reader)),
-                                          None() }));
+    auto body = resource_body(Reader(owner(),
+                                     rstd::move(version),
+                                     rstd::move(prepared),
+                                     rstd::move(base),
+                                     range,
+                                     rstd::move(first),
+                                     rstd::move(initial),
+                                     rstd::move(permit),
+                                     rstd::move(position),
+                                     cached_only,
+                                     rstd::move(pin)));
+    co_return Ok(ResourceDelivery::Body(
+        Response { i32(partial ? 206 : 200), rstd::move(headers), rstd::move(body), None() }));
 }
 } // namespace qcm::backend::resource_cache

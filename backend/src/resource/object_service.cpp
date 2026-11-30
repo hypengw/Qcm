@@ -1,6 +1,7 @@
 module;
 #include <rstd/macro.hpp>
 module qcm.backend;
+import :memory;
 import :resource.service;
 import :resource.service_state;
 import :resource.store;
@@ -20,12 +21,14 @@ namespace qcm::backend::resource_cache
 {
 struct ResourceCache::ObjectBody {
     Bytes                        bytes;
+    Range                        range;
     Arc<PreparedResource>        prepared;
     Option<OwnedSemaphorePermit> reader;
     Option<OwnedSemaphorePermit> buffer;
-    ObjectBody(Bytes bytes, Arc<PreparedResource> prepared, OwnedSemaphorePermit reader,
-               OwnedSemaphorePermit buffer)
+    ObjectBody(Bytes bytes, Range range, Arc<PreparedResource> prepared,
+               OwnedSemaphorePermit reader, OwnedSemaphorePermit buffer)
         : bytes(rstd::move(bytes)),
+          range(range),
           prepared(rstd::move(prepared)),
           reader(Some(rstd::move(reader))),
           buffer(Some(rstd::move(buffer))) {}
@@ -38,37 +41,24 @@ struct ResourceCache::ObjectBody {
         cancel();
         co_return empty {};
     }
-    using State = tuple<Arc<ObjectBody>, Range>;
-    static auto advance(Option<State> state)
-        -> coro<Option<tuple<ServiceResult<Bytes>, Option<State>>>> {
-        if (state.is_none()) co_return None();
-        auto& [owner, range] = *state;
-        if (range.start == range.end || owner->reader.is_none()) {
-            owner->cancel();
-            co_return None();
+    auto next() -> coro<ServiceResult<Option<Bytes>>> {
+        if (range.start == range.end || reader.is_none()) {
+            cancel();
+            co_return Ok(None());
         }
-        if (! owner->prepared->is_valid()) {
-            owner->cancel();
-            co_return Some(
-                tuple<ServiceResult<Bytes>, Option<State>> { Err(Error::invalidated()), None() });
+        if (! prepared->is_valid()) {
+            cancel();
+            co_return Err(Error::invalidated());
         }
         auto end =
             rstd::cmp::min(range.end, range.start.saturating_add(u64(OUTPUT_BYTES.to_primitive())));
-        auto chunk =
-            owner->bytes.slice(usize(range.start.to_primitive()), usize(end.to_primitive()));
+        auto chunk  = bytes.slice(usize(range.start.to_primitive()), usize(end.to_primitive()));
         range.start = end;
-        co_return Some(tuple<ServiceResult<Bytes>, Option<State>> { Ok(rstd::move(chunk)),
-                                                                    rstd::move(state) });
-    }
-    static auto stream(Arc<ObjectBody> owner, Range range) {
-        return rstd::stream::unfold(Option<State>(Some(State { rstd::move(owner), range })),
-                                    [](Option<State> state) {
-                                        return advance(rstd::move(state)).into_future();
-                                    });
+        co_return Ok(Some(rstd::move(chunk)));
     }
 };
 
-auto ResourceCache::respond_object(ResourceRequest request)
+auto ResourceCache::respond_object(ResourceRequest request) const
     -> coro<ServiceResult<ResourceDelivery>> {
     if (*state_->stop.borrow() || ! request.prepared->is_valid())
         co_return Err(Error::invalidated());
@@ -160,7 +150,7 @@ auto ResourceCache::respond_object(ResourceRequest request)
             }
             auto     policy        = Policy::from_response(response.headers, sent, now());
             auto     saved_headers = saved(response.headers);
-            BytesMut data;
+            auto     data          = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
             for (;;) {
                 auto selected = co_await rstd::async::select(
                     rstd::async::timeout(response.next().into_future(),
@@ -279,13 +269,14 @@ auto ResourceCache::respond_object(ResourceRequest request)
             "content-range"_str,
             rstd::format("bytes {}-{}/{}", range.start, range.end - u64(1), meta.geometry.length)
                 .as_str());
-    auto body = Arc<ObjectBody>::make(
-        rstd::move(completed.bytes), rstd::move(prepared), rstd::move(permit), rstd::move(buffer));
-    auto stream = ObjectBody::stream(body.clone(), range);
-    co_return Ok(
-        ResourceDelivery::Body(Response { i32(partial ? 206 : 200),
-                                          rstd::move(headers),
-                                          resource_body(rstd::move(stream), rstd::move(body)),
-                                          Some(rstd::move(effective)) }));
+    auto body = resource_body(ObjectBody(rstd::move(completed.bytes),
+                                         range,
+                                         rstd::move(prepared),
+                                         rstd::move(permit),
+                                         rstd::move(buffer)));
+    co_return Ok(ResourceDelivery::Body(Response { i32(partial ? 206 : 200),
+                                                   rstd::move(headers),
+                                                   rstd::move(body),
+                                                   Some(rstd::move(effective)) }));
 }
 } // namespace qcm::backend::resource_cache

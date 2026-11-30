@@ -4,11 +4,13 @@ module;
 #    include <fcntl.h>
 #endif
 module qcm.backend;
+import :memory;
 import :resource.pack;
 import :resource.format;
 import liuuid;
 using namespace rstd::prelude;
 using namespace rstd::literals;
+using rstd::bytes::Bytes;
 
 namespace qcm::backend::resource_cache
 {
@@ -98,15 +100,15 @@ auto Pack::append(u64 committed, slice<u8> bytes) -> Result<PackEntry, Error> {
     return Ok(PackEntry { committed, length, digest });
 }
 
-auto Pack::read(u64 committed, const PackEntry& entry) -> Result<Vec<u8>, Error> {
+auto Pack::read(u64 committed, const PackEntry& entry) -> Result<Bytes, Error> {
     if (committed > u64(16 * 1024 * 1024) || entry.offset < u64(64) || entry.offset > committed ||
         entry.length > committed - entry.offset)
         return Err(error("invalid packed object"_str));
-    auto bytes = Vec<u8>::make();
+    Vec<u8, rstd::alloc::SharedAllocator> bytes(backend_memory_allocator(BackendMemoryKind::Resource));
     bytes.resize(usize(entry.length.to_primitive()), u8());
     rstd_try(file_.read_exact_at(bytes.as_mut_slice().as_mut_ref(), entry.offset));
     if (rstd_try(hash(bytes.as_slice())) != entry.digest)
         return Err(error("corrupt packed object"_str));
-    return Ok(rstd::move(bytes));
+    return Ok(Bytes::from_vec(rstd::move(bytes)));
 }
 } // namespace qcm::backend::resource_cache

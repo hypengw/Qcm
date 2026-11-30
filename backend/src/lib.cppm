@@ -9,6 +9,7 @@ export import :event;
 export import :fts;
 export import :home;
 export import :identity;
+export import :memory;
 export import :model;
 export import :network;
 export import :playback;

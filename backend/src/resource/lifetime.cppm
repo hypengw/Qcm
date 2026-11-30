@@ -12,8 +12,8 @@ class PlaybackResourceLifetime {
 
 public:
     auto active() const -> bool;
-    auto cancelled() -> coro<empty>;
-    auto cancel() -> void;
+    auto cancelled() const -> coro<empty>;
+    auto cancel() const -> void;
 };
 using PlaybackLifetime = Arc<PlaybackResourceLifetime>;
 } // namespace qcm::backend

@@ -28,6 +28,8 @@ struct ProviderStatusCheck {
 struct ProviderStatusSnapshot {
     ProviderStatusCheck    check;
     ProviderCommonSnapshot common;
+    Option<String>         session_key;
+    u64                    settings_revision {};
 };
 
 struct ProviderResourcePlan {
@@ -102,7 +104,8 @@ public:
     auto close_async() -> rstd::async::coro<empty>;
     auto sync_config(i64 provider) const -> const ProviderSyncConfig*;
     auto len() const -> usize { return entries_.len(); }
-    auto prepare_resource_async(i64 provider, Resource resource, const lihttpto::Headers& headers)
+    auto prepare_resource_async(i64 provider, Resource resource, const lihttpto::Headers& headers,
+                                ProviderHandle expected = {})
         -> rstd::async::coro<ProviderResult<ProviderResourcePlan>>;
     auto keep_playback_async(i64 provider, String state)
         -> rstd::async::coro<ProviderResult<empty>>;

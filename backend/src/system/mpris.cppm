@@ -5,6 +5,8 @@ import proto.p_message;
 import qcm.backend.player.integration;
 import rstd;
 import dbusto;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
 
 using alloc::rc::make_rc;
 using alloc::rc::Rc;
@@ -216,7 +218,7 @@ MprisPlayerInterface {
         p_qcm::p_msg::M_PlayerControlReq command;
         command.f_action =
             i32(static_cast<int>(p_qcm::p_msg::E_PlayerAction::v_PLAYER_ACTION_SOURCE));
-        command.f_source = rstd::move(args->template get<0>());
+        command.f_source = make_wire_text(args->template get<0>());
         co_return co_await endpoint.get()->control(rstd::move(command));
     }
     [[pmacro::helper("dbusto-macro::interface", "signal", "Seeked", "x")]]

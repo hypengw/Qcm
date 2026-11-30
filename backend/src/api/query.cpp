@@ -11,6 +11,10 @@ import :db.query.search;
 import :db.query.artist;
 import :db.mix.remote_query;
 import :db.query.song;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
+using qcm::protocol::WireVector;
+using qcm::protocol::make_wire_box;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
@@ -20,12 +24,12 @@ namespace query_detail
 {
 auto type_text_filter(const p_qcm::p_msg::p_filter::M_TypeStringFilter& value) -> TypeTextFilter {
     return {
-        value.f_value.clone(),
+        String::make(value.f_value.as_str()),
         rstd::try_into<TypeCondition>(value.f_condition).unwrap_or(TypeCondition::Unspecified)
     };
 }
 
-auto filter_logics(const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& values)
+auto filter_logics(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& values)
     -> Vec<FilterLogic> {
     Vec<FilterLogic> result;
     for (const auto& value : values)
@@ -35,8 +39,8 @@ auto filter_logics(const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& values
     return result;
 }
 
-auto album_filters(const Vec<Box<p_qcm::p_msg::p_filter::M_AlbumFilter>>& values,
-                   const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
+auto album_filters(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_AlbumFilter>>& values,
+                   const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
     -> ProcessResult<QueryFilters<AlbumFilter>> {
     QueryFilters<AlbumFilter> result;
     result.logics = filter_logics(logics);
@@ -104,8 +108,8 @@ auto artist_album_input(const p_qcm::p_msg::M_GetArtistAlbumReq& entry)
         page_of(entry.f_page, entry.f_page_size) });
 }
 
-auto song_filters(const Vec<Box<p_qcm::p_msg::p_filter::M_SongFilter>>&  values,
-                  const Vec<Box<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
+auto song_filters(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_SongFilter>>&  values,
+                  const WireVector<WireBox<p_qcm::p_msg::p_filter::M_FilterLogic>>& logics)
     -> ProcessResult<QueryFilters<SongFilter>> {
     QueryFilters<SongFilter> filters;
     filters.logics = filter_logics(logics);
@@ -160,7 +164,10 @@ auto mix_input(const p_qcm::p_msg::M_GetMixsReq& entry) -> MixQuery {
             RSTD_CASE_DEFAULT { break; }
         }
     }
-    return { rstd::move(filters), page_of(entry.f_page, entry.f_page_size) };
+    return { rstd::move(filters),
+             rstd::try_into<MixSort>(entry.f_sort).unwrap_or(MixSort::Name),
+             entry.f_sort_asc,
+             page_of(entry.f_page, entry.f_page_size) };
 }
 
 auto remote_mix_input(const p_qcm::p_msg::M_GetRemoteMixsReq& entry) -> RemoteMixQuery {
@@ -197,7 +204,7 @@ auto search_input(const p_qcm::p_msg::M_SearchReq& entry) -> ProcessResult<Vec<S
                              ProcessError::NoSuchSearchType(rstd::format("{}", type)));
         if (! entry.f_query.is_empty())
             queries.push({ kind,
-                           entry.f_query.clone(),
+                           String::make(entry.f_query.as_str()),
                            libraries.clone(),
                            page_of(entry.f_page, entry.f_page_size) });
     }
@@ -212,8 +219,8 @@ auto query_get_albums(Database& db, i32 request_id, const p_qcm::p_msg::M_GetAlb
     auto input  = rstd_try(album_input(entry));
     auto page   = input.page;
     auto result = rstd_try(album_query_page(db, input), ProcessError::query(rstd::move(_e)));
-    auto rsp    = Box<p_qcm::p_msg::M_GetAlbumsRsp>::make();
-    auto list   = Box<p_qcm::p_msg::p_id::M_AlbumIds>::make();
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_GetAlbumsRsp>();
+    auto list   = make_wire_box<p_qcm::p_msg::p_id::M_AlbumIds>();
     for (const auto& id : result.ids.as_slice()) list->f_values.push(i64(id.to_primitive()));
     rsp->f_ids      = Some(rstd::move(list));
     rsp->f_total    = i32(static_cast<int>(result.total.to_primitive()));
@@ -229,8 +236,8 @@ auto query_get_artists(Database& db, i32 request_id, const p_qcm::p_msg::M_GetAr
     auto page  = input.page;
     auto result =
         rstd_try(artist_query_page(db, input, false), ProcessError::query(rstd::move(_e)));
-    auto rsp  = Box<p_qcm::p_msg::M_GetArtistsRsp>::make();
-    auto list = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+    auto rsp  = make_wire_box<p_qcm::p_msg::M_GetArtistsRsp>();
+    auto list = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
     for (const auto& id : result.ids.as_slice()) list->f_values.push(i64(id.to_primitive()));
     rsp->f_ids      = Some(rstd::move(list));
     rsp->f_total    = i32(static_cast<int>(result.total.to_primitive()));
@@ -246,8 +253,8 @@ auto query_get_album_artists(Database& db, i32 request_id,
     auto input  = rstd_try(artist_input(entry));
     auto page   = input.page;
     auto result = rstd_try(artist_query_page(db, input, true), ProcessError::query(rstd::move(_e)));
-    auto rsp    = Box<p_qcm::p_msg::M_GetAlbumArtistsRsp>::make();
-    auto list   = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_GetAlbumArtistsRsp>();
+    auto list   = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
     for (const auto& id : result.ids.as_slice()) list->f_values.push(i64(id.to_primitive()));
     rsp->f_ids      = Some(rstd::move(list));
     rsp->f_total    = i32(static_cast<int>(result.total.to_primitive()));
@@ -267,8 +274,8 @@ auto query_get_artist_album(Database& db, i32 request_id,
         rstd_try(artist_album_page(db, rstd::move(input)), ProcessError::query(rstd::move(_e)));
     if (result.is_none()) return Err(ProcessError::NoSuchArtist(rstd::format("{}", artist_id)));
     auto total = result->total;
-    auto rsp   = Box<p_qcm::p_msg::M_GetArtistAlbumRsp>::make();
-    auto ids   = Box<p_qcm::p_msg::p_id::M_AlbumIds>::make();
+    auto rsp   = make_wire_box<p_qcm::p_msg::M_GetArtistAlbumRsp>();
+    auto ids   = make_wire_box<p_qcm::p_msg::p_id::M_AlbumIds>();
     for (auto id : result->ids) ids->f_values.push(i64(id));
     rsp->f_ids      = Some(rstd::move(ids));
     rsp->f_total    = i32(static_cast<int>(total.to_primitive()));
@@ -282,8 +289,8 @@ auto query_get_song_ids_prepared(Database& db, i32 request_id, const SongIdsQuer
     auto result = rstd_try(input.is_Albums() ? album_song_ids(db, input.as_Albums().query)
                                              : filtered_song_ids(db, input.as_Songs().query),
                            ProcessError::query(rstd::move(_e)));
-    auto rsp    = Box<p_qcm::p_msg::M_GetSongIdsRsp>::make();
-    auto ids    = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_GetSongIdsRsp>();
+    auto ids    = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
     for (const auto& id : result.as_slice()) ids->f_values.push(i64(id));
     rsp->f_ids = Some(rstd::move(ids));
     return Ok(qcm_message(request_id, rstd::move(rsp)));
@@ -304,8 +311,8 @@ auto query_get_remote_mixs(Database& db, i32 request_id,
     auto page   = page_of(entry.f_page, entry.f_page_size);
     auto result = rstd_try(remote_mix_query_page(db, remote_mix_input(entry)),
                            ProcessError::query(rstd::move(_e)));
-    auto rsp    = Box<p_qcm::p_msg::M_GetRemoteMixsRsp>::make();
-    auto ids    = Box<p_qcm::p_msg::p_id::M_MixIds>::make();
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_GetRemoteMixsRsp>();
+    auto ids    = make_wire_box<p_qcm::p_msg::p_id::M_MixIds>();
     for (const auto& id : result.ids.as_slice()) ids->f_values.push(i64(id));
     rsp->f_ids      = Some(rstd::move(ids));
     rsp->f_total    = i32(static_cast<int>(result.total.to_primitive()));
@@ -318,7 +325,7 @@ auto query_search(Database& db, i32 request_id, const p_qcm::p_msg::M_SearchReq&
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage> {
     using namespace query_detail;
     auto queries      = rstd_try(search_input(entry));
-    auto rsp          = Box<p_qcm::p_msg::M_SearchRsp>::make();
+    auto rsp          = make_wire_box<p_qcm::p_msg::M_SearchRsp>();
     auto search_table = [&](SearchQuery input) -> ProcessResult<empty> {
         auto kind = input.kind;
         auto page = input.page;
@@ -328,8 +335,8 @@ auto query_search(Database& db, i32 request_id, const p_qcm::p_msg::M_SearchReq&
         auto& ids      = result.ids;
         auto  has_more = page.more(total);
         if (kind == SearchKind::Album) {
-            auto sub  = Box<p_qcm::p_msg::M_GetAlbumsRsp>::make();
-            auto list = Box<p_qcm::p_msg::p_id::M_AlbumIds>::make();
+            auto sub  = make_wire_box<p_qcm::p_msg::M_GetAlbumsRsp>();
+            auto list = make_wire_box<p_qcm::p_msg::p_id::M_AlbumIds>();
             for (const auto& id : ids.as_slice()) list->f_values.push(i64(id.to_primitive()));
             sub->f_ids      = Some(rstd::move(list));
             sub->f_total    = i32(static_cast<int>(total.to_primitive()));
@@ -338,8 +345,8 @@ auto query_search(Database& db, i32 request_id, const p_qcm::p_msg::M_SearchReq&
             return Ok(empty {});
         }
         if (kind == SearchKind::Artist) {
-            auto sub  = Box<p_qcm::p_msg::M_GetArtistsRsp>::make();
-            auto list = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+            auto sub  = make_wire_box<p_qcm::p_msg::M_GetArtistsRsp>();
+            auto list = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
             for (const auto& id : ids.as_slice()) list->f_values.push(i64(id.to_primitive()));
             sub->f_ids      = Some(rstd::move(list));
             sub->f_total    = i32(static_cast<int>(total.to_primitive()));
@@ -347,8 +354,8 @@ auto query_search(Database& db, i32 request_id, const p_qcm::p_msg::M_SearchReq&
             rsp->f_artists  = Some(rstd::move(sub));
             return Ok(empty {});
         }
-        auto sub       = Box<p_qcm::p_msg::M_GetSongsRsp>::make();
-        auto song_list = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+        auto sub       = make_wire_box<p_qcm::p_msg::M_GetSongsRsp>();
+        auto song_list = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
         for (const auto& id : ids.as_slice()) song_list->f_values.push(i64(id.to_primitive()));
         sub->f_ids      = Some(rstd::move(song_list));
         sub->f_total    = i32(static_cast<int>(total.to_primitive()));

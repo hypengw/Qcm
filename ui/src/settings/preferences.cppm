@@ -1,0 +1,830 @@
+export module qcm.vui_ui:settings.preferences;
+import :icons;
+import :l10n.settings;
+import :settings;
+import :settings.language;
+import rstd;
+import vui.material3;
+
+using namespace rstd::prelude;
+using namespace rstd::literals;
+
+namespace cx  = vui::compose;
+namespace mat = vui::material3;
+
+export namespace qcm::vui_ui
+{
+inline constexpr unsigned image_cache_maximum_mib = 256;
+inline constexpr unsigned image_cache_step_mib    = 32;
+
+constexpr auto normalize_image_cache_mib(unsigned value) -> unsigned {
+    if (value == 0) return 0;
+    const auto bounded = rstd::cmp::min(value, image_cache_maximum_mib);
+    const auto steps   = (bounded + image_cache_step_mib / 2) / image_cache_step_mib;
+    return rstd::cmp::max(steps, 1u) * image_cache_step_mib;
+}
+
+enum class ThemeMode
+{
+    System,
+    Light,
+    Dark
+};
+enum class AccentMode
+{
+    System,
+    Custom
+};
+enum class PlaybarBackground
+{
+    PageBlur,
+    AlbumArt
+};
+enum class StreamingQuality
+{
+    Standard,
+    Higher,
+    Exhigh,
+    Lossless
+};
+
+struct Preferences {
+    UiLanguage              language { UiLanguage::System };
+    ThemeMode               theme_mode { ThemeMode::System };
+    AccentMode              accent_mode { AccentMode::System };
+    vui::Color              accent_color { .11f, .49f, .61f, 1 };
+    mat::ColorSchemeVariant palette { mat::ColorSchemeVariant::Neutral };
+    PlaybarBackground       playbar_background { PlaybarBackground::PageBlur };
+    unsigned                fade_ms { 500 };
+    StreamingQuality        streaming_quality { StreamingQuality::Exhigh };
+    bool                    random_playback {};
+    unsigned                decode_cache_mib { 32 }, gpu_cache_mib { 32 };
+    bool                    diagnostics_enabled {};
+
+    friend auto operator==(const Preferences&, const Preferences&) -> bool = default;
+};
+
+struct StorageUsage {
+    u64 media_bytes {}, image_bytes {}, database_bytes {};
+
+    auto total_bytes() const -> u128 {
+        return u128(media_bytes.to_primitive()) + u128(image_bytes.to_primitive()) +
+               u128(database_bytes.to_primitive());
+    }
+};
+
+struct SettingsPresentation {
+    bool live {}, fade_enabled { true }, random_enabled { true }, gpu_cache_enabled { true };
+    bool fit_height {}, storage_loading {};
+    rstd::rc::Rc<const String> storage_error;
+};
+
+enum class PreferencesAction
+{
+    SetThemeMode,
+    SetPlaybarBackground,
+    SetAccentMode,
+    SetAccentColor,
+    SetPalette,
+    SetFade,
+    SetStreamingQuality,
+    SetRandomPlayback,
+    SetDecodeCache,
+    SetGpuCache,
+    SetDiagnostics,
+    ReloadStorage,
+    SetLanguage
+};
+
+struct PreferencesCommand {
+    PreferencesAction action {};
+    unsigned          value {};
+};
+
+using PreferencesActions = cx::Action<void(PreferencesCommand)>;
+} // namespace qcm::vui_ui
+
+namespace qcm::vui_ui
+{
+namespace
+{
+using namespace vui;
+using Palette = mat::ColorSchemeVariant;
+
+using Message = String (*)();
+
+template<class T>
+struct Choice {
+    Message label;
+    T       value;
+};
+
+constexpr Choice<ThemeMode> theme_modes[] {
+    { l10n::settings::language_system, ThemeMode::System },
+    { l10n::settings::theme_light, ThemeMode::Light },
+    { l10n::settings::theme_dark, ThemeMode::Dark },
+};
+constexpr Choice<PlaybarBackground> playbar_backgrounds[] {
+    { l10n::settings::playbar_page_blur, PlaybarBackground::PageBlur },
+    { l10n::settings::playbar_album_art, PlaybarBackground::AlbumArt },
+};
+constexpr Choice<AccentMode> accent_modes[] {
+    { l10n::settings::language_system, AccentMode::System },
+    { l10n::settings::accent_custom, AccentMode::Custom },
+};
+constexpr Choice<unsigned> accent_colors[] {
+    { l10n::settings::color_red, 0xF44336 },    { l10n::settings::color_pink, 0xE91E63 },
+    { l10n::settings::color_purple, 0x9C27B0 }, { l10n::settings::color_indigo, 0x3F51B5 },
+    { l10n::settings::color_blue, 0x2196F3 },   { l10n::settings::color_cyan, 0x00BCD4 },
+    { l10n::settings::color_orange, 0xFF9800 },
+};
+constexpr Choice<Palette> palettes[] {
+    { l10n::settings::palette_neutral, Palette::Neutral },
+    { l10n::settings::palette_rainbow, Palette::Rainbow },
+    { l10n::settings::palette_tonal_spot, Palette::TonalSpot },
+    { l10n::settings::palette_monochrome, Palette::Monochrome },
+    { l10n::settings::palette_vibrant, Palette::Vibrant },
+    { l10n::settings::palette_content, Palette::Content },
+    { l10n::settings::palette_fidelity, Palette::Fidelity },
+    { l10n::settings::palette_expressive, Palette::Expressive },
+    { l10n::settings::palette_fruit_salad, Palette::FruitSalad },
+};
+constexpr Choice<StreamingQuality> streaming_qualities[] {
+    { l10n::settings::quality_standard, StreamingQuality::Standard },
+    { l10n::settings::quality_higher, StreamingQuality::Higher },
+    { l10n::settings::quality_exhigh, StreamingQuality::Exhigh },
+    { l10n::settings::quality_lossless, StreamingQuality::Lossless },
+};
+
+struct Range {
+    unsigned maximum, step;
+    auto     accepts(unsigned value) const -> bool { return value <= maximum && value % step == 0; }
+};
+constexpr Range fade_range { 1000, 20 };
+constexpr Range image_cache_range { image_cache_maximum_mib, image_cache_step_mib };
+
+template<class T, unsigned N>
+auto choice_from_value(const Choice<T> (&choices)[N], unsigned value) -> Option<T> {
+    for (auto choice : choices)
+        if (unsigned(choice.value) == value) return Some(T(choice.value));
+    return None();
+}
+
+template<class T, unsigned N>
+auto apply_choice(T& current, const Choice<T> (&choices)[N], unsigned value) -> bool {
+    auto next = choice_from_value(choices, value);
+    if (! next || current == *next) return false;
+    current = *next;
+    return true;
+}
+
+auto apply_number(unsigned& current, Range range, unsigned value) -> bool {
+    if (current == value || ! range.accepts(value)) return false;
+    current = value;
+    return true;
+}
+
+auto swatch_color(unsigned rgb) -> Color {
+    return Color::from_srgba8((rgb >> 16) & 0xff, (rgb >> 8) & 0xff, rgb & 0xff).unwrap();
+}
+} // namespace
+
+export auto apply_preferences(Preferences& model, SettingsRoute route, PreferencesCommand command)
+    -> bool {
+    const auto value = command.value;
+    switch (command.action) {
+    case PreferencesAction::ReloadStorage: return false;
+    case PreferencesAction::SetLanguage:
+        if (route != SettingsRoute::Language) return false;
+        for (const auto& choice : ui_languages) {
+            if (unsigned(choice.language) != value || model.language == choice.language) continue;
+            model.language = choice.language;
+            return true;
+        }
+        return false;
+    case PreferencesAction::SetThemeMode:
+        return route == SettingsRoute::Theme && apply_choice(model.theme_mode, theme_modes, value);
+    case PreferencesAction::SetPlaybarBackground:
+        return route == SettingsRoute::Theme &&
+               apply_choice(model.playbar_background, playbar_backgrounds, value);
+    case PreferencesAction::SetAccentMode:
+        return route == SettingsRoute::Theme &&
+               apply_choice(model.accent_mode, accent_modes, value);
+    case PreferencesAction::SetAccentColor: {
+        if (route != SettingsRoute::Theme || model.accent_mode != AccentMode::Custom ||
+            ! choice_from_value(accent_colors, value))
+            return false;
+        const auto color = swatch_color(value);
+        if (model.accent_color == color) return false;
+        model.accent_color = color;
+        return true;
+    }
+    case PreferencesAction::SetPalette:
+        return route == SettingsRoute::Theme && apply_choice(model.palette, palettes, value);
+    case PreferencesAction::SetFade:
+        return route == SettingsRoute::Audio && apply_number(model.fade_ms, fade_range, value);
+    case PreferencesAction::SetStreamingQuality:
+        return route == SettingsRoute::Audio &&
+               apply_choice(model.streaming_quality, streaming_qualities, value);
+    case PreferencesAction::SetRandomPlayback:
+        if (route != SettingsRoute::Queue || value > 1 || model.random_playback == bool(value))
+            return false;
+        model.random_playback = bool(value);
+        return true;
+    case PreferencesAction::SetDecodeCache:
+        return route == SettingsRoute::Performance &&
+               apply_number(model.decode_cache_mib, image_cache_range, value);
+    case PreferencesAction::SetGpuCache:
+        return route == SettingsRoute::Performance &&
+               apply_number(model.gpu_cache_mib, image_cache_range, value);
+    case PreferencesAction::SetDiagnostics:
+        if (route != SettingsRoute::Performance || value > 1 || model.diagnostics_enabled == bool(value))
+            return false;
+        model.diagnostics_enabled = bool(value);
+        return true;
+    }
+    return false;
+}
+
+namespace
+{
+auto pick(PreferencesActions send, PreferencesAction action, unsigned value) -> mat::ClickAction {
+    return mat::ClickAction { [send, action, value] {
+        send({ action, value });
+    } };
+}
+
+auto language_label(UiLanguage language) -> String {
+    switch (language) {
+    case UiLanguage::System: return l10n::settings::language_system();
+    case UiLanguage::English: return l10n::settings::language_english();
+    case UiLanguage::SimplifiedChinese: return l10n::settings::language_simplified_chinese();
+    }
+    rstd::unreachable();
+}
+
+[[vui::compose]]
+auto language_page(UiLanguage selected, PreferencesActions send) -> cx::Element {
+    constexpr Index count = sizeof(ui_languages) / sizeof(ui_languages[0]);
+    Vec<cx::Element> rows;
+    for (Index i {}; i < count; ++i) {
+        const auto choice = ui_languages[i];
+        rows.push(mat::selectable_list_item(
+                           { .headline = language_label(choice.language) },
+                           selected == choice.language,
+                           pick(send, PreferencesAction::SetLanguage, unsigned(choice.language)),
+                           { .segment = mat::list_item_segment(i, count) })
+                      .key(cx::Key { choice.id }));
+    }
+    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+}
+
+auto text(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color)
+    -> cx::Element {
+    auto format = theme.typography.get(role).format();
+    format.wrap = TextWrap::WordOrCharacter;
+    return cx::with_semantics(
+        cx::text(value).format(format).color(color).style(
+            NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build()),
+        { .role = SemanticsRole::Text, .label = String::make(value) });
+}
+
+auto title(ref<str> value, const mat::Theme& theme) -> cx::Element {
+    return text(value, theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface);
+}
+
+auto support(ref<str> value, const mat::Theme& theme) -> cx::Element {
+    return text(value, theme, mat::TypographyRole::BodySmall, theme.colors.on_surface_variant);
+}
+
+constexpr Insets grouped_row_padding { 16, 8, 16, 8 };
+constexpr Scalar choice_height = 32;
+
+auto grouped_content_width(Scalar width) -> Scalar {
+    return rstd::cmp::max(Scalar(0), width - grouped_row_padding.left - grouped_row_padding.right);
+}
+
+auto grouped_row_options(mat::ListItemSegment segment, const mat::Theme& theme)
+    -> mat::ListItemOptions {
+    using enum mat::ListItemSegment;
+    const bool top    = segment == First || segment == Single;
+    const bool bottom = segment == Last || segment == Single;
+    const auto medium = theme.shapes.medium.radii;
+    const auto shape  = mat::ShapeSpec::rounded(CornerRadii { top ? medium.top_left : 0,
+                                                              top ? medium.top_right : 0,
+                                                              bottom ? medium.bottom_right : 0,
+                                                              bottom ? medium.bottom_left : 0 });
+    auto       colors = mat::list_item_colors(theme, true);
+    colors.normal.container = theme.colors.surface_container;
+    return { .segment = segment,
+             .padding = Some(Insets(grouped_row_padding)),
+             .colors  = Some(colors),
+             .shapes  = Some(mat::ListItemShapes { shape, shape, shape, shape }) };
+}
+
+auto grouped_control_row(String headline, cx::Element control, mat::ListItemSegment segment,
+                         const mat::Theme& theme) -> cx::Element {
+    auto supporting =
+        mat::ListItemSlot { [control = rstd::move(control)](const mat::ListItemScope&) {
+            return control;
+        } };
+    return mat::list_item(
+        { .headline = rstd::move(headline), .supporting_content = Some(rstd::move(supporting)) },
+        grouped_row_options(segment, theme));
+}
+
+template<class T, unsigned N>
+struct ThemeChoiceOptions {
+    Message label;
+    const Choice<T> (&choices)[N];
+    PreferencesAction action;
+};
+
+constexpr ThemeChoiceOptions theme_mode_options { l10n::settings::theme_mode,
+                                                  theme_modes,
+                                                  PreferencesAction::SetThemeMode };
+constexpr ThemeChoiceOptions playbar_background_options { l10n::settings::playbar_background,
+                                                          playbar_backgrounds,
+                                                          PreferencesAction::SetPlaybarBackground };
+constexpr ThemeChoiceOptions accent_mode_options { l10n::settings::accent_color,
+                                                   accent_modes,
+                                                   PreferencesAction::SetAccentMode };
+constexpr ThemeChoiceOptions palette_options { l10n::settings::palette,
+                                               palettes,
+                                               PreferencesAction::SetPalette };
+
+template<class T, unsigned N>
+auto theme_choice_row(const ThemeChoiceOptions<T, N>& options, T selected, PreferencesActions send,
+                      Scalar width, mat::ListItemSegment segment, const mat::Theme& theme)
+    -> cx::Element {
+    Vec<cx::Element> chips;
+    for (auto choice : options.choices)
+        chips.push(mat::input_chip({ .label = choice.label() },
+                                   selected == choice.value,
+                                   pick(send, options.action, unsigned(choice.value)),
+                                   { .content_padding = Some(Insets { 16, 0, 16, 0 }) })
+                       .key(cx::Key { Serial(choice.value) }));
+    // Bound the viewport to the list slot, not the natural width of the chips.
+    auto strip =
+        cx::scroll_view(
+            cx::row(rstd::move(chips)).gap(8),
+            { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
+            .layout(LayoutStyle { .width = Some(width), .height = Some<Scalar>(choice_height) });
+    return grouped_control_row(options.label(), rstd::move(strip), segment, theme)
+        .key(cx::Key { Serial(options.action) });
+}
+
+auto swatch_disk(Scalar diameter, Color color, Vec<cx::Element> children = {}) -> cx::Element {
+    return cx::stack(rstd::move(children))
+        .style(NodeStyle { .background = color, .radius = diameter / 2 })
+        .layout(LayoutStyle { .width      = Some(diameter),
+                              .height     = Some(diameter),
+                              .horizontal = Alignment::Center,
+                              .vertical   = Alignment::Center })
+        .hit_test_visible(false);
+}
+
+auto accent_swatch_face(Color color, Color surface, bool checked) -> cx::Element {
+    Vec<cx::Element> ring;
+    if (checked) ring.push(swatch_disk(18, surface, cx::elements({ swatch_disk(12, color) })));
+    return swatch_disk(24, color, rstd::move(ring));
+}
+
+auto accent_swatch_style(const mat::Theme& theme) -> mat::ButtonStyle {
+    auto style                     = mat::button_style(theme, mat::ButtonVariant::Text);
+    style.content                  = theme.colors.on_surface;
+    style.content_padding          = {};
+    style.radius                   = choice_height / 2;
+    style.minimum_width            = choice_height;
+    style.container_height         = choice_height;
+    style.minimum_interactive_size = choice_height;
+    style.focus_inner              = None();
+    return style;
+}
+
+[[vui::compose]]
+auto custom_accent(Color selected, PreferencesActions send, Scalar width, const mat::Theme& theme)
+    -> cx::Element {
+    const auto       style      = accent_swatch_style(theme);
+    const auto       surface    = theme.colors.surface_container;
+    constexpr auto   count      = sizeof(accent_colors) / sizeof(accent_colors[0]);
+    const auto       slot_width = width / Scalar(count);
+    Vec<cx::Element> swatches;
+    for (auto choice : accent_colors) {
+        const auto color   = swatch_color(choice.value);
+        const bool checked = selected == color;
+
+        auto semantics    = Button::default_semantics();
+        semantics.role    = SemanticsRole::RadioButton;
+        semantics.label   = choice.label();
+        semantics.checked = Some(bool(checked));
+        auto button =
+            mat::button(accent_swatch_face(color, surface, checked),
+                        pick(send, PreferencesAction::SetAccentColor, choice.value),
+                        { .style      = Some<mat::ButtonStyle>(style),
+                          .indication = { .focus = mat::ButtonFocusIndication::InsetRing } })
+                .layout(LayoutStyle { .horizontal = Alignment::Center });
+        swatches.push(cx::Stack { cx::with_semantics(rstd::move(button), rstd::move(semantics)) }
+                          .layout(LayoutStyle { .width = Some<Scalar>(slot_width) })
+                          .hit_self(false)
+                          .key(cx::Key { Serial(choice.value) }));
+    }
+    auto row = cx::row(rstd::move(swatches)).layout(LayoutStyle { .width = Some(width) });
+    return grouped_control_row(l10n::settings::custom_accent_color(),
+                               rstd::move(row),
+                               mat::ListItemSegment::Middle,
+                               theme)
+        .key(cx::Key { Serial(PreferencesAction::SetAccentColor) });
+}
+
+[[vui::compose]]
+auto theme_page(const Preferences& model, PreferencesActions send, Scalar width,
+                const mat::Theme& theme) -> cx::Element {
+    using enum mat::ListItemSegment;
+    const auto content_width = grouped_content_width(width);
+    auto       rows          = cx::elements({
+        theme_choice_row(theme_mode_options, model.theme_mode, send, content_width, First, theme),
+        theme_choice_row(playbar_background_options,
+                         model.playbar_background,
+                         send,
+                         content_width,
+                         Middle,
+                         theme),
+        theme_choice_row(
+            accent_mode_options, model.accent_mode, send, content_width, Middle, theme),
+    });
+    if (model.accent_mode == AccentMode::Custom)
+        rows.push(custom_accent(model.accent_color, send, content_width, theme));
+    rows.push(theme_choice_row(palette_options, model.palette, send, content_width, Last, theme));
+    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+}
+
+[[vui::compose]]
+auto number_slider(String label, unsigned value, Range range, PreferencesAction action,
+                   PreferencesActions send, mat::SliderStyle style, mat::SliderVariant variant,
+                   bool enabled) -> cx::Element {
+    return mat::slider(rstd::move(label),
+                       Scalar(value),
+                       mat::ValueAction { [send, action](Scalar next) {
+                           send({ action, unsigned(next) });
+                       } },
+                       { .input            = { .maximum       = Scalar(range.maximum),
+                                               .step          = Scalar(range.step),
+                                               .keyboard_step = Scalar(range.step) },
+                         .style            = Some(style),
+                         .variant          = variant,
+                         .label_visibility = mat::SliderLabelVisibility::Never,
+                         .enabled          = enabled });
+}
+
+[[vui::compose]]
+auto preview_fade_setting(unsigned value, bool enabled, PreferencesActions send, Scalar width,
+                          const mat::Theme& theme) -> cx::Element {
+    constexpr auto variant = mat::SliderVariant::Legacy;
+    auto           style   = mat::slider_style(theme, variant);
+    style.length = width;
+    return cx::Column { title(l10n::settings::fade_duration(i64(value)).as_str(), theme),
+                        number_slider(l10n::settings::fade_label(),
+                                      value,
+                                      fade_range,
+                                      PreferencesAction::SetFade,
+                                      send,
+                                      style,
+                                      variant,
+                                      enabled) };
+}
+
+[[vui::compose]]
+auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Scalar width,
+                       const mat::Theme& theme) -> cx::Element {
+    auto style = mat::slider_style(theme, mat::SliderVariant::Legacy);
+    // The slider measures the track and thumb together along its axis.
+    style.length = rstd::cmp::max(Scalar(0), grouped_content_width(width) - style.thumb_size);
+    return grouped_control_row(l10n::settings::fade_duration(i64(value)),
+                               number_slider(l10n::settings::fade_label(),
+                                             value,
+                                             fade_range,
+                                             PreferencesAction::SetFade,
+                                             send,
+                                             style,
+                                             mat::SliderVariant::Legacy,
+                                             enabled),
+                               mat::ListItemSegment::First,
+                               theme);
+}
+
+[[vui::compose]]
+auto quality_setting(StreamingQuality current, cx::NodeRef anchor, cx::State<bool> open)
+    -> cx::Element {
+    String label;
+    for (auto choice : streaming_qualities)
+        if (current == choice.value) label = choice.label();
+    auto trailing = mat::ListItemSlot { [label = label.clone()](const mat::ListItemScope& scope) {
+        return cx::Row {
+            cx::text(label.as_str()).color(scope.color).format(scope.text_style.view()),
+            mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap(),
+        }
+            .style(NodeStyleBuilder {}.gap(4).vertical(Alignment::Center).build());
+    } };
+    return mat::list_item({ .headline          = l10n::settings::streaming_quality(),
+                            .trailing          = Some(rstd::move(trailing)),
+                            .state_description = rstd::move(label) },
+                          mat::ClickAction { [open] {
+                              (void)open.set(true);
+                          } },
+                          { .segment = mat::ListItemSegment::Single })
+        .reference(anchor);
+}
+
+[[vui::compose]]
+auto quality_menu(StreamingQuality current, PreferencesActions send, cx::NodeRef anchor,
+                  cx::State<bool> open) -> cx::Element {
+    const auto expanded = cx::read(open.value()).value();
+    return mat::dropdown_menu(
+        expanded,
+        anchor,
+        cx::Content { [current, send, open] [[vui::compose]] () {
+            Vec<cx::Element> items;
+            Index            index {};
+            constexpr Index  count = sizeof(streaming_qualities) / sizeof(streaming_qualities[0]);
+            for (auto choice : streaming_qualities) {
+                items.push(
+                    mat::dropdown_menu_item({ .label = choice.label() },
+                                            mat::ClickAction { [send, open, value = choice.value] {
+                                                if (open.set(false).is_ok())
+                                                    send({ PreferencesAction::SetStreamingQuality,
+                                                           unsigned(value) });
+                                            } },
+                                            { .selected = Some(bool(current == choice.value)),
+                                              .position = { index++, count } })
+                        .key(cx::Key { Serial(choice.value) }));
+            }
+            return mat::dropdown_menu_group(rstd::move(items));
+        } },
+        cx::Action<void(PopupCloseReason)> { [open](PopupCloseReason) {
+            (void)open.set(false);
+        } });
+}
+
+[[vui::compose]]
+auto audio_page(const Preferences& model, PreferencesActions send, Size viewport,
+                const mat::Theme& theme, SettingsPresentation presentation) -> cx::Element {
+    const auto width = settings_body_width(viewport);
+    if (presentation.live)
+        return settings_scroll(
+            SettingsRoute::Audio,
+            cx::Column {
+                live_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme),
+                mat::list_item({ .headline   = l10n::settings::streaming_quality(),
+                                 .supporting = l10n::settings::quality_managed_by_provider() },
+                               grouped_row_options(mat::ListItemSegment::Last, theme)) }
+                .gap(mat::list_item_segment_gap()),
+            viewport,
+            presentation.fit_height);
+    auto fade = preview_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme);
+    const auto anchor = cx::node();
+    const auto open   = cx::state(false);
+    auto       body =
+        cx::Column {
+            rstd::move(fade),
+            quality_setting(model.streaming_quality, anchor, open),
+        }
+            .gap(8);
+    return cx::window_popup_host(settings_scroll(SettingsRoute::Audio, rstd::move(body), viewport),
+                                 { quality_menu(model.streaming_quality, send, anchor, open) });
+}
+
+[[vui::compose]]
+auto queue_page(bool random_playback, PreferencesActions send, bool enabled) -> cx::Element {
+    return mat::toggleable_list_item(
+        { .headline   = l10n::settings::random_playback(),
+          .supporting = l10n::settings::random_playback_help(),
+          .trailing   = Some(
+              mat::ListItemSlot { [random_playback] [[vui::compose]] (const mat::ListItemScope&) {
+                  return mat::switch_control(random_playback);
+              } }) },
+        random_playback,
+        cx::Action<void(bool)> { [send](bool value) {
+            send({ PreferencesAction::SetRandomPlayback, unsigned(value) });
+        } },
+        { .enabled = enabled, .segment = mat::ListItemSegment::Single });
+}
+
+[[vui::compose]]
+auto cache_setting(String caption, String label, String help, unsigned value, Range range,
+                   PreferencesAction action, PreferencesActions send, Scalar width,
+                   mat::ListItemSegment segment, const mat::Theme& theme, bool enabled = true)
+    -> cx::Element {
+    constexpr auto variant = mat::SliderVariant::Expressive;
+    auto           style   = mat::slider_style(theme, variant);
+    style.length = rstd::cmp::max(Scalar(0), grouped_content_width(width) - style.thumb_size);
+    auto slider =
+        number_slider(rstd::move(label), value, range, action, send, style, variant, enabled);
+    return mat::list_item({ .headline   = rstd::move(caption),
+                            .supporting = rstd::move(help),
+                            .footer     = Some(mat::ListItemSlot {
+                                [slider = rstd::move(slider)](const mat::ListItemScope&) {
+                                    return slider;
+                                } }) },
+                          grouped_row_options(segment, theme));
+}
+
+[[vui::compose]]
+auto performance_page(const Preferences& model, PreferencesActions send, Scalar width,
+                      const mat::Theme& theme, bool gpu_enabled) -> cx::Element {
+    auto heading = cx::Stack { text(l10n::settings::image_memory_cache().as_str(),
+                                    theme,
+                                    mat::TypographyRole::TitleMedium,
+                                    theme.colors.primary) }
+                       .style(NodeStyleBuilder {}
+                                  .width(rstd::cmp::max(Scalar(0), width - 24))
+                                  .horizontal(Alignment::Center)
+                                  .hit_self(false)
+                                  .build());
+    auto image_cache = cx::Column {
+        rstd::move(heading),
+        cache_setting(l10n::settings::decode_cache_capacity(i64(model.decode_cache_mib)),
+                      l10n::settings::decode_cache(),
+                      l10n::settings::decode_cache_help(),
+                      model.decode_cache_mib,
+                      image_cache_range,
+                      PreferencesAction::SetDecodeCache,
+                      send,
+                      width,
+                      mat::ListItemSegment::First,
+                      theme),
+        cache_setting(l10n::settings::gpu_cache_capacity(i64(model.gpu_cache_mib)),
+                      l10n::settings::gpu_cache(),
+                      l10n::settings::gpu_cache_help(),
+                      model.gpu_cache_mib,
+                      image_cache_range,
+                      PreferencesAction::SetGpuCache,
+                      send,
+                      width,
+                      mat::ListItemSegment::Last,
+                      theme,
+                      gpu_enabled),
+    }
+        .gap(mat::list_item_segment_gap());
+    const auto enabled = model.diagnostics_enabled;
+    return cx::Column {
+        rstd::move(image_cache),
+        mat::toggleable_list_item(
+            { .headline   = l10n::settings::diagnostics_panel(),
+              .supporting = l10n::settings::diagnostics_panel_help(),
+              .trailing   = Some(
+                  mat::ListItemSlot { [enabled] [[vui::compose]] (const mat::ListItemScope&) {
+                      return mat::switch_control(enabled);
+                  } }) },
+            enabled,
+            cx::Action<void(bool)> { [send](bool value) {
+                send({ PreferencesAction::SetDiagnostics, unsigned(value) });
+            } },
+            { .segment = mat::ListItemSegment::Single }),
+    }
+        .gap(12);
+}
+
+auto pretty_bytes(double bytes) -> String {
+    constexpr ref<str> units[] { "B"_str,   "KiB"_str, "MiB"_str, "GiB"_str,
+                                 "TiB"_str, "PiB"_str, "EiB"_str };
+    usize              unit {};
+    while (bytes >= 1024 && unit < usize(6)) {
+        bytes /= 1024;
+        ++unit;
+    }
+    const auto amount = rstd::format("{:.1}", bytes);
+    return l10n::settings::storage_size(amount.as_str(), units[unit.to_primitive()]);
+}
+
+[[vui::compose]]
+auto storage_pane(String caption, Message loading_label, Option<u64> bytes, bool loading,
+                  bool cache, Scalar width, const mat::Theme& theme) -> cx::Element {
+    using rstd::cmp::min;
+    constexpr Scalar gap = 8, clear_width = 80, min_stats_width = 120;
+    const auto       inset         = min(Scalar(12), width / 4);
+    const auto       content_width = width - 2 * inset;
+    const bool       inline_clear  = cache && content_width >= min_stats_width + gap + clear_width;
+    const auto       stats_width = inline_clear ? content_width - gap - clear_width : content_width;
+
+    auto value = cx::Element {};
+    if (loading) {
+        value = mat::circular_progress_indicator({ .extent    = Some(Scalar(24)),
+                                                   .thickness = Some(Scalar(2)),
+                                                   .color     = Some(Color(theme.colors.primary)),
+                                                   .label     = loading_label() });
+    } else {
+        const auto size = bytes ? pretty_bytes(double(bytes->to_primitive()))
+                                : l10n::settings::storage_unavailable();
+        value           = title(size.as_str(), theme);
+    }
+    auto items = cx::elements({
+        cx::Column { support(caption.as_str(), theme), rstd::move(value) }.style(
+            NodeStyleBuilder {}.width(stats_width).gap(4).vertical(Alignment::Center).build()),
+    });
+    if (cache) {
+        auto style             = mat::button_style(theme, mat::ButtonVariant::Filled);
+        style.container_height = 36;
+        style.radius           = 18;
+        style.content_padding  = { 12, 0, 12, 0 };
+        items.push(
+            mat::button(
+                l10n::settings::storage_clear(),
+                mat::ClickAction { [] {
+                } },
+                { .variant = mat::ButtonVariant::Filled, .enabled = false, .style = Some(style) })
+                .layout(LayoutStyle { .width      = Some(min(clear_width, content_width)),
+                                      .horizontal = Alignment::End,
+                                      .vertical   = Alignment::Center }));
+    }
+
+    auto content = (inline_clear ? cx::row(rstd::move(items)) : cx::column(rstd::move(items)))
+                       .style(NodeStyleBuilder {}
+                                  .width(content_width)
+                                  .horizontal(Alignment::Center)
+                                  .gap(gap)
+                                  .hit_self(false)
+                                  .build());
+    return cx::Column { rstd::move(content) }.style(NodeStyleBuilder {}
+                                                        .width(width)
+                                                        .padding(min(Scalar(8), inset))
+                                                        .radius(theme.shapes.medium.radii.top_left)
+                                                        .background(theme.colors.surface_container)
+                                                        .hit_self(false)
+                                                        .build());
+}
+
+[[vui::compose]]
+auto storage_page(Option<StorageUsage> usage, PreferencesActions send, Scalar width,
+                  SettingsPresentation presentation, const mat::Theme& theme) -> cx::Element {
+    const bool loading = presentation.storage_loading;
+    const auto value   = loading ? l10n::settings::storage_calculating()
+                         : usage ? pretty_bytes(double(usage->total_bytes().to_primitive()))
+                                 : l10n::settings::storage_unavailable();
+    auto       rows    = cx::elements({
+        cx::Column { support(l10n::settings::storage_used_space().as_str(), theme),
+                     text(value.as_str(),
+                          theme,
+                          mat::TypographyRole::HeadlineSmall,
+                          theme.colors.on_surface) },
+        cx::Column {
+            storage_pane(l10n::settings::storage_media_cache(),
+                         l10n::settings::storage_calculating_media_cache,
+                         usage ? Some(u64(usage->media_bytes)) : None<u64>(),
+                         loading,
+                         true,
+                         width,
+                         theme),
+            storage_pane(l10n::settings::storage_image_cache(),
+                         l10n::settings::storage_calculating_image_cache,
+                         usage ? Some(u64(usage->image_bytes)) : None<u64>(),
+                         loading,
+                         true,
+                         width,
+                         theme),
+            storage_pane(l10n::settings::storage_database(),
+                         l10n::settings::storage_calculating_database,
+                         usage ? Some(u64(usage->database_bytes)) : None<u64>(),
+                         loading,
+                         false,
+                         width,
+                         theme),
+        }
+            .gap(12),
+    });
+    if (presentation.storage_error) {
+        rows.push(text(presentation.storage_error->as_str(),
+                       theme,
+                       mat::TypographyRole::BodyMedium,
+                       theme.colors.error));
+        rows.push(mat::button(l10n::settings::retry(),
+                              pick(send, PreferencesAction::ReloadStorage, 0),
+                              { .variant = mat::ButtonVariant::Outlined }));
+    }
+    return cx::column(rstd::move(rows)).gap(12);
+}
+} // namespace
+
+export [[vui::compose]]
+auto preferences_view(SettingsRoute route, const Preferences& model, PreferencesActions send,
+                      vui::Size viewport, Option<StorageUsage> usage = None(),
+                      SettingsPresentation presentation = {}) -> cx::Element {
+    const auto theme = cx::require(mat::current_theme());
+    const auto width = settings_body_width(viewport);
+    auto       body  = cx::Element {};
+    switch (route) {
+    case SettingsRoute::Language: body = language_page(model.language, send); break;
+    case SettingsRoute::Theme: body = theme_page(model, send, width, theme); break;
+    case SettingsRoute::Audio: return audio_page(model, send, viewport, theme, presentation);
+    case SettingsRoute::Queue:
+        body = queue_page(model.random_playback, send, presentation.random_enabled);
+        break;
+    case SettingsRoute::Performance:
+        body = performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
+        break;
+    case SettingsRoute::Storage: body = storage_page(usage, send, width, presentation, theme); break;
+    default: return {};
+    }
+    return settings_scroll(route, rstd::move(body), viewport, presentation.fit_height);
+}
+} // namespace qcm::vui_ui

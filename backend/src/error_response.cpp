@@ -3,6 +3,10 @@ module;
 module qcm.backend;
 import :error_response;
 import rstd.log;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using ErrorCode       = p_qcm::p_msg::E_ErrorCode;
@@ -10,10 +14,10 @@ using QcmErrorMessage = p_qcm::p_msg::M_QcmMessage;
 
 namespace rstd
 {
-auto Impl<convert::From<qcm::backend::ProcessError>, Box<p_qcm::p_msg::M_Rsp>>::from(
-    qcm::backend::ProcessError error) -> Box<p_qcm::p_msg::M_Rsp> {
-    auto result       = Box<p_qcm::p_msg::M_Rsp>::make();
-    result->f_message = rstd::format("{}", error);
+auto Impl<convert::From<qcm::backend::ProcessError>, WireBox<p_qcm::p_msg::M_Rsp>>::from(
+    qcm::backend::ProcessError error) -> WireBox<p_qcm::p_msg::M_Rsp> {
+    auto result       = make_wire_box<p_qcm::p_msg::M_Rsp>();
+    result->f_message = make_wire_text(rstd::format("{}", error));
     auto code         = [&]() -> ErrorCode {
         RSTD_MATCH(error) {
             RSTD_CASE(NotAuth) { return ErrorCode::v_ERROR_CODE_NOT_AUTH; }
@@ -58,9 +62,9 @@ auto Impl<convert::From<qcm::backend::ProcessError>, Box<p_qcm::p_msg::M_Rsp>>::
     result->f_code = i32(static_cast<int>(code));
     if (error.is_AuthRequired()) {
         auto& auth              = error.as_AuthRequired();
-        auto  challenge         = Box<p_qcm::p_msg::M_AuthRequired>::make();
-        challenge->f_message    = rstd::move(auth.message);
-        challenge->f_jump_url   = rstd::move(auth.jump_url);
+        auto  challenge         = make_wire_box<p_qcm::p_msg::M_AuthRequired>();
+        challenge->f_message    = make_wire_text(auth.message);
+        challenge->f_jump_url   = make_wire_text(auth.jump_url);
         result->f_auth_required = Some(rstd::move(challenge));
     }
     return result;
@@ -70,11 +74,11 @@ auto Impl<convert::From<qcm::backend::ProcessError>, Box<p_qcm::p_msg::M_Rsp>>::
 namespace qcm::backend
 {
 auto error_response(i32 id, ProcessError error) -> QcmErrorMessage {
-    return qcm_message(id, rstd::into<Box<p_qcm::p_msg::M_Rsp>>(rstd::move(error)));
+    return qcm_message(id, rstd::into<WireBox<p_qcm::p_msg::M_Rsp>>(rstd::move(error)));
 }
 
 auto ok_response(i32 id) -> QcmErrorMessage {
-    auto response    = Box<p_qcm::p_msg::M_Rsp>::make();
+    auto response    = make_wire_box<p_qcm::p_msg::M_Rsp>();
     response->f_code = i32(static_cast<int>(ErrorCode::v_ERROR_CODE_OK));
     return qcm_message(id, rstd::move(response));
 }

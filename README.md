@@ -7,17 +7,6 @@ Quick cloud music player.
 - **Subsonic**
 - **Netease Cloud Music**
 
-### Screenshots
-
-<table>
-  <tr>
-  <td><img src="https://github.com/hypengw/Qcm/blob/master/app/assets/screenshots/main.jpg?raw=true"></td>
-  </tr>
-  <tr>
-  <td><img src="https://github.com/hypengw/Qcm/blob/master/app/assets/screenshots/main_dark.jpg?raw=true"></td>
-  </tr>
-</table>
-
 ## Installation
 
 ### Flathub
@@ -48,27 +37,28 @@ The following libraries were extracted and modularized during Qcm's development.
 - [rstd](https://github.com/litocpp/rstd.git)
 
 #### Third Libraries
-- [Qt](https://www.qt.io/) 6.10
+- [Vui](https://github.com/vecren/vui) and Vulkan
 - [ffmpeg](https://www.ffmpeg.org/)
 - [curl](https://curl.se/)
 - [openssl](https://www.openssl.org/)
-- [qr_code](https://github.com/nayuki/QR-Code-generator/tree/master/cpp)
+- [qr_code](https://github.com/nayuki/QR-Code-generator/tree/v1.8.0/c)
 
 ## Build
 
-Install Lito, Rust/Cargo, CMake, Ninja, pkg-config, Protocol Buffers tools, and the
-development packages for the libraries listed above. Qt must include its private
-headers, Qt Protobuf, ShaderTools, WebSockets, and QML development tools.
+Install Lito, CMake, Ninja, pkg-config, `protoc`, `glslangValidator`, and the
+development packages for the libraries listed above.
+The Vui dependency graph currently uses local source patches in the root
+`.lito/config.toml`.
 
 ```shell
-git clone --recursive https://github.com/hypengw/Qcm.git
+git clone https://github.com/hypengw/Qcm.git
 cd Qcm
 
-# build the application and backend
+# build and install the Vui frontend, backend, and player
 lito install --prefix ./install
 
 # run the installed application
-./install/bin/Qcm
+./install/bin/qcm
 ```
 
 ## FAQ

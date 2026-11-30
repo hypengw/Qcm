@@ -1,0 +1,731 @@
+module qcm.vui_ui;
+import :pages.library.filter_dialog;
+import :l10n.browse;
+import :components.chip_flow;
+import :icons;
+import :pages.library.page_state;
+import :components.page_scrollbar;
+import qcm.protocol.wire;
+import rstd;
+import vui.material3;
+
+using namespace rstd::prelude;
+using namespace rstd::literals;
+using rstd::cmp::max;
+using rstd::cmp::min;
+using rstd::rc::make_rc;
+using rstd::rc::Rc;
+
+namespace cx  = vui::compose;
+namespace mat = vui::material3;
+
+namespace qcm::vui_ui
+{
+namespace
+{
+using namespace vui;
+using Category  = LibraryCategory;
+using Field     = LibraryFilterField;
+using Condition = LibraryFilterCondition;
+using Value     = LibraryFilterValue;
+
+struct DraftRule {
+    Serial             id;
+    LibraryRule        rule;
+    Rc<const TextEdit> editor;
+};
+
+auto draft_rule(Serial id, LibraryRule rule) -> DraftRule {
+    Rc<const TextEdit> editor;
+    switch (library_filter_value(rule.field)) {
+    case Value::Text:
+        editor = make_rc<TextEdit>(TextEdit::create(rule.value()).unwrap()).to_const();
+        break;
+    case Value::Number: {
+        const auto text = rstd::format("{}", rule.number);
+        editor          = make_rc<TextEdit>(TextEdit::create(text.as_str()).unwrap()).to_const();
+        break;
+    }
+    case Value::Type: break;
+    }
+    return { id, rstd::move(rule), rstd::move(editor) };
+}
+
+auto new_rule(i32 group, Field field) -> LibraryRule {
+    return { .group = group, .field = field, .condition = library_default_condition(field) };
+}
+
+struct FilterDraft {
+    Vec<DraftRule>       rows;
+    Vec<LibraryRuleLink> links;
+    Serial               next_id { 1 };
+
+    FilterDraft(const LibraryRuleSet& applied, Serial first_id = 1): next_id(first_id) {
+        rows.reserve(applied.rules.len());
+        for (const auto& rule : applied.rules.as_slice()) rows.push(draft_rule(next_id++, rule));
+        for (const auto& link : applied.links.as_slice()) links.push(LibraryRuleLink(link));
+    }
+
+    FilterDraft(const FilterDraft& other): next_id(other.next_id) {
+        rows.reserve(other.rows.len());
+        for (const auto& row : other.rows.as_slice()) rows.push(DraftRule(row));
+        for (const auto& link : other.links.as_slice()) links.push(LibraryRuleLink(link));
+    }
+
+    auto index_of(Serial id) const -> Option<usize> {
+        for (usize i {}; i < rows.len(); ++i)
+            if (rows[i].id == id) return Some(i);
+        return {};
+    }
+
+    auto has_group(i32 group) const -> bool {
+        for (const auto& row : rows.as_slice())
+            if (row.rule.group == group) return true;
+        return false;
+    }
+
+    void prune_links(i32 group) {
+        if (! has_group(group))
+            links.retain([group](const LibraryRuleLink& link) {
+                return link.group_a != group && link.group_b != group;
+            });
+    }
+
+    auto link_index(i32 a, i32 b) const -> Option<usize> {
+        for (usize i {}; i < links.len(); ++i) {
+            const auto& link = links[i];
+            if ((link.group_a == a && link.group_b == b) ||
+                (link.group_a == b && link.group_b == a))
+                return Some(i);
+        }
+        return {};
+    }
+
+    auto rules_with_links() const -> LibraryRuleSet {
+        LibraryRuleSet set;
+        set.rules.reserve(rows.len());
+        for (const auto& link : links.as_slice()) set.links.push(LibraryRuleLink(link));
+        return set;
+    }
+};
+
+struct Draft {
+    Rc<const FilterDraft> data;
+
+    auto get() const -> const FilterDraft* { return data.get(); }
+    auto operator->() const -> const FilterDraft* { return data.get(); }
+    auto operator==(const Draft& other) const -> bool { return get() == other.get(); }
+};
+
+using DraftState = cx::State<Draft>;
+
+void change_draft(DraftState state, auto change) {
+    (void)state.update([&](const Draft& current) {
+        auto next = make_rc<FilterDraft>(*current.get());
+        change(*next.get());
+        return Draft { next.to_const() };
+    });
+}
+
+auto edited_rule(const DraftRule& row, const TextEditState& edit) -> Option<LibraryRule> {
+    if (edit.composing) return {};
+    auto       rule = row.rule;
+    const auto text = edit.text.text();
+    if (library_filter_value(rule.field) == Value::Text) {
+        if (text != rule.value()) rule.text = make_rc<String>(String::make(text)).to_const();
+    } else {
+        auto number = rstd::from_str<i32>(text.trim());
+        if (! number || *number < i32()) return {};
+        rule.number = number.unwrap();
+    }
+    return Some(rstd::move(rule));
+}
+
+auto current_rules(const FilterDraft& draft) -> Option<LibraryRuleSet> {
+    auto set = draft.rules_with_links();
+    for (const auto& row : draft.rows.as_slice()) {
+        if (! row.editor || row.rule.condition == Condition::Any) {
+            set.rules.push(LibraryRule(row.rule));
+            continue;
+        }
+        auto edit = row.editor->state();
+        if (! edit) return {};
+        auto rule = edited_rule(row, *edit);
+        if (! rule) return {};
+        set.rules.push(rstd::move(rule).unwrap());
+    }
+    return Some(rstd::move(set));
+}
+
+enum class MenuKind
+{
+    Field,
+    Condition,
+    Type
+};
+
+struct FilterMenu {
+    Serial      row;
+    MenuKind    kind;
+    cx::NodeRef anchor;
+    bool        expanded { true };
+
+    auto operator==(const FilterMenu& other) const -> bool {
+        return row == other.row && kind == other.kind && expanded == other.expanded &&
+               anchor.link().get() == other.anchor.link().get();
+    }
+};
+using MenuState = cx::State<Option<FilterMenu>>;
+
+auto close_menu(MenuState state, const FilterMenu& menu) -> bool {
+    const auto current = vui::state::read(state.value());
+    if (! current) return false;
+    const auto& active = current->value();
+    if (! active || ! active->expanded || active->row != menu.row || active->kind != menu.kind)
+        return false;
+    auto closed     = *active;
+    closed.expanded = false;
+    return state.set(Some(rstd::move(closed))).is_ok();
+}
+
+auto filter_field_label(Field field) -> String (*)() {
+    switch (field) {
+    case Field::Title: return l10n::browse::field_title;
+    case Field::Name: return l10n::browse::field_name;
+    case Field::TrackCount: return l10n::browse::field_track_count;
+    case Field::Year: return l10n::browse::field_year;
+    case Field::Duration: return l10n::browse::field_duration_ms;
+    case Field::Type: return l10n::browse::field_type;
+    case Field::DiscCount: return l10n::browse::field_disc_count;
+    case Field::ArtistName: return l10n::browse::field_artist_name;
+    case Field::AlbumTitle: return l10n::browse::field_album_title;
+    }
+    rstd::unreachable();
+}
+
+struct MenuOption {
+    int      value;
+    String (*label)();
+};
+
+constexpr MenuOption string_conditions[] {
+    { int(Condition::Contains), l10n::browse::condition_contains },
+    { int(Condition::ContainsNot), l10n::browse::condition_not_contains },
+    { int(Condition::Is), l10n::browse::condition_is },
+    { int(Condition::IsNot), l10n::browse::condition_is_not },
+    { int(Condition::Any), l10n::browse::condition_any },
+};
+constexpr MenuOption number_conditions[] {
+    { int(Condition::Equal), l10n::browse::condition_equal },
+    { int(Condition::NotEqual), l10n::browse::condition_not_equal },
+    { int(Condition::Less), l10n::browse::condition_less },
+    { int(Condition::LessEqual), l10n::browse::condition_less_equal },
+    { int(Condition::Greater), l10n::browse::condition_greater },
+    { int(Condition::GreaterEqual), l10n::browse::condition_greater_equal },
+    { int(Condition::Any), l10n::browse::condition_any },
+};
+constexpr MenuOption type_conditions[] {
+    { int(Condition::Is), l10n::browse::condition_is },
+    { int(Condition::IsNot), l10n::browse::condition_is_not },
+    { int(Condition::Any), l10n::browse::condition_any },
+};
+
+auto condition_options(Field field) -> slice<MenuOption> {
+    switch (library_filter_value(field)) {
+    case Value::Text: return slice<MenuOption>::from_array(string_conditions);
+    case Value::Number: return slice<MenuOption>::from_array(number_conditions);
+    case Value::Type: return slice<MenuOption>::from_array(type_conditions);
+    }
+    rstd::unreachable();
+}
+
+auto type_options(Category category) -> slice<MenuOption> {
+    using Album = qcm::protocol::wire::p_model::E_AlbumType;
+    using Mix   = qcm::protocol::wire::p_model::E_MixType;
+    static constexpr MenuOption albums[] {
+        { int(Album::v_ALBUM_TYPE_ALBUM), l10n::browse::album },
+        { int(Album::v_ALBUM_TYPE_SINGLE), l10n::browse::single },
+        { int(Album::v_ALBUM_TYPE_EP), l10n::browse::ep },
+        { int(Album::v_ALBUM_TYPE_COMPILATION), l10n::browse::compilation },
+        { int(Album::v_ALBUM_TYPE_SOUNDTRACK), l10n::browse::soundtrack },
+        { int(Album::v_ALBUM_TYPE_LIVE), l10n::browse::live },
+        { int(Album::v_ALBUM_TYPE_UNSPECIFIED), l10n::browse::unknown },
+    };
+    static constexpr MenuOption mixes[] {
+        { int(Mix::v_MIX_TYPE_NORMAL), l10n::browse::normal_mix },
+        { int(Mix::v_MIX_TYPE_LINK), l10n::browse::linked_mix },
+    };
+    return category == Category::Mixes ? slice<MenuOption>::from_array(mixes)
+                                       : slice<MenuOption>::from_array(albums);
+}
+
+auto option_label(slice<MenuOption> options, int value, String (*fallback)()) -> String {
+    for (const auto& option : options)
+        if (option.value == value) return option.label();
+    return fallback();
+}
+
+[[vui::compose]]
+auto menu_chip(ref<str> label, Serial row, MenuKind kind, MenuState state, Scalar width)
+    -> cx::Element {
+    const auto anchor = cx::node();
+    return mat::input_chip({ .label = String::make(label) },
+                           false,
+                           mat::ClickAction { [state, menu = FilterMenu { row, kind, anchor }] {
+                               if (! close_menu(state, menu))
+                                   (void)state.set(Some(FilterMenu(menu)));
+                           } },
+                           { .content_padding = Some(Insets { 16, 0, 16, 0 }) })
+        .reference(anchor)
+        .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
+}
+
+[[vui::compose]]
+auto filter_menu(const FilterMenu& menu, const LibraryRule& rule, Category category,
+                 DraftState draft, MenuState state) -> cx::Element {
+    Vec<MenuOption>   fields;
+    slice<MenuOption> options;
+    int               selected {};
+    switch (menu.kind) {
+    case MenuKind::Field:
+        for (auto field : library_filter_fields(category))
+            fields.push({ int(field), filter_field_label(field) });
+        options  = fields.as_slice();
+        selected = int(rule.field);
+        break;
+    case MenuKind::Condition:
+        options  = condition_options(rule.field);
+        selected = int(rule.condition);
+        break;
+    case MenuKind::Type:
+        options  = type_options(category);
+        selected = rule.number.to_primitive();
+        break;
+    }
+
+    const auto       count = Index(options.len().to_primitive());
+    Vec<cx::Element> items;
+    for (Index i {}; i < count; ++i) {
+        const auto& option = options[usize(i)];
+        items.push(mat::dropdown_menu_item(
+            { .label = option.label() },
+            mat::ClickAction { [menu, state, draft, value = option.value, selected] {
+                if (! close_menu(state, menu) || value == selected) return;
+                change_draft(draft, [&](FilterDraft& next) {
+                    const auto index = next.index_of(menu.row);
+                    if (! index) return;
+                    auto& row = next.rows[*index];
+                    switch (menu.kind) {
+                    case MenuKind::Field:
+                        row = draft_rule(row.id, new_rule(row.rule.group, Field(value)));
+                        break;
+                    case MenuKind::Condition: {
+                        auto rule = row.rule;
+                        if (Condition(value) == Condition::Any && row.editor) {
+                            const auto edit = row.editor->state();
+                            if (auto current = edit ? edited_rule(row, *edit) : None<LibraryRule>())
+                                rule = rstd::move(current).unwrap();
+                            rule.condition = Condition::Any;
+                            row            = draft_rule(row.id, rstd::move(rule));
+                        } else {
+                            row.rule.condition = Condition(value);
+                        }
+                        break;
+                    }
+                    case MenuKind::Type: row.rule.number = i32(value); break;
+                    }
+                });
+            } },
+            { .selected = Some(option.value == selected), .position = { i, count } }));
+    }
+    return mat::dropdown_menu(menu.expanded,
+                              menu.anchor,
+                              cx::elements({ mat::dropdown_menu_group(rstd::move(items)) }),
+                              cx::Action<void(PopupCloseReason)> { [state, menu](PopupCloseReason) {
+                                  (void)close_menu(state, menu);
+                              } },
+                              { .presentation = cx::PopupPresentation::Overlay });
+}
+
+auto caption(ref<str> text, const mat::Theme& theme, mat::TypographyRole role) -> cx::Element {
+    return cx::text(text)
+        .format(theme.typography.get(role).format())
+        .color(theme.colors.on_surface)
+        .style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_test_visible(false).build());
+}
+
+[[vui::compose]]
+auto tool_icon(String (*label)(), mat::VectorIcon icon, mat::ClickAction clicked,
+               bool enabled = true, Alignment alignment = Alignment::Start, Scalar width = 40)
+    -> cx::Element {
+    return mat::tooltip_box(
+               mat::icon_button(label(),
+                                mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
+                                    return mat::symbol(icon, 20, scope.color).unwrap();
+                                } },
+                                clicked,
+                                { .enabled = enabled, .size = mat::ButtonSize::ExtraSmall }),
+               mat::TooltipContent { [label] [[vui::compose]] (const mat::TooltipScope&) {
+                   return mat::plain_tooltip(label());
+               } })
+        .style(NodeStyleBuilder {}
+                   .width(width)
+                   .height(40)
+                   .horizontal(alignment)
+                   .vertical(Alignment::Center)
+                   .build());
+}
+
+[[vui::compose]]
+auto logic_control(i32 previous, i32 group, bool any, DraftState state) -> cx::Element {
+    Vec<mat::SegmentedButtonItem> items;
+    items.push(
+        { .key = cx::Key { "and"_str }, .label = l10n::browse::logic_and(), .selected = ! any });
+    items.push({ .key = cx::Key { "or"_str }, .label = l10n::browse::logic_or(), .selected = any });
+    return mat::single_choice_segmented_button_row(
+        rstd::move(items),
+        cx::Action<void(cx::Key)> { [previous, group, any, state](cx::Key key) {
+            const bool next_any = key == cx::Key { "or"_str };
+            if (next_any == any) return;
+            change_draft(state, [&](FilterDraft& next) {
+                if (! next.has_group(previous) || ! next.has_group(group)) return;
+                if (auto index = next.link_index(previous, group))
+                    next.links[*index].any = next_any;
+                else
+                    next.links.push({ previous, group, next_any });
+            });
+        } },
+        { .show_default_icon = false });
+}
+
+[[vui::compose]]
+auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_field, bool any,
+                   DraftState state, const mat::Theme& theme, Scalar width) -> cx::Element {
+    auto controls = cx::elements({});
+    if (previous) controls.push(logic_control(*previous, group, any, state));
+    controls.push(tool_icon(
+        l10n::browse::add_rule, icons::add(), mat::ClickAction { [state, group, first_field] {
+            change_draft(state, [&](FilterDraft& next) {
+                auto pos = next.rows.len();
+                while (pos != usize() && next.rows[pos - usize(1)].rule.group != group) --pos;
+                if (pos != usize())
+                    next.rows.insert(pos, draft_rule(next.next_id++, new_rule(group, first_field)));
+            });
+        } }));
+    controls.push(
+        tool_icon(l10n::browse::delete_group,
+                  icons::icon_delete(),
+                  mat::ClickAction { [state, group] {
+                      change_draft(state, [&](FilterDraft& next) {
+                          next.rows.retain([group](const DraftRule& row) {
+                              return row.rule.group != group;
+                          });
+                          next.prune_links(group);
+                      });
+                  } }));
+    const auto name  = l10n::browse::group_number(i64(ordinal.to_primitive()));
+    auto       title = caption(name.as_str(), theme, mat::TypographyRole::LabelMedium);
+    auto tools = cx::row(rstd::move(controls))
+                     .style(NodeStyleBuilder {}.horizontal(Alignment::End).hit_self(false).build());
+    if (width < 290 && previous)
+        return cx::Column { rstd::move(title), rstd::move(tools) }.style(
+            NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
+    return cx::Stack { rstd::move(title), rstd::move(tools) }.style(
+        NodeStyleBuilder {}.width(width).hit_self(false).build());
+}
+
+[[vui::compose]]
+auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool invalid,
+                  const mat::Theme& theme) -> cx::Element {
+    const auto editing     = cx::state(false);
+    const auto input_focus = *cx::require(cx::remember_focus_requester().get());
+    const auto chip_focus  = *cx::require(cx::remember_focus_requester().get());
+    const auto active      = cx::read(editing.value()).value();
+    auto       name = l10n::browse::field_value(filter_field_label(row.rule.field)().as_str());
+    if (! active) {
+        const auto value = cx::read(row.editor->value());
+        const auto text  = value.value().text.text();
+        auto       chip  = mat::input_chip(
+            { .label = text->is_empty() ? l10n::browse::value() : String::make(text) },
+            false,
+            mat::ClickAction { [editing, input_focus] {
+                if (editing.set(true).is_ok()) (void)input_focus.request_focus_when_ready();
+            } },
+            { .content_padding = Some(Insets { 16, 0, 16, 0 }) });
+        auto semantics  = Button::default_semantics();
+        semantics.label = rstd::move(name);
+        semantics.value = String::make(text);
+        return cx::focus_requester(cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
+                                   chip_focus)
+            .style(NodeStyleBuilder {}.max_width(width).build());
+    }
+
+    const auto extent = min(Scalar(156), width);
+    const auto ink    = invalid ? theme.colors.error : theme.colors.primary;
+    auto       format = theme.typography.get(mat::TypographyRole::LabelLarge).format();
+    format.wrap       = TextWrap::None;
+    auto field        = cx::basic_text_field(
+        *row.editor,
+        { .appearance          = { .format      = format,
+                                   .text        = theme.colors.on_surface,
+                                   .placeholder = theme.colors.on_surface_variant,
+                                   .selection   = ink.modulate({ .30f, .30f, .30f, .30f }),
+                                   .caret       = ink,
+                                   .composition = ink },
+          .placeholder         = l10n::browse::value(),
+          .semantic_label      = invalid ? l10n::browse::invalid_number() : rstd::move(name),
+          .max_lines           = 1,
+          .select_all_on_focus = library_filter_value(row.rule.field) == Value::Number,
+          .propagate_escape    = true,
+          .submitted           = Some(cx::TextFieldSubmitAction {
+              [row, draft, editing, chip_focus](const TextEditState& edit) {
+                  const auto rule = edited_rule(row, edit);
+                  if (! rule) return;
+                  change_draft(draft, [&](FilterDraft& next) {
+                      const auto index = next.index_of(row.id);
+                      if (! index || next.rows[*index].editor.get() != row.editor.get()) return;
+                      next.rows[*index].rule.text   = rule->text;
+                      next.rows[*index].rule.number = rule->number;
+                  });
+                  if (editing.set(false).is_ok()) (void)chip_focus.request_focus_when_ready();
+              } }) });
+    field        = cx::focus_requester(rstd::move(field), input_focus)
+                       .style(NodeStyleBuilder {}
+                                  .width(max(Scalar(0), extent - 16))
+                                  .horizontal(Alignment::Center)
+                                  .vertical(Alignment::Stretch)
+                                  .build());
+    auto surface = cx::Stack { rstd::move(field) }.style(NodeStyleBuilder {}
+                                                             .horizontal(Alignment::Stretch)
+                                                             .vertical(Alignment::Stretch)
+                                                             .radius(7)
+                                                             .background(theme.colors.surface)
+                                                             .hit_self(false)
+                                                             .build());
+    auto face    = cx::Stack { rstd::move(surface) }.style(NodeStyleBuilder {}
+                                                               .width(extent)
+                                                               .height(32)
+                                                               .vertical(Alignment::Center)
+                                                               .padding(1)
+                                                               .radius(8)
+                                                               .background(ink)
+                                                               .hit_self(false)
+                                                               .build());
+    return cx::Stack { rstd::move(face) }.style(
+        NodeStyleBuilder {}.width(extent).height(48).hit_self(false).build());
+}
+
+[[vui::compose]]
+auto rule_editor(const DraftRule& row, Category category, DraftState draft, MenuState menu,
+                 const mat::Theme& theme, Scalar width, bool invalid_input) -> cx::Element {
+    const auto       padding = min(Scalar(8), width / 16);
+    constexpr Scalar gap     = 12;
+    const auto       inner   = max(Scalar(0), width - 2 * padding);
+    const auto       tools   = min(Scalar(40), inner / 3);
+    const auto       body    = max(Scalar(0), inner - tools - min(gap, inner / 8));
+    auto             field   = menu_chip(
+        filter_field_label(row.rule.field)().as_str(), row.id, MenuKind::Field, menu, body);
+    auto condition = menu_chip(option_label(condition_options(row.rule.field),
+                                            int(row.rule.condition),
+                                            l10n::browse::condition)
+                                   .as_str(),
+                               row.id,
+                               MenuKind::Condition,
+                               menu,
+                               body);
+    auto remove    = tool_icon(l10n::browse::remove_rule,
+                               icons::close(),
+                               mat::ClickAction { [draft, id = row.id] {
+                                change_draft(draft, [&](FilterDraft& next) {
+                                    const auto index = next.index_of(id);
+                                    if (! index) return;
+                                    const auto group = next.rows[*index].rule.group;
+                                    (void)next.rows.remove(*index);
+                                    next.prune_links(group);
+                                });
+                               } },
+                               true,
+                               Alignment::End,
+                               tools);
+
+    auto selectors = cx::elements({ rstd::move(field), rstd::move(condition) });
+    if (row.rule.condition != Condition::Any) {
+        auto group = cx::group(cx::Key { Serial(row.rule.field) });
+        selectors.push(row.editor ? value_editor(row, draft, body, invalid_input, theme)
+                                  : menu_chip(option_label(type_options(category),
+                                                           row.rule.number.to_primitive(),
+                                                           l10n::browse::field_type)
+                                                  .as_str(),
+                                              row.id,
+                                              MenuKind::Type,
+                                              menu,
+                                              body));
+    }
+    return cx::Stack { chip_flow(rstd::move(selectors), body, gap), rstd::move(remove) }.style(
+        NodeStyleBuilder {}
+            .width(width)
+            .padding(padding)
+            .radius(8)
+            .background(theme.colors.surface)
+            .hit_self(false)
+            .build());
+}
+} // namespace
+
+[[vui::compose]]
+auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
+                           cx::Action<void(LibraryRules)>          apply,
+                           cx::Action<void(vui::PopupCloseReason)> dismiss, vui::Size size)
+    -> cx::Element {
+    if (size.width <= 0 || size.height <= 0) return {};
+    auto category_scope = cx::group(cx::Key { Serial(category) });
+    if (! applied) applied = make_rc<LibraryRuleSet>().to_const();
+    const auto       initial     = cx::remember<Draft>([&] {
+        return Draft { make_rc<FilterDraft>(*applied.get()).to_const() };
+    });
+    const auto       draft       = cx::state(*cx::require(initial.get()));
+    const auto       menu        = cx::state(Option<FilterMenu> {});
+    const auto       snapshot    = cx::read(draft.value());
+    const auto&      current     = *snapshot.value().get();
+    const auto       open_menu   = cx::read(menu.value());
+    const auto       theme       = cx::require(mat::current_theme());
+    const auto       first_field = library_filter_fields(category)[usize()];
+    const auto       width       = min(Scalar(420), max(Scalar(1), size.width - 48));
+    const auto       padding     = min(Scalar(16), width / 12);
+    const auto       inner       = width - 2 * padding;
+    constexpr Scalar gap         = 8;
+
+    auto clear = tool_icon(l10n::browse::clear_all_rules,
+                           icons::clear_all(),
+                           mat::ClickAction { [draft, menu] {
+                               (void)menu.set({});
+                               change_draft(draft, [](FilterDraft& next) {
+                                   next.rows.clear();
+                                   next.links.clear();
+                               });
+                           } },
+                           ! current.rows.is_empty());
+    auto add_group =
+        tool_icon(l10n::browse::add_group, icons::add(), mat::ClickAction { [draft, first_field] {
+                      change_draft(draft, [&](FilterDraft& next) {
+                          i32 group {};
+                          for (const auto& row : next.rows.as_slice())
+                              group = max(group, row.rule.group);
+                          if (const auto previous = next.rows.last()) {
+                              if (group == i32::MAX) {
+                                  group = i32();
+                                  while (group < i32::MAX && next.has_group(group)) group += i32(1);
+                                  if (group == i32::MAX) return;
+                              } else {
+                                  group += i32(1);
+                              }
+                              next.links.push({ (*previous)->rule.group, group, false });
+                          }
+                          next.rows.push(draft_rule(next.next_id++, new_rule(group, first_field)));
+                      });
+                  } });
+    auto toolbar =
+        cx::Stack { caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
+                    cx::Row { rstd::move(clear), rstd::move(add_group) }.style(
+                        NodeStyleBuilder {}.horizontal(Alignment::End).hit_self(false).build()) }
+            .style(NodeStyleBuilder {}.width(inner).hit_self(false).build());
+
+    Vec<cx::Element> rows;
+    Option<i32>      previous;
+    usize            ordinal {};
+    auto             edited   = current.rules_with_links();
+    bool             readable = true;
+    for (const auto& row : current.rows.as_slice()) {
+        const auto key       = cx::Key { row.id };
+        auto       row_scope = cx::group(key);
+        if (! previous || *previous != row.rule.group) {
+            const auto group_key = rstd::format("group:{}", row.rule.group);
+            const auto link = previous ? current.link_index(*previous, row.rule.group) : None();
+            rows.push(group_heading(row.rule.group,
+                                    previous,
+                                    ++ordinal,
+                                    first_field,
+                                    link && current.links[*link].any,
+                                    draft,
+                                    theme,
+                                    inner)
+                          .key(cx::Key { group_key.as_str() }));
+            previous = Some(i32(row.rule.group));
+        }
+        bool invalid_input = false;
+        if (row.editor && row.rule.condition != Condition::Any) {
+            const auto edit = cx::read(row.editor->value());
+            auto       rule = edited_rule(row, edit.value());
+            readable &= bool(rule);
+            invalid_input = ! rule && ! edit.value().composing;
+            if (rule) edited.rules.push(rstd::move(rule).unwrap());
+        } else {
+            edited.rules.push(LibraryRule(row.rule));
+        }
+        auto editor = rule_editor(row, category, draft, menu, theme, inner, invalid_input);
+        Vec<cx::Element> row_content;
+        row_content.push(rstd::move(editor));
+        const auto& active = open_menu.value();
+        if (active && active->row == row.id &&
+            (active->kind != MenuKind::Type || row.rule.field == Field::Type)) {
+            const auto menu_key = cx::Key { Serial(active->kind) };
+            auto menu_scope = cx::group(menu_key);
+            row_content.push(filter_menu(*active, row.rule, category, draft, menu).key(menu_key));
+        }
+        rows.push(cx::fragment(rstd::move(row_content)).key(key));
+    }
+
+    const bool dirty = ! readable || edited != *applied.get();
+    auto       reset = mat::button(
+        l10n::browse::reset(),
+        mat::ClickAction { [draft, menu, applied] {
+            (void)menu.set({});
+            (void)draft.update([&](const Draft& current) {
+                return Draft { make_rc<FilterDraft>(*applied.get(), current->next_id).to_const() };
+            });
+        } },
+        { .variant = mat::ButtonVariant::Text, .enabled = dirty });
+    auto confirm = mat::button(
+        l10n::browse::apply(),
+        mat::ClickAction { [draft, applied, category, apply] {
+            const auto live = vui::state::read(draft.value());
+            if (! live) return;
+            auto rules = current_rules(*live->value().get());
+            if (rules && *rules != *applied.get() && library_valid_rules(category, *rules))
+                apply(make_rc<LibraryRuleSet>(rstd::move(rules).unwrap()).to_const());
+        } },
+        { .variant = mat::ButtonVariant::Text,
+          .enabled = dirty && readable && library_valid_rules(category, edited) });
+    auto actions = cx::Row { rstd::move(reset), rstd::move(confirm) }.style(
+        NodeStyleBuilder {}.horizontal(Alignment::End).gap(gap).hit_self(false).build());
+
+    auto body = cx::elements(
+        { caption(l10n::browse::filter().as_str(), theme, mat::TypographyRole::HeadlineSmall),
+          rstd::move(toolbar) });
+    if (! rows.is_empty()) {
+        const auto list_node = cx::node();
+        const auto list_height =
+            min(Scalar(480), max(Scalar(0), size.height - 32 - 2 * padding - 152));
+        auto list = cx::scroll_view(
+                        cx::column(rstd::move(rows))
+                            .style(NodeStyleBuilder {}.width(inner).gap(2).hit_self(false).build()),
+                        { .motion          = { .enabled = true },
+                          .viewport_layout = { .fit_width = true, .fit_height = true } })
+                        .style(NodeStyleBuilder {}.width(inner).max_height(list_height).build())
+                        .reference(list_node);
+        body.push(page_scrollbar(rstd::move(list), list_node));
+    }
+    body.push(rstd::move(actions));
+    auto surface = cx::column(rstd::move(body))
+                       .style(NodeStyleBuilder {}
+                                  .width(width)
+                                  .padding(padding)
+                                  .gap(gap)
+                                  .radius(28)
+                                  .background(theme.colors.surface_container_high)
+                                  .hit_self(false)
+                                  .build());
+
+    return mat::basic_alert_dialog(rstd::move(surface), dismiss, { .width = Some(Scalar(width)) });
+}
+} // namespace qcm::vui_ui

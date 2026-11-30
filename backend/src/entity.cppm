@@ -16,5 +16,5 @@ using MixUpdate    = p_qcm::p_msg::p_entity::M_MixUpdate;
 auto qcm_entity_batch(sqlito::Transaction& db, const ProjectionSnapshot& snapshot,
                       const p_qcm::p_msg::M_QcmMessage& response,
                       const p_qcm::p_msg::M_QcmMessage* request = nullptr)
-    -> QueryResult<rstd::prelude::Box<EntityBatch>>;
+    -> QueryResult<qcm::protocol::WireBox<EntityBatch>>;
 } // namespace qcm::backend

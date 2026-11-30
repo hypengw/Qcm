@@ -71,9 +71,8 @@ struct ValidatedResourceBody {
 };
 
 auto ResourceValidity::guard(Response response) const -> Response {
-    auto body = Arc<ValidatedResourceBody>::make(rstd::move(response.body),
-                                                 with_lifetime(lifetime_.clone()));
-    if (! body->validity->is_valid()) body->cancel();
+    ValidatedResourceBody body { rstd::move(response.body), with_lifetime(lifetime_.clone()) };
+    if (! body.validity->is_valid()) body.cancel();
     response.body = resource_body(rstd::move(body));
     return response;
 }

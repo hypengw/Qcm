@@ -13,8 +13,8 @@ import rstd.log;
 import rstd;
 import sqlito;
 using alloc::rc::make_rc;
+using alloc::rc::Rc;
 using alloc::sync::SharedAllocator;
-using rstd::alloc::VirtualMemoryAllocator;
 using rstd::async::coro;
 using rstd::async::FrameAllocator;
 using rstd::async::FrameAllocatorOptions;
@@ -235,26 +235,27 @@ struct FrameAllocatorSummary {
     }
 };
 struct BackendPlayerHost {
-    Weak<QcmService>    service;
-    Arc<UiLauncher>     launcher;
+    rstd::rc::Weak<QcmService> service;
+    Rc<UiLauncher>             launcher;
     liserveto::Shutdown shutdown;
 
     auto control(p_qcm::p_msg::M_PlayerControlReq request) const -> coro<PlayerIntegrationResult> {
         auto owner = service.upgrade();
         if (! owner) co_return Err("player is unavailable"_Str);
-        auto result = co_await owner->control_player(rstd::move(request));
+        auto result = co_await owner->get()->control_player(rstd::move(request));
         if (result.is_err()) co_return Err(rstd::format("{}", result.unwrap_err()));
         co_return Ok(empty {});
     }
     auto queue(p_qcm::p_msg::M_PlayerQueueReq request) const -> coro<PlayerIntegrationResult> {
         auto owner = service.upgrade();
         if (! owner) co_return Err("player is unavailable"_Str);
-        auto result = co_await owner->edit_player_queue(rstd::move(request));
+        auto result = co_await owner->get()->edit_player_queue(rstd::move(request));
         if (result.is_err()) co_return Err(rstd::format("{}", result.unwrap_err()));
         co_return Ok(empty {});
     }
     auto open_ui(String token) const -> coro<PlayerIntegrationResult> {
-        co_return co_await launcher->open(rstd::move(token));
+        auto owner = launcher.clone();
+        co_return co_await owner.get()->open(rstd::move(token));
     }
     auto raise(String token) const -> coro<PlayerIntegrationResult> {
         return open_ui(rstd::move(token));
@@ -301,7 +302,7 @@ struct DesktopSystem {
 #if defined(__linux__)
     alloc::rc::Rc<DaemonBus> daemon;
     String                   icon_theme_path {};
-    auto publish(Arc<QcmService> service, Arc<UiLauncher> launcher, liserveto::Shutdown shutdown,
+    auto publish(Rc<QcmService> service, Rc<UiLauncher> launcher, liserveto::Shutdown shutdown,
                  const startup::Ready& ready) -> coro<rstd::io::Result<empty>> {
         PlayerIntegrations integrations;
         auto               desktop = co_await DesktopMpris::start(make_rc<dyn<PlayerHost>>(
@@ -320,7 +321,7 @@ struct DesktopSystem {
         else
             rstd::log::warn("tray unavailable: {}", tray.unwrap_err());
         if (! integrations.is_empty()) {
-            auto attached = co_await service->attach_player_integration(
+            auto attached = co_await service.get()->attach_player_integration(
                 Box<dyn<PlayerIntegration>>::make(rstd::move(integrations)));
             if (attached.is_err())
                 rstd::log::warn("desktop integration unavailable: {}", attached.unwrap_err());
@@ -343,7 +344,7 @@ struct DesktopSystem {
     }
 #else
     startup::Instance& instance;
-    auto publish(Arc<QcmService>, Arc<UiLauncher>, liserveto::Shutdown, const startup::Ready& ready)
+    auto publish(Rc<QcmService>, Rc<UiLauncher>, liserveto::Shutdown, const startup::Ready& ready)
         -> coro<rstd::io::Result<empty>> {
         co_return instance.publish(ready);
     }
@@ -367,9 +368,9 @@ struct DesktopShutdown {
     }
 };
 
-auto serve_player_backend(TcpListener listener, Arc<QcmService> service,
-                          liserveto::Shutdown stopped, rstd::async::watch::Sender<bool> finished,
-                          Arc<SessionRegistry> sessions) -> coro<rstd::io::Result<empty>> {
+auto serve_player_backend(TcpListener listener, Rc<QcmService> service, liserveto::Shutdown stopped,
+                          rstd::async::watch::Sender<bool> finished, Arc<SessionRegistry> sessions)
+    -> coro<rstd::io::Result<empty>> {
     auto result = co_await serve_qcm(rstd::move(listener),
                                      rstd::move(service),
                                      rstd::move(stopped),
@@ -406,21 +407,22 @@ auto activate_ui(const startup::Instance& instance, const PathBuf& program,
     co_return Ok(exited.code().unwrap_or(i32(1)).to_primitive());
 }
 
-auto launch_and_serve(TcpListener listener, Arc<QcmService> service, liserveto::Shutdown shutdown,
+auto launch_and_serve(TcpListener listener, Rc<QcmService> service, liserveto::Shutdown shutdown,
                       DesktopSystem& desktop, const PathBuf& program, const PathBuf& player_program,
                       const startup::Options& options, const startup::Ready& ready,
                       String activation, StartupTrace& trace) -> coro<rstd::io::Result<empty>> {
     auto supervisor = rstd_co_try(rstd::async::ProcessSupervisor::make());
     auto sessions   = Arc<SessionRegistry>::make();
-    auto launcher   = Arc<UiLauncher>::make(supervisor.handle(),
-                                            program.clone(),
-                                            startup::Ready { ready.port, ready.cache.clone() },
-                                            options.ui_args.clone(),
-                                            sessions.clone());
+    auto launcher =
+        rstd::rc::make_rc<UiLauncher>(supervisor.handle(),
+                                      program.clone(),
+                                      startup::Ready { ready.port, ready.cache.clone() },
+                                      options.ui_args.clone(),
+                                      sessions.clone());
     co_await trace.measure_async(
         StartupStage::Player,
-        service->start_player(player_program.clone(),
-                              rstd::format("http://127.0.0.1:{}", ready.port)));
+        service.get()->start_player(player_program.clone(),
+                                    rstd::format("http://127.0.0.1:{}", ready.port)));
     auto                             server_stop = rstd_co_try(liserveto::Shutdown::make());
     rstd::async::watch::Sender<bool> finished { false };
     auto                             complete = finished.subscribe();
@@ -438,20 +440,20 @@ auto launch_and_serve(TcpListener listener, Arc<QcmService> service, liserveto::
         co_await desktop.shutdown();
         (void)server_stop.request_stop();
         (void)co_await rstd::move(server);
-        co_await launcher->finish();
-        co_await service->stop_player();
+        co_await launcher.get()->finish();
+        co_await service.get()->stop_player();
         (void)co_await supervisor.shutdown();
         co_return Err(rstd::move(published).unwrap_err());
     }
     if (! options.no_ui) {
         auto child = co_await trace.measure_async(StartupStage::UiSpawn,
-                                                  launcher->open(rstd::move(activation)));
+                                                  launcher.get()->open(rstd::move(activation)));
         if (child.is_err()) {
             co_await desktop.shutdown();
             (void)server_stop.request_stop();
             (void)co_await rstd::move(server);
-            co_await launcher->finish();
-            co_await service->stop_player();
+            co_await launcher.get()->finish();
+            co_await service.get()->stop_player();
             (void)co_await supervisor.shutdown();
             rstd::log::error("{}", child.unwrap_err());
             co_return Err(
@@ -464,10 +466,10 @@ auto launch_and_serve(TcpListener listener, Arc<QcmService> service, liserveto::
         shutdown.notified(),
         rstd::async::select(complete.changed(), desktop.notified().into_future()));
     co_await desktop.shutdown();
-    co_await service->stop_player();
+    co_await service.get()->stop_player();
     (void)server_stop.request_stop();
     auto joined = co_await rstd::move(server);
-    co_await launcher->finish();
+    co_await launcher.get()->finish();
     auto closed = co_await supervisor.shutdown();
     if (joined.is_err())
         co_return Err(
@@ -566,9 +568,9 @@ auto run_backend(RuntimeHandle runtime, TcpListener listener, String main_path, 
         result = Err(rstd::move(created).unwrap_err());
     } else {
         auto started = co_await trace.measure_async(StartupStage::Resources,
-                                                    (*created)->start_resource_cache());
+                                                    created->get()->start_resource_cache());
         if (started.is_err()) {
-            co_await (*created)->stop_providers();
+            co_await created->get()->stop_providers();
             result = Err(rstd::move(started).unwrap_err());
         } else {
             auto served = co_await launch_and_serve(rstd::move(listener),
@@ -583,8 +585,8 @@ auto run_backend(RuntimeHandle runtime, TcpListener listener, String main_path, 
                                                     trace);
             if (served.is_err())
                 result = Err(ProcessError::internal(rstd::move(served).unwrap_err()));
-            (void)co_await (*created)->stop_resource_cache();
-            co_await (*created)->stop_providers();
+            (void)co_await created->get()->stop_resource_cache();
+            co_await created->get()->stop_providers();
         }
     }
     auto cache_closed = co_await cache_database.shutdown();
@@ -632,12 +634,14 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
     FrameAllocatorOptions frame_options;
     if (auto records = rstd::env::var("QCM_FRAME_ALLOCATIONS"_str))
         frame_options.record_allocations = records->as_str() == "1"_str;
-    auto frame_allocator = FrameAllocator::try_make(frame_options);
+    auto heap = try_backend_memory_heap();
+    if (heap.is_err()) return fail("cannot create backend memory heap\n"_str);
+    auto frame_allocator = FrameAllocator::try_make_in(*heap, frame_options);
     if (frame_allocator.is_err()) return fail("cannot create frame allocator\n"_str);
     // Report after the runtime and its erased allocator owner have been destroyed.
     FrameAllocatorSummary frame_summary { *frame_allocator };
     auto                  shared_frames =
-        SharedAllocator::try_make_in(VirtualMemoryAllocator {}, frame_allocator->clone());
+        SharedAllocator::try_make_in(heap->allocator(), frame_allocator->clone());
     if (shared_frames.is_err()) return fail("cannot create shared frame allocator\n"_str);
     auto runtime = trace.measure(StartupStage::Runtime, [&] {
         return RuntimeBuilder::current_thread()
@@ -705,7 +709,7 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
         });
         if (activated.is_err())
             return fail(
-                rstd::format("cannot activate qcm-ui: {}\n", activated.as_ref().unwrap_err())
+                rstd::format("cannot activate UI: {}\n", activated.as_ref().unwrap_err())
                     .as_str());
         return *activated;
 #endif

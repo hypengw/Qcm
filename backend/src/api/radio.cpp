@@ -5,6 +5,7 @@ import :api.radio;
 import :db.state.playback_resume;
 import :provider.runtime;
 import :protocol.message;
+import :protocol.provider;
 import :error;
 import :db.sync.run;
 import :db.query.radio;
@@ -19,6 +20,11 @@ import liorm.sqlito;
 import rstd.json;
 import liuuid;
 import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_values;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::make_rc;
@@ -26,7 +32,6 @@ using alloc::rc::Rc;
 using rstd::async::JoinHandle;
 namespace radio_watch = rstd::async::watch;
 using rstd::collections::HashMap;
-using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using rstd::time::Duration;
 using rstd::time::Instant;
@@ -83,7 +88,7 @@ auto RadioSessions::preparation(i64 queue_id) -> Result<Rc<RadioPreparation>, Ra
 }
 
 auto RadioSessions::operation(ref<str> key, ref<str> fingerprint, ProviderHandle instance,
-                              u64 epoch) -> Result<Arc<RadioOperation>, RadioError> {
+                              u64 epoch) -> Result<Rc<RadioOperation>, RadioError> {
     if (stopped_) return Err(RadioError::Expired());
     auto        guard = operations_.lock().unwrap();
     auto        now   = radio_now();
@@ -105,8 +110,8 @@ auto RadioSessions::operation(ref<str> key, ref<str> fingerprint, ProviderHandle
     }
     if (guard->len() >= usize(512))
         return Err(RadioError::Invalid(String::make("too many radio operations"_str)));
-    auto op =
-        Arc<RadioOperation>::make(String::make(fingerprint), rstd::move(instance), epoch, now);
+    auto op = rstd::rc::make_rc<RadioOperation>(
+        String::make(fingerprint), rstd::move(instance), epoch, now);
     guard->insert(String::make(key), op.clone());
     return Ok(rstd::move(op));
 }
@@ -202,33 +207,33 @@ static auto radio_page(const RadioSession& session, Vec<i64> song_ids) -> RadioP
              rstd::move(song_ids),         session.configuration.clone(),
              session.presentation.clone(), session.exhausted };
 }
-auto queue_session_message(const RadioPage& page) -> Box<p_qcm::p_msg::p_model::M_QueueSession> {
-    auto message                = Box<p_qcm::p_msg::p_model::M_QueueSession>::make();
-    message->f_id               = page.session_id.clone();
+auto queue_session_message(const RadioPage& page) -> WireBox<p_qcm::p_msg::p_model::M_QueueSession> {
+    auto message                = make_wire_box<p_qcm::p_msg::p_model::M_QueueSession>();
+    message->f_id               = make_wire_text(page.session_id);
     message->f_version          = page.version;
-    message->f_configuration    = page.configuration.clone();
-    auto presentation           = Box<p_qcm::p_msg::p_model::M_QueuePresentation>::make();
-    presentation->f_description = page.presentation.description.clone();
+    message->f_configuration    = protocol::encode_queue_configuration(page.configuration);
+    auto presentation           = make_wire_box<p_qcm::p_msg::p_model::M_QueuePresentation>();
+    presentation->f_description = make_wire_text(page.presentation.description);
     presentation->f_source_item_id =
         page.presentation.source_item_id.is_some() ? *page.presentation.source_item_id : i64();
     message->f_presentation = Some(rstd::move(presentation));
     message->f_exhausted    = page.exhausted;
     return message;
 }
-static auto song_ids_message(const Vec<i64>& result) -> Box<p_qcm::p_msg::p_id::M_SongIds> {
-    auto ids = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+static auto song_ids_message(const Vec<i64>& result) -> WireBox<p_qcm::p_msg::p_id::M_SongIds> {
+    auto ids = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
     for (const auto id : result.as_slice()) ids->f_values.push(i64(id));
     return ids;
 }
 static auto radio_page_response(i32 request_id, const RadioPage& page, bool opening)
     -> p_qcm::p_msg::M_QcmMessage {
     if (opening) {
-        auto rsp        = Box<p_qcm::p_msg::M_OpenQueueRsp>::make();
+        auto rsp        = make_wire_box<p_qcm::p_msg::M_OpenQueueRsp>();
         rsp->f_song_ids = Some(song_ids_message(page.song_ids));
         rsp->f_session  = Some(queue_session_message(page));
         return qcm_message(request_id, rstd::move(rsp));
     } else {
-        auto rsp        = Box<p_qcm::p_msg::M_GetQueueNextRsp>::make();
+        auto rsp        = make_wire_box<p_qcm::p_msg::M_GetQueueNextRsp>();
         rsp->f_song_ids = Some(song_ids_message(page.song_ids));
         rsp->f_session  = Some(queue_session_message(page));
         return qcm_message(request_id, rstd::move(rsp));
@@ -702,10 +707,10 @@ auto close_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
         owner.get()->provider_id = session->provider_id;
         owner.get()->instance    = session->instance.clone();
     }
-    co_await sessions.close(runtime, coordinator, db.clone(), entry.f_session_id.clone());
-    auto rsp       = Box<p_qcm::p_msg::M_Rsp>::make();
+    co_await sessions.close(runtime, coordinator, db.clone(), String::make(entry.f_session_id.as_str()));
+    auto rsp       = make_wire_box<p_qcm::p_msg::M_Rsp>();
     rsp->f_code    = i32();
-    rsp->f_message = String::make();
+    rsp->f_message = {};
     co_return Ok(qcm_message(request_id, rstd::move(rsp)));
 }
 static auto radio_operation_id_error(RadioOperationIdStatus status) -> RadioError {
@@ -775,10 +780,10 @@ static auto run_radio_operation(ProviderRuntime& runtime, RadioSessions& session
         auto result = co_await rstd::async::timeout(rstd::async::into_future(execute()),
                                                     Duration::from_secs(u64(180)));
         if (result.is_err()) {
-            operation->result = Some(RadioResult(
+            operation.get()->result = Some(RadioResult(
                 Err(RadioError::Invalid(String::make("radio operation timed out"_str)))));
         } else {
-            operation->result = Some(rstd::move(result).unwrap());
+            operation.get()->result = Some(rstd::move(result).unwrap());
         }
     }
     if (! valid()) co_return Err(RadioError::Expired());
@@ -799,10 +804,10 @@ static auto open_queue_page_async(ProviderRuntime& runtime, RadioSessions& sessi
     -> rstd::async::coro<ProcessResult<RadioPage>> {
     if (entry.f_queue_id.is_none()) co_return Err(ProcessError::MissingFields("queue_id"_Str));
     RadioOpenInput input { (*entry.f_queue_id)->f_value,
-                           entry.f_configuration.clone(),
+                           protocol::decode_queue_configuration(entry.f_configuration),
                            entry.f_input_id,
                            rstd_co_try(radio_open_reason(entry.f_reason)),
-                           entry.f_previous_session_id.clone() };
+                           String::make(entry.f_previous_session_id.as_str()) };
     auto           plan   = rstd_co_try(co_await prepare_radio_open(runtime, db.clone(), input));
     auto           status = radio_operation_id(entry.f_operation_id.as_str());
     if (status != RadioOperationIdStatus::Valid)
@@ -883,18 +888,18 @@ auto get_radio_preview_async(ProviderRuntime& runtime, RadioSessions& sessions,
     -> rstd::async::coro<ProcessResult<p_qcm::p_msg::M_QcmMessage>> {
     if (entry.f_queue_id.is_none()) co_return Err(ProcessError::MissingFields("queue_id"_Str));
     RadioOpenInput open { .queue_id      = (*entry.f_queue_id)->f_value,
-                          .configuration = entry.f_configuration.clone() };
+                          .configuration = protocol::decode_queue_configuration(entry.f_configuration) };
     auto           page     = rstd_co_try(co_await prepared_radio_page_async(
         runtime, sessions, coordinator, db.clone(), open, false, owner));
-    auto           response = Box<p_qcm::p_msg::M_GetRadioPreviewRsp>::make();
+    auto           response = make_wire_box<p_qcm::p_msg::M_GetRadioPreviewRsp>();
     if (! page.song_ids.is_empty()) {
-        auto id             = Box<p_qcm::p_msg::p_id::M_SongId>::make();
+        auto id             = make_wire_box<p_qcm::p_msg::p_id::M_SongId>();
         id->f_value         = page.song_ids[usize()];
         response->f_song_id = Some(rstd::move(id));
     }
-    response->f_configuration   = rstd::move(page.configuration);
-    auto presentation           = Box<p_qcm::p_msg::p_model::M_QueuePresentation>::make();
-    presentation->f_description = rstd::move(page.presentation.description);
+    response->f_configuration   = protocol::encode_queue_configuration(page.configuration);
+    auto presentation           = make_wire_box<p_qcm::p_msg::p_model::M_QueuePresentation>();
+    presentation->f_description = make_wire_text(page.presentation.description);
     if (page.presentation.source_item_id.is_some())
         presentation->f_source_item_id = *page.presentation.source_item_id;
     response->f_presentation = Some(rstd::move(presentation));
@@ -1031,7 +1036,7 @@ static auto legacy_next_queue_async(ProviderRuntime& runtime, SyncCoordinator& c
     auto batch   = co_await instance.get()->legacy_queue_async(rstd::move(context),
                                                                target.native_id.clone(),
                                                                rstd::move(current_ids),
-                                                               entry.f_configuration.clone());
+                                                               protocol::decode_queue_configuration(entry.f_configuration));
     if (! valid()) co_return Err(ProcessError::NotAuth());
     auto     result = rstd_co_try(rstd::move(batch), [](ProviderError error) {
         return ProcessError::radio(RadioError(rstd::move(error)));
@@ -1046,9 +1051,9 @@ static auto legacy_next_queue_async(ProviderRuntime& runtime, SyncCoordinator& c
         });
     if (! valid()) co_return Err(ProcessError::NotAuth());
     auto ordered_songs = rstd_co_try(rstd::move(ids));
-    auto values        = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
-    values->f_values   = rstd::move(ordered_songs);
-    auto rsp           = Box<p_qcm::p_msg::M_GetQueueNextRsp>::make();
+    auto values        = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
+    values->f_values   = make_wire_values(ordered_songs.as_slice());
+    auto rsp           = make_wire_box<p_qcm::p_msg::M_GetQueueNextRsp>();
     rsp->f_song_ids    = Some(rstd::move(values));
     co_return Ok(qcm_message(request_id, rstd::move(rsp)));
 }
@@ -1080,7 +1085,7 @@ auto next_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
         co_return Err(ProcessError::UnsupportedItemType(rstd::format("{}", target->type)));
     Vec<i64> current_song_ids;
     if (entry.f_current_song_ids.is_some())
-        current_song_ids = (*entry.f_current_song_ids)->f_values.clone();
+        current_song_ids = Vec<i64>::from((*entry.f_current_song_ids)->f_values.as_slice());
     if (entry.f_session_id.is_empty()) {
         auto ids = rstd_co_try(co_await database_run(
             db.clone(),

@@ -51,11 +51,14 @@ auto mix_query_page(Database& db, const MixQuery& request) -> QueryResult<MixIdP
     auto                 condition = mix.col<&Mix::mix_type>() != b.integer(2);
     auto                 extra     = filters.build(mix, request.filters);
     if (extra) condition = condition && *extra;
-    auto select = b.select(mix.col<&Mix::id>())
-                      .from(mix.source())
-                      .where(condition)
-                      .order_by(mix.col<&Mix::id>().asc());
-    auto query  = rstd_try(
+    auto order =
+        request.sort == MixSort::TrackCount ? mix.col<&Mix::track_count>() : mix.col<&Mix::name>();
+    auto select =
+        b.select(mix.col<&Mix::id>())
+            .from(mix.source())
+            .where(condition)
+            .order_by(request.ascending ? order.asc() : order.desc(), mix.col<&Mix::id>().asc());
+    auto query = rstd_try(
         q::try_compile_page(select, i64(request.page.size.to_primitive()), request.page.offset));
     auto stmt = rstd_try(liorm::sqlito::prepare_page(db, rstd::move(query)));
     rstd_try(filters.bind(stmt));

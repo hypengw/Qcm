@@ -23,8 +23,6 @@ using rstd::async::mpsc::Receiver;
 using rstd::async::mpsc::Sender;
 using rstd::collections::BTreeMap;
 using rstd::path::PathBuf;
-using rstd::sync::Arc;
-using rstd::sync::Weak;
 using namespace rstd::prelude;
 namespace ipc  = qcm::player_ipc;
 namespace wire = p_qcm::p_msg;
@@ -56,12 +54,12 @@ class PlayerSession {
     };
     sqlito::ExecutorHandle              db_;
     Rc<ProviderRuntime>                 providers_;
-    Arc<RadioSessions>                  radios_;
+    Rc<RadioSessions>                   radios_;
     SyncCoordinator                     coordinator_;
     PathBuf                             program_;
     String                              base_;
     EventSink                           events_;
-    Weak<PlayerSession>                 self_ { Weak<PlayerSession>::make() };
+    rstd::rc::Weak<PlayerSession>       self_;
     PlayerQueue                         queue_;
     ipc::State                          state_;
     Option<PlayerTrack>                 track_;
@@ -106,17 +104,17 @@ class PlayerSession {
     auto        resume_stamp() const -> ResumeStamp;
     auto        save_resume(bool flush = false) -> coro<empty>;
     auto        restore_resume(Option<PathBuf> legacy_file) -> coro<empty>;
-    static auto persist_resume(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
-        -> coro<empty>;
-    static auto publish(Weak<PlayerSession> weak, rstd::async::watch::Receiver<u64> changes)
-        -> coro<empty>;
-    static auto receive_events(Weak<PlayerSession> weak, Receiver<PlayerEvent> input)
+    static auto persist_resume(rstd::rc::Weak<PlayerSession>     weak,
+                               rstd::async::watch::Receiver<u64> changes) -> coro<empty>;
+    static auto publish(rstd::rc::Weak<PlayerSession>     weak,
+                        rstd::async::watch::Receiver<u64> changes) -> coro<empty>;
+    static auto receive_events(rstd::rc::Weak<PlayerSession> weak, Receiver<PlayerEvent> input)
         -> coro<empty>;
     void start_event_worker();
     auto ensure_process() -> coro<ProcessResult<empty>>;
     auto issue(u64 intent, ipc::Action action, double value = 0, String source = {},
                bool autoplay = true, Option<i64> song = None()) -> coro<ProcessResult<empty>>;
-    static auto release_radio(Rc<ProviderRuntime> providers, Arc<RadioSessions> radios,
+    static auto release_radio(Rc<ProviderRuntime> providers, Rc<RadioSessions> radios,
                               SyncCoordinator coordinator, sqlito::ExecutorHandle db, String id)
         -> coro<empty>;
     auto        close_radio() -> coro<empty>;
@@ -124,7 +122,7 @@ class PlayerSession {
     auto        select_source(u64 intent) -> coro<ProcessResult<empty>>;
     void        update_radio(const RadioPage& page);
     auto        next_radio() -> coro<ProcessResult<empty>>;
-    static auto prefetch(Weak<PlayerSession> weak) -> coro<empty>;
+    static auto prefetch(rstd::rc::Weak<PlayerSession> weak) -> coro<empty>;
     void        maybe_prefetch(bool force = false);
     auto        advance(bool previous, bool ended, u64 intent, bool fetch = true)
         -> coro<ProcessResult<empty>>;
@@ -136,13 +134,13 @@ class PlayerSession {
 
 public:
     PlayerSession(sqlito::ExecutorHandle db, Rc<ProviderRuntime> providers,
-                  Arc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
+                  Rc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
                   String base, EventSink events, Option<PathBuf> preferences_file);
 
     static auto make(sqlito::ExecutorHandle db, Rc<ProviderRuntime> providers,
-                     Arc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
+                     Rc<RadioSessions> radios, SyncCoordinator coordinator, PathBuf program,
                      String base, EventSink events, Option<PathBuf> preferences_file = None())
-        -> Arc<PlayerSession>;
+        -> Rc<PlayerSession>;
     auto state() const -> wire::M_PlayerStateMsg;
     auto queue_state() const -> wire::M_PlayerQueueMsg;
     auto start() -> coro<empty>;

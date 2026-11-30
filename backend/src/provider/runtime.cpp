@@ -270,7 +270,9 @@ auto ProviderRuntime::status_snapshot() -> Vec<ProviderStatusSnapshot> {
         auto  generation = current.instance->generation_check();
         if (! generation.is_current()) continue;
         statuses.push(ProviderStatusSnapshot { { current.id, stamp, rstd::move(generation) },
-                                               current.instance->status_snapshot() });
+                                               current.instance->status_snapshot(),
+                                               current.instance->session_key(),
+                                               current.instance->settings().revision });
     }
     return statuses;
 }
@@ -323,10 +325,12 @@ auto ProviderRuntime::sync_config(i64 provider) const -> const ProviderSyncConfi
 }
 
 auto ProviderRuntime::prepare_resource_async(i64 provider, Resource resource,
-                                             const lihttpto::Headers& headers)
+                                             const lihttpto::Headers& headers,
+                                             ProviderHandle expected)
     -> rstd::async::coro<ProviderResult<ProviderResourcePlan>> {
-    auto instance = acquire(provider);
+    auto instance = expected ? rstd::move(expected) : acquire(provider);
     if (! instance) co_return Err(ProviderError::NotFound());
+    if (find(provider) != instance.get()) co_return Err(ProviderError::NotAuth());
     auto kind           = resource.kind();
     auto representation = resource.representation();
     auto plan =

@@ -117,7 +117,7 @@ auto Body::next() const -> coro<luato::Result<Option<Bytes>>> {
     co_return Ok(rstd_co_try(rstd::move(result), http_error));
 }
 
-auto Body::read(usize limit, Duration timeout) const -> coro<luato::Result<Vec<u8>>> {
+auto Body::read(usize limit, Duration timeout) const -> coro<luato::Result<Bytes>> {
     rstd_co_try(check());
     auto result = rstd_co_try(co_await rstd::async::timeout(
                                   rstd::async::into_future(state_->stream.read(limit)), timeout),
@@ -130,7 +130,7 @@ auto Body::cancel() const -> void { state_->stream.cancel(); }
 
 auto Body::close() const -> coro<empty> {
     co_await state_->stream.close();
-    state_->cancellation.reset();
+    state_->cancellation.lock().unwrap()->reset();
     co_return empty {};
 }
 } // namespace qcm::backend::lua_http

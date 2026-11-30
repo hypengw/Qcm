@@ -43,9 +43,11 @@ auto ResourceRequest::clone() const -> ResourceRequest {
 ResourceCache::ResourceCache(OpenKey, Box<State> state): state_(rstd::move(state)) {}
 ResourceCache::~ResourceCache() = default;
 
-auto ResourceCache::owner() const -> Arc<ResourceCache> { return state_->self_.upgrade(); }
+auto ResourceCache::owner() const -> Arc<ResourceCache> {
+    return state_->self_.lock().unwrap()->upgrade();
+}
 
-auto ResourceCache::storage() -> Store& { return *state_->store; }
+auto ResourceCache::storage() const -> const Store& { return *state_->store; }
 
 auto ResourceCache::acquire_error(AcquireError error) -> Error {
     return Error::state("resource capacity acquisition failed"_str, rstd::move(error));
@@ -59,19 +61,19 @@ auto ResourceCache::open(rstd::path::PathBuf root) -> coro<ServiceResult<Arc<Res
         return None();
     }();
     auto cache = Arc<ResourceCache>::make(OpenKey {}, Box<State>::make(rstd::move(store)));
-    cache->state_->self_ = cache.downgrade();
+    *cache->state_->self_.lock().unwrap() = cache.downgrade();
     co_return Ok(rstd::move(cache));
 }
-auto ResourceCache::usage() -> coro<ServiceResult<Usage>> {
+auto ResourceCache::usage() const -> coro<ServiceResult<Usage>> {
     if (state_->store.is_none()) co_return Ok(Usage {});
     co_return co_await storage().usage();
 }
-auto ResourceCache::wait_stopped() -> coro<empty> {
+auto ResourceCache::wait_stopped() const -> coro<empty> {
     auto stopped = state_->stop.subscribe();
     if (! *stopped.borrow()) (void)co_await stopped.changed();
     co_return empty {};
 }
-auto ResourceCache::invalidate(i64 provider) -> coro<ServiceResult<empty>> {
+auto ResourceCache::invalidate(i64 provider) const -> coro<ServiceResult<empty>> {
     Vec<Arc<Download>> invalidated;
     {
         auto active = co_await state_->downloads.lock();
@@ -87,7 +89,7 @@ auto ResourceCache::invalidate(i64 provider) -> coro<ServiceResult<empty>> {
     if (state_->store.is_none()) co_return Ok(empty {});
     co_return co_await storage().invalidate(provider);
 }
-auto ResourceCache::shutdown() -> coro<ServiceResult<empty>> {
+auto ResourceCache::shutdown() const -> coro<ServiceResult<empty>> {
     if (state_->stop.send_replace(true)) co_return Ok(empty {});
     state_->readers.close();
     state_->buffers.close();
@@ -108,7 +110,7 @@ auto ResourceCache::shutdown() -> coro<ServiceResult<empty>> {
     if (state_->store.is_none()) co_return Ok(empty {});
     co_return co_await storage().shutdown();
 }
-auto ResourceCache::open_lock(ref<str> key) -> coro<Arc<rstd::async::Mutex<empty>>> {
+auto ResourceCache::open_lock(ref<str> key) const -> coro<Arc<rstd::async::Mutex<empty>>> {
     auto entries = co_await state_->opens.lock();
     entries->retain([](const String&, auto& lock) {
         return lock.strong_count() != usize();
@@ -121,7 +123,7 @@ auto ResourceCache::open_lock(ref<str> key) -> coro<Arc<rstd::async::Mutex<empty
     (void)entries->insert(String::make(key), lock.downgrade());
     co_return rstd::move(lock);
 }
-auto ResourceCache::execute(Arc<PreparedResource> prepared, Headers headers)
+auto ResourceCache::execute(Arc<PreparedResource> prepared, Headers headers) const
     -> coro<ServiceResult<Response>> {
     for (int attempt = 0; attempt < 2; ++attempt) {
         if (! prepared->is_valid() || *state_->stop.borrow()) co_return Err(Error::invalidated());
@@ -139,12 +141,13 @@ auto ResourceCache::execute(Arc<PreparedResource> prepared, Headers headers)
     }
     co_return Err(Error::state("resource fetch exhausted"_str));
 }
-auto ResourceCache::fetch(Arc<PreparedResource> prepared, Headers headers)
+auto ResourceCache::fetch(Arc<PreparedResource> prepared, Headers headers) const
     -> coro<ServiceResult<Response>> {
     auto permit = rstd_co_try(co_await state_->requests.clone().acquire_owned(), acquire_error);
     co_return co_await execute(rstd::move(prepared), rstd::move(headers));
 }
-auto ResourceCache::delivery(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>> {
+auto ResourceCache::delivery(ResourceRequest request) const
+    -> coro<ServiceResult<ResourceDelivery>> {
     if (request.prepared->cache_mode() != CacheMode::ByteRange)
         co_return co_await respond_object(rstd::move(request));
     auto response = co_await respond(request.clone());
@@ -154,7 +157,7 @@ auto ResourceCache::delivery(ResourceRequest request) -> coro<ServiceResult<Reso
     }
     co_return rstd::move(response);
 }
-auto ResourceCache::object_response(ResourceRequest request)
+auto ResourceCache::object_response(ResourceRequest request) const
     -> coro<ServiceResult<ResourceDelivery>> {
     co_return co_await respond_object(rstd::move(request));
 }
@@ -339,7 +342,7 @@ auto ResourceCache::ensure_validation(const PreparedResource& prepared, const Me
     return Ok(empty {});
 }
 
-auto ResourceCache::authorize_file_client(ref<str> key) -> ServiceResult<empty> {
+auto ResourceCache::authorize_file_client(ref<str> key) const -> ServiceResult<empty> {
 #ifndef __linux__
     return Err(Error::state("local file delivery is not verified on this platform"_str));
 #else

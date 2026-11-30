@@ -74,6 +74,11 @@ enum class [[pmacro::derive("rstd::EnumIter", "rstd::TryFrom")]] SongSort
     Popularity,
     Random = 99
 };
+enum class [[pmacro::derive("rstd::EnumIter", "rstd::TryFrom")]] MixSort
+{
+    Name,
+    TrackCount
+};
 struct TextFilter {
     String        value;
     TextCondition condition { TextCondition::Unspecified };
@@ -182,6 +187,8 @@ class SongIdsQuery {
 };
 struct MixQuery {
     QueryFilters<MixFilter> filters;
+    MixSort                 sort { MixSort::Name };
+    bool                    ascending {};
     Page                    page;
 };
 struct RemoteMixQuery {

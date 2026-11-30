@@ -11,6 +11,8 @@ import :db.sync.run;
 import :model.mix;
 import :pagination;
 import :error_response;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
@@ -23,11 +25,11 @@ auto album(Database& db, const QcmMessage& request, const p_qcm::p_msg::M_GetAlb
     auto exists = rstd_try(album_exists(db, id));
     if (! exists) return Err(ProcessError::NoSuchAlbum(rstd::format("{}", id)));
     auto songs        = rstd_try(album_song_ids(db, id));
-    auto rsp          = Box<p_qcm::p_msg::M_GetAlbumRsp>::make();
-    auto album_id     = Box<p_qcm::p_msg::p_id::M_AlbumId>::make();
+    auto rsp          = make_wire_box<p_qcm::p_msg::M_GetAlbumRsp>();
+    auto album_id     = make_wire_box<p_qcm::p_msg::p_id::M_AlbumId>();
     album_id->f_value = id;
     rsp->f_id         = Some(rstd::move(album_id));
-    auto ids          = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+    auto ids          = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
     for (const auto& value : songs.as_slice()) ids->f_values.push(i64(value.to_primitive()));
     rsp->f_song_ids = Some(rstd::move(ids));
     return Ok(qcm_message(request.f_id, rstd::move(rsp)));
@@ -38,16 +40,16 @@ auto artist(Database& db, const QcmMessage& request, const p_qcm::p_msg::M_GetAr
     auto id     = rstd_try(required_id(entry.f_id, "artist_id"_str));
     auto exists = rstd_try(artist_exists(db, id));
     if (! exists) return Err(ProcessError::NoSuchArtist(rstd::format("{}", id)));
-    auto rsp           = Box<p_qcm::p_msg::M_GetArtistRsp>::make();
-    auto artist_id     = Box<p_qcm::p_msg::p_id::M_ArtistId>::make();
+    auto rsp           = make_wire_box<p_qcm::p_msg::M_GetArtistRsp>();
+    auto artist_id     = make_wire_box<p_qcm::p_msg::p_id::M_ArtistId>();
     artist_id->f_value = id;
     rsp->f_id          = Some(rstd::move(artist_id));
     return Ok(qcm_message(request.f_id, rstd::move(rsp)));
 }
 
 auto songs_by_id_rsp(i32 id, Vec<i64> ids) -> QcmMessage {
-    auto rsp   = Box<p_qcm::p_msg::M_GetSongsByIdRsp>::make();
-    auto list  = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+    auto rsp   = make_wire_box<p_qcm::p_msg::M_GetSongsByIdRsp>();
+    auto list  = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
     auto count = usize();
     for (auto& value : ids.as_slice()) {
         list->f_values.push(i64(value.to_primitive()));
@@ -71,11 +73,11 @@ auto mix_song_order(SongSort sort) -> MixSongOrder {
 }
 auto mix_songs_rsp(i32 id, i64 mix_id, const MixSongPage& page, i32 page_number, i32 page_size)
     -> QcmMessage {
-    auto rsp      = Box<p_qcm::p_msg::M_GetMixSongsRsp>::make();
-    auto mix      = Box<p_qcm::p_msg::p_id::M_MixId>::make();
+    auto rsp      = make_wire_box<p_qcm::p_msg::M_GetMixSongsRsp>();
+    auto mix      = make_wire_box<p_qcm::p_msg::p_id::M_MixId>();
     mix->f_value  = mix_id;
     rsp->f_mix_id = Some(rstd::move(mix));
-    auto ids      = Box<p_qcm::p_msg::p_id::M_SongIds>::make();
+    auto ids      = make_wire_box<p_qcm::p_msg::p_id::M_SongIds>();
     for (const auto& value : page.ids.as_slice()) ids->f_values.push(i64(value.to_primitive()));
     rsp->f_ids      = Some(rstd::move(ids));
     rsp->f_total    = i32(static_cast<int>(page.total.to_primitive()));
@@ -113,8 +115,8 @@ auto songs_by_id(Database&, const QcmMessage& request, const p_qcm::p_msg::M_Get
     return Ok(songs_by_id_rsp(request.f_id, rstd::move(values)));
 }
 auto mixs_rsp(i32 id, const MixIdPage& page, i32 page_number, i32 page_size) -> QcmMessage {
-    auto rsp = Box<p_qcm::p_msg::M_GetMixsRsp>::make();
-    auto ids = Box<p_qcm::p_msg::p_id::M_MixIds>::make();
+    auto rsp = make_wire_box<p_qcm::p_msg::M_GetMixsRsp>();
+    auto ids = make_wire_box<p_qcm::p_msg::p_id::M_MixIds>();
     for (const auto& value : page.ids.as_slice()) ids->f_values.push(i64(value.to_primitive()));
     rsp->f_ids      = Some(rstd::move(ids));
     rsp->f_total    = i32(static_cast<int>(page.total.to_primitive()));
@@ -133,8 +135,8 @@ auto mix(Database& db, const QcmMessage& request, const p_qcm::p_msg::M_GetMixRe
     auto mix_id = rstd_try(required_id(entry.f_id, "mix_id"_str));
     auto found  = rstd_try(mix_find(db, mix_id));
     if (found.is_none()) return Err(ProcessError::NoSuchMix(rstd::format("{}", mix_id)));
-    auto rsp    = Box<p_qcm::p_msg::M_GetMixRsp>::make();
-    auto id     = Box<p_qcm::p_msg::p_id::M_MixId>::make();
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_GetMixRsp>();
+    auto id     = make_wire_box<p_qcm::p_msg::p_id::M_MixId>();
     id->f_value = *found;
     rsp->f_id   = Some(rstd::move(id));
     return Ok(qcm_message(request.f_id, rstd::move(rsp)));

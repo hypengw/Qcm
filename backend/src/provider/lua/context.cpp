@@ -21,11 +21,11 @@ namespace
 struct LuaRun {
     LuaContext context;
 };
-auto ctx_call(const BindingsContextArc& context, const luato::UserDataHandle& self)
+auto ctx_call(const BindingsContextHandle& context, const luato::UserDataHandle& self)
     -> Result<Rc<LuaCallState>, luato::Error> {
     auto read = [&](const LuaContext& object) -> Result<Rc<LuaCallState>, luato::Error> {
         auto owner = object.owner.upgrade();
-        if (! owner || rstd::addressof(*owner) != rstd::addressof(*context))
+        if (! owner || (*owner).get() != context.get())
             return Err(fail("context belongs to another provider"_str));
         rstd_try(object.call->check());
         return Ok(object.call.clone());
@@ -105,11 +105,12 @@ auto ctx_inject_provider(luato::TableHandle& items, i64 provider) -> Result<empt
 auto table_input(const luato::LuaValue& value) -> Result<luato::TableHandle, luato::Error> {
     return luato::FromLua<luato::TableHandle>::from_lua(rstd_try(value.clone()));
 }
-auto ctx_get_playing(BindingsContextArc context, luato::CallFrame& frame) -> luato::BindingResult {
+auto ctx_get_playing(BindingsContextHandle context, luato::CallFrame& frame)
+    -> luato::BindingResult {
     auto self = rstd_try(luato::argument<luato::UserDataHandle>(frame, usize()));
     auto call = rstd_try(ctx_call(context, self));
     (void)rstd_try(call->provider_id());
-    auto provider = context->common->id();
+    auto provider = context->common.id();
     if (provider.is_none()) {
         frame.push_nil();
         return Ok(usize(1));
@@ -126,7 +127,7 @@ auto ctx_get_playing(BindingsContextArc context, luato::CallFrame& frame) -> lua
     return Ok(usize());
 }
 template<class Build>
-auto ctx_execute(BindingsContextArc context, luato::UserDataHandle self, Build build,
+auto ctx_execute(BindingsContextHandle context, luato::UserDataHandle self, Build build,
                  bool returns_run = false) -> coro<Result<luato::AsyncReturn, luato::Error>> {
     auto call    = rstd_co_try(ctx_call(context, self));
     auto command = build(*context, call);
@@ -165,7 +166,7 @@ auto ctx_execute(BindingsContextArc context, luato::UserDataHandle self, Build b
             call.get()->fail_sync();
         }));
 }
-auto ctx_argument_failure(BindingsContextArc context) {
+auto ctx_argument_failure(BindingsContextHandle context) {
     return [context = rstd::move(context)](const luato::UserDataHandle& self,
                                            const luato::Error&,
                                            luato::AsyncMethodErrorKind kind) {
@@ -175,7 +176,7 @@ auto ctx_argument_failure(BindingsContextArc context) {
     };
 }
 template<class... Args, class T, class Build>
-auto ctx_method(luato::UserDataSpec<T>& object, BindingsContextArc context, String name,
+auto ctx_method(luato::UserDataSpec<T>& object, BindingsContextHandle context, String name,
                 Build build, bool returns_run = false) -> void {
     auto failure = ctx_argument_failure(context.clone());
     object.async_method(
@@ -198,7 +199,7 @@ auto ctx_method(luato::UserDataSpec<T>& object, BindingsContextArc context, Stri
         rstd::move(failure));
 }
 template<class T>
-auto register_context(BindingsContextArc context, luato::State& state)
+auto register_context(BindingsContextHandle context, luato::State& state)
     -> Result<empty, luato::Error> {
     constexpr bool is_run = rstd::mtp::same_as<T, LuaRun>;
     auto           object = luato::UserDataSpec<T>(is_run ? "qcm.run"_Str : "qcm.context"_Str);
@@ -404,7 +405,7 @@ auto register_context(BindingsContextArc context, luato::State& state)
 }
 } // namespace
 
-auto install_context(BindingsContextArc context, luato::State& state)
+auto install_context(BindingsContextHandle context, luato::State& state)
     -> Result<empty, luato::Error> {
     rstd_try(register_context<LuaContext>(context.clone(), state));
     return register_context<LuaRun>(context.clone(), state);

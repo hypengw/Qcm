@@ -119,7 +119,7 @@ auto take_activation_token() -> String {
 
 auto parse(Vec<OsString> arguments) -> Result<ParseOutcome<Options>, ErrorReport> {
     auto command = Command::make("qcm"_str);
-    command.about("Start the persistent backend and open qcm-ui after the socket is ready."_str);
+    command.about("Start the persistent backend and open the UI after the socket is ready."_str);
     command.after_help("Run qcm again to open the UI using the existing backend.\n"
                        "Pass UI options after --, for example: qcm -- --log-level debug"_str);
     auto path_parser =
@@ -158,7 +158,7 @@ auto parse(Vec<OsString> arguments) -> Result<ParseOutcome<Options>, ErrorReport
         command.add_arg(Arg<String>::value("ui-args"_str, rstd::argparse::string_parser())
                             .num_args(NumArgs::any())
                             .value_name("UI_ARGS"_str)
-                            .help("Arguments forwarded to qcm-ui"_str));
+                            .help("Arguments forwarded to the UI"_str));
     auto parser = rstd::move(command).build().unwrap();
     auto parsed = parser.parse_from(rstd::move(arguments));
     if (parsed.is_err()) return Err(parser.render_error(parsed.as_ref().unwrap_err()));
@@ -218,9 +218,9 @@ auto companion_program(ref<Path> executable, ref<str> name) -> PathBuf {
 
 auto ui_program(ref<Path> executable) -> PathBuf {
 #ifdef _WIN32
-    return companion_program(executable, "qcm-ui.exe"_str);
+    return companion_program(executable, "qcm-ui-vui.exe"_str);
 #else
-    return companion_program(executable, "qcm-ui"_str);
+    return companion_program(executable, "qcm-ui-vui"_str);
 #endif
 }
 

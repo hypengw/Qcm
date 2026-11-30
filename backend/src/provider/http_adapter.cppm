@@ -37,7 +37,7 @@ class Body {
         HttpResponseStream             stream;
         CookieSession                  session;
         Arc<LuaHttpBridge>             owner;
-        Arc<SessionStreamCancellation> cancellation;
+        rstd::sync::Mutex<Arc<SessionStreamCancellation>> cancellation;
         ProviderGenerationCheck        generation;
         State(HttpResponseStream stream, CookieSession session, Arc<LuaHttpBridge> owner,
               ProviderGenerationCheck generation);
@@ -50,7 +50,7 @@ public:
          ProviderGenerationCheck generation);
     auto check() const -> luato::Result<empty>;
     auto next() const -> coro<luato::Result<Option<Bytes>>>;
-    auto read(usize limit, Duration timeout) const -> coro<luato::Result<Vec<u8>>>;
+    auto read(usize limit, Duration timeout) const -> coro<luato::Result<Bytes>>;
     auto cancel() const -> void;
     auto close() const -> coro<empty>;
 };

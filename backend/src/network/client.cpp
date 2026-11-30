@@ -1,6 +1,7 @@
 module;
 #include <rstd/macro.hpp>
 module qcm.backend;
+import :memory;
 import :network.client;
 import :network.cookie_codec;
 import liuuid;
@@ -96,14 +97,14 @@ auto parse_proxy(ref<str> url) -> Result<NetworkProxy, lifetchto::Error> {
     return lifetchto::http::ProxyEndpoint::make(rstd::move(parsed).unwrap());
 }
 
-auto HttpResponseStream::next() -> coro<Result<Option<Bytes>, lifetchto::Error>> {
+auto HttpResponseStream::next() const -> coro<Result<Option<Bytes>, lifetchto::Error>> {
     co_return co_await message_.body.next();
 }
 
-auto HttpResponseStream::cancel() -> void { message_.body.cancel(); }
+auto HttpResponseStream::cancel() const -> void { message_.body.cancel(); }
 
-auto HttpResponseStream::read(usize limit) -> coro<Result<Vec<u8>, lifetchto::Error>> {
-    Vec<u8> body;
+auto HttpResponseStream::read(usize limit) const -> coro<Result<Bytes, lifetchto::Error>> {
+    Vec<u8, rstd::alloc::SharedAllocator> body(backend_memory_allocator(BackendMemoryKind::Http));
     for (;;) {
         auto chunk = rstd_co_try(co_await message_.body.next());
         if (chunk.is_none()) break;
@@ -116,10 +117,10 @@ auto HttpResponseStream::read(usize limit) -> coro<Result<Vec<u8>, lifetchto::Er
         body.extend_from_slice(bytes.as_slice());
     }
     (void)co_await transfer_.control().wait();
-    co_return Ok(rstd::move(body));
+    co_return Ok(Bytes::from_vec(rstd::move(body)));
 }
 
-auto HttpResponseStream::close() -> coro<empty> {
+auto HttpResponseStream::close() const -> coro<empty> {
     message_.body.cancel();
     (void)co_await message_.body.close();
     (void)co_await transfer_.control().wait();
@@ -136,8 +137,8 @@ auto HttpClient::make_client(const lifetchto::Engine& engine, const network::Cli
                              bool streaming) -> Result<lifetchto::http::Client, lifetchto::Error> {
     lifetchto::http::TransportOptions transport;
     transport.proxy = policy.proxy();
-    auto backend =
-        rstd_try(lifetchto::http::NativeBackend::make(engine.resources(), rstd::move(transport)));
+    auto backend = rstd_try(lifetchto::http::NativeBackend::make(
+        engine.resources(), rstd::move(transport), backend_memory_allocator(BackendMemoryKind::Http)));
     lifetchto::http::ClientConfig config;
     config.policy.redirect                     = Some(lifetchto::http::RedirectPolicy {});
     config.policy.redirect->allow_cross_origin = true;
@@ -147,7 +148,7 @@ auto HttpClient::make_client(const lifetchto::Engine& engine, const network::Cli
                                          rstd::move(config));
 }
 
-auto HttpClient::client(bool streaming) -> Result<lifetchto::http::Client, lifetchto::Error> {
+auto HttpClient::client(bool streaming) const -> Result<lifetchto::http::Client, lifetchto::Error> {
     Option<tuple<lifetchto::http::Client, lifetchto::http::Client>> retired;
     auto clients = clients_->lock().unwrap();
     if (clients->closed) return Err(lifetchto::Error::Closed());
@@ -176,7 +177,7 @@ auto HttpClient::make(RuntimeHandle runtime) -> Result<HttpClient, lifetchto::Er
         rstd::move(engine), rstd::move(normal), rstd::move(stream), rstd::move(jar).unwrap() });
 }
 
-auto HttpClient::set_scope(Option<i64> scope) -> void {
+auto HttpClient::set_scope(Option<i64> scope) const -> void {
     auto clients   = clients_->lock().unwrap();
     clients->scope = scope;
 }
@@ -186,7 +187,7 @@ auto HttpClient::cookie_session() const -> CookieSession {
     return session->clone();
 }
 
-auto HttpClient::reset_session() -> lifetchto::Result<empty> {
+auto HttpClient::reset_session() const -> lifetchto::Result<empty> {
     auto next = CookieSession::make();
     if (next.is_err()) return Err(rstd::move(next).unwrap_err());
     auto session = cookies_->lock().unwrap();
@@ -195,12 +196,12 @@ auto HttpClient::reset_session() -> lifetchto::Result<empty> {
     return Ok(empty {});
 }
 
-auto HttpClient::invalidate_session() -> void {
+auto HttpClient::invalidate_session() const -> void {
     auto session = cookies_->lock().unwrap();
     session->invalidate();
 }
 
-auto HttpClient::get(ref<str> url, usize limit) -> coro<Result<String, lifetchto::Error>> {
+auto HttpClient::get(ref<str> url, usize limit) const -> coro<Result<String, lifetchto::Error>> {
     auto selected = rstd_co_try(client(false));
     auto parsed   = rstd_co_try(lihttpto::Url::parse_http(url),
                                 lifetchto::Error::InvalidOptions(String::make("invalid url"_str)));
@@ -218,9 +219,9 @@ auto HttpClient::get(ref<str> url, usize limit) -> coro<Result<String, lifetchto
         (void)co_await rejected.input.body.close();
         co_return Err(rstd::move(rejected.error));
     }
-    auto    transfer = rstd::move(submitted).unwrap();
-    auto    message  = rstd_co_try(co_await transfer.output());
-    Vec<u8> body;
+    auto transfer = rstd::move(submitted).unwrap();
+    auto message  = rstd_co_try(co_await transfer.output());
+    Vec<u8, rstd::alloc::SharedAllocator> body(backend_memory_allocator(BackendMemoryKind::Http));
     for (;;) {
         auto chunk = rstd_co_try(co_await message.body.next());
         if (chunk.is_none()) break;
@@ -236,7 +237,7 @@ auto HttpClient::get(ref<str> url, usize limit) -> coro<Result<String, lifetchto
 }
 
 auto HttpClient::open(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
-                      Option<Vec<u8>> body, Option<Duration> timeout)
+                      Option<Vec<u8>> body, Option<Duration> timeout) const
     -> coro<Result<HttpResponseStream, lifetchto::Error>> {
     return open_session(
         method_text, url, rstd::move(headers), rstd::move(body), timeout, cookie_session());
@@ -285,13 +286,13 @@ auto HttpClient::read_response(HttpResponseStream stream, usize limit)
 }
 
 auto HttpClient::request(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
-                         Option<Vec<u8>> body, usize limit, Option<Duration> timeout)
+                         Option<Vec<u8>> body, usize limit, Option<Duration> timeout) const
     -> coro<Result<HttpResponse, lifetchto::Error>> {
     return request_session(
         method_text, url, rstd::move(headers), rstd::move(body), limit, timeout, cookie_session());
 }
 
-auto HttpClient::cookie(ref<str> url, ref<str> name) -> Option<String> {
+auto HttpClient::cookie(ref<str> url, ref<str> name) const -> Option<String> {
     auto jar    = cookie_session();
     auto parsed = lihttpto::Url::parse(url);
     if (parsed.is_err()) return None();
@@ -304,7 +305,7 @@ auto HttpClient::cookie(ref<str> url, ref<str> name) -> Option<String> {
     return Some(String::make((*found)->value()));
 }
 
-auto HttpClient::set_cookie(ref<str> url, ref<str> cookie) -> bool {
+auto HttpClient::set_cookie(ref<str> url, ref<str> cookie) const -> bool {
     auto jar    = cookie_session();
     auto parsed = lihttpto::Url::parse(url);
     if (parsed.is_err()) return false;
@@ -315,7 +316,7 @@ auto HttpClient::set_cookie(ref<str> url, ref<str> cookie) -> bool {
     return jar.store(*parsed, *value, now).is_ok();
 }
 
-auto HttpClient::clear_cookies() -> void { (void)cookie_session().clear(); }
+auto HttpClient::clear_cookies() const -> void { (void)cookie_session().clear(); }
 
 auto HttpClient::apply_cookies(const CookieSession& jar, const lihttpto::Url& url,
                                lihttpto::Headers& headers) -> void {
@@ -331,7 +332,7 @@ auto HttpClient::apply_cookies(const CookieSession& jar, const lihttpto::Url& ur
     (void)headers.set("Cookie"_str, combined.as_str());
 }
 
-auto HttpClient::load_cookies(ref<str> data) -> bool {
+auto HttpClient::load_cookies(ref<str> data) const -> bool {
     if (data.is_empty()) return false;
     auto  jar = cookie_session();
     usize start {};
@@ -352,12 +353,12 @@ auto HttpClient::load_cookies(ref<str> data) -> bool {
     return snapshot.is_ok() && jar.replace_snapshot(rstd::move(*snapshot)).is_ok();
 }
 
-auto HttpClient::save_cookies() -> Result<String, lifetchto::Error> {
+auto HttpClient::save_cookies() const -> Result<String, lifetchto::Error> {
     auto encoded = rstd_try(encode_cookie_snapshot(cookie_session()));
     return Ok(rstd::move(encoded.text));
 }
 
-auto HttpClient::close() -> coro<empty> {
+auto HttpClient::close() const -> coro<empty> {
     Option<tuple<lifetchto::http::Client, lifetchto::http::Client>> clients;
     {
         auto current    = clients_->lock().unwrap();
@@ -373,7 +374,7 @@ auto HttpClient::close() -> coro<empty> {
 
 auto HttpClient::open_session(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
                               Option<Vec<u8>> body, Option<Duration> timeout, CookieSession session,
-                              bool streaming)
+                              bool streaming) const
     -> coro<Result<HttpResponseStream, lifetchto::Error>> {
     if (! session.active()) co_return Err(lifetchto::Error::Canceled());
     auto selected = rstd_co_try(client(streaming));
@@ -383,7 +384,8 @@ auto HttpClient::open_session(ref<str> method_text, ref<str> url, lihttpto::Head
                               lifetchto::Error::InvalidOptions(String::make("invalid method"_str)));
     auto plan   = lifetchto::http::UploadPlan::empty();
     if (body.is_some())
-        plan = lifetchto::http::UploadPlan::bytes(Bytes::copy_from_slice(body->as_slice()));
+        plan = lifetchto::http::UploadPlan::bytes(Bytes::copy_from_slice_in(
+            body->as_slice(), backend_memory_allocator(BackendMemoryKind::Http)));
     co_return co_await open_request(
         rstd::move(selected),
         lihttpto::RequestParts { rstd::move(parsed), rstd::move(method), rstd::move(headers) },
@@ -394,7 +396,7 @@ auto HttpClient::open_session(ref<str> method_text, ref<str> url, lihttpto::Head
 }
 
 auto HttpClient::open_session(lihttpto::RequestParts parts, Option<Duration> timeout,
-                              CookieSession session, bool streaming)
+                              CookieSession session, bool streaming) const
     -> coro<Result<HttpResponseStream, lifetchto::Error>> {
     if (! session.active()) co_return Err(lifetchto::Error::Canceled());
     auto selected = rstd_co_try(client(streaming));
@@ -408,7 +410,7 @@ auto HttpClient::open_session(lihttpto::RequestParts parts, Option<Duration> tim
 
 auto HttpClient::request_session(ref<str> method_text, ref<str> url, lihttpto::Headers headers,
                                  Option<Vec<u8>> body, usize limit, Option<Duration> timeout,
-                                 CookieSession session)
+                                 CookieSession session) const
     -> coro<Result<HttpResponse, lifetchto::Error>> {
     auto stream = rstd_co_try(co_await open_session(
         method_text, url, rstd::move(headers), rstd::move(body), timeout, rstd::move(session)));
@@ -416,7 +418,7 @@ auto HttpClient::request_session(ref<str> method_text, ref<str> url, lihttpto::H
 }
 
 auto HttpClient::request_session(lihttpto::RequestParts parts, usize limit,
-                                 Option<Duration> timeout, CookieSession session)
+                                 Option<Duration> timeout, CookieSession session) const
     -> coro<Result<HttpResponse, lifetchto::Error>> {
     auto stream =
         rstd_co_try(co_await open_session(rstd::move(parts), timeout, rstd::move(session)));

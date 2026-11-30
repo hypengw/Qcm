@@ -104,7 +104,7 @@ auto errors_inspect(luato::CallFrame& frame) -> luato::BindingResult {
     return_table(frame, rstd::move(handle));
     return Ok(usize());
 }
-auto debug_value(BindingsContextArc context, luato::CallFrame& frame) -> luato::BindingResult {
+auto debug_value(BindingsContextHandle context, luato::CallFrame& frame) -> luato::BindingResult {
     auto value = take(frame, usize());
     if (value.is_err()) return Err(rstd::move(value).unwrap_err());
     if (context->json.is_none()) return Err(fail("JSON utilities are unavailable"_str));
@@ -116,7 +116,7 @@ auto debug_value(BindingsContextArc context, luato::CallFrame& frame) -> luato::
 }
 } // namespace
 
-auto install(BindingsContextArc context, luato::State& state) -> Result<empty, luato::Error> {
+auto install(BindingsContextHandle context, luato::State& state) -> Result<empty, luato::Error> {
     rstd_try(install_context(context.clone(), state));
     auto resource = rstd_try(install_resource(context.clone(), state));
     auto qcm      = luato::ModuleSpec(String::make("qcm"_str));
@@ -148,9 +148,9 @@ auto install(BindingsContextArc context, luato::State& state) -> Result<empty, l
         if (registered.is_err()) return Err(rstd::move(registered).unwrap_err());
     }
     auto utilities = rstd_try(luato::extra::install_utilities(state, "qcm"_str));
-    context->json  = Some(utilities.json.clone());
+    context.get()->json = Some(utilities.json.clone());
     auto source    = Rc<luato::extra::http::ClientSource>(new HttpSource(context.downgrade()));
-    context->http_bindings = Some(rstd_try(
+    context.get()->http_bindings = Some(rstd_try(
         luato::extra::http::install(state, "qcm"_str, rstd::move(source), utilities.json.clone())));
     auto globals           = rstd_try(state.globals());
     auto qcm_table         = rstd_try(globals.get_table("qcm"_str));

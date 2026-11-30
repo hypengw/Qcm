@@ -31,7 +31,6 @@ using rstd::bytes::Bytes;
 using rstd::path::Path;
 using rstd::path::PathBuf;
 using rstd::sync::Arc;
-using rstd::sync::Weak;
 using ResourceResponse = qcm::backend::resource_cache::Response;
 using ResourceError    = qcm::backend::resource_cache::Error;
 using namespace rstd::prelude;
@@ -73,18 +72,16 @@ struct LuaProviderOptions {
 class LuaProviderHost {
     LuaMemorySummary              memory_;
     luato::State                  state_;
-    Arc<ProviderCommonData>       common_;
-    Arc<BindingsContext>          bindings_;
+    Rc<BindingsContext>           bindings_;
     LuaImpl                       funcs_;
     Option<luato::FunctionHandle> resource_scope_;
     Vec<SettingField>             settings_definition_;
     String                        saved_session_;
 
-    LuaProviderHost(luato::State state, Arc<BindingsContext> bindings, LuaImpl funcs,
+    LuaProviderHost(luato::State state, Rc<BindingsContext> bindings, LuaImpl funcs,
                     Option<luato::FunctionHandle> resource_scope, Vec<SettingField> settings)
-        : memory_(state, bindings->common->type_name(), bindings->common->id()),
+        : memory_(state, bindings->common.type_name(), bindings->common.id()),
           state_(rstd::move(state)),
-          common_(bindings->common.clone()),
           bindings_(rstd::move(bindings)),
           funcs_(rstd::move(funcs)),
           resource_scope_(rstd::move(resource_scope)),
@@ -100,19 +97,18 @@ public:
             return Err(bindings::fail("plugin context namespace does not match provider type"_str));
         auto state = rstd_try(luato::State::create(luato::StateOptions::build_script(),
                                                    luato::MemoryOptions::pooled()));
-        auto common =
-            Arc<ProviderCommonData>::make(ProviderCommonData { rstd::move(options.type_name),
-                                                               rstd::move(options.name),
-                                                               rstd::move(options.base_url),
-                                                               rstd::move(options.settings),
-                                                               rstd::move(options.auth_method),
-                                                               rstd::move(options.device_id),
-                                                               options.id });
-        auto context          = Arc<BindingsContext>::make(common.clone());
-        context->installation = rstd::move(options.installation);
-        context->playing      = rstd::move(options.playing);
-        context->http         = rstd::move(http);
-        if (context->http.is_some()) (*context->http)->set_scope(common->id());
+        auto context =
+            make_rc<BindingsContext>(ProviderCommonData { rstd::move(options.type_name),
+                                                          rstd::move(options.name),
+                                                          rstd::move(options.base_url),
+                                                          rstd::move(options.settings),
+                                                          rstd::move(options.auth_method),
+                                                          rstd::move(options.device_id),
+                                                          options.id });
+        context.get()->installation = rstd::move(options.installation);
+        context.get()->playing      = rstd::move(options.playing);
+        context.get()->http         = rstd::move(http);
+        if (context->http.is_some()) (*context->http)->set_scope(context->common.id());
         auto script_path = PathBuf::from(script);
         auto parent      = script_path.as_path().parent();
         if (parent.is_some()) {
@@ -147,8 +143,8 @@ public:
                                           String::make("cannot read provider script"_str))
                            .with_cause(ProviderError::io(rstd::move(text).unwrap_err())));
         auto identity = String::make("plugin:"_str);
-        identity.push_str(common->type_name());
-        auto source = luato::LuaModuleSource { String::make(common->type_name()),
+        identity.push_str(context->common.type_name());
+        auto source = luato::LuaModuleSource { String::make(context->common.type_name()),
                                                rstd::move(identity),
                                                String::make("provider.lua"_str),
                                                Vec<u8>::from(text->as_str().as_bytes()) };
@@ -168,7 +164,7 @@ public:
         auto module           = rstd::move(first).as_Table().value;
         auto resource_scope   = rstd_try(optional_lua_function(module, "resource_scope"_str));
         auto funcs            = rstd_try(LuaImpl::read(module));
-        context->session_save = Some(rstd_try(funcs.save.clone()));
+        context.get()->session_save = Some(rstd_try(funcs.save.clone()));
         auto settings         = rstd_try(optional_lua_function(module, "settings_definition"_str));
         auto host             = LuaProviderHost(rstd::move(state),
                                                 rstd::move(context),
@@ -211,41 +207,45 @@ public:
         co_return Ok(rstd::move(prepared));
     }
     auto session_epoch() const -> Option<u64> {
-        if (! bindings_->session->active()) return None();
+        if (! bindings_->session.active()) return None();
         return Some(bindings_->generation.current());
     }
     auto lifecycle_epoch() const -> u64 { return bindings_->generation.current(); }
     auto generation_check() const -> ProviderGenerationCheck {
         return bindings_->generation.snapshot();
     }
-    auto status_snapshot() const -> ProviderCommonSnapshot { return common_->status_snapshot(); }
-    auto base_url() const -> String { return String::make(common_->base_url()); }
+    auto status_snapshot() const -> ProviderCommonSnapshot {
+        return bindings_->common.status_snapshot();
+    }
+    auto base_url() const -> String { return String::make(bindings_->common.base_url()); }
     auto auth_method() const -> Option<AuthMethod> {
-        return common_->auth_method().is_some() ? Some(common_->auth_method()->clone()) : None();
+        return bindings_->common.auth_method().is_some()
+                   ? Some(bindings_->common.auth_method()->clone())
+                   : None();
     }
     auto matches_session(i64 provider, ref<str> key) const -> bool {
-        return bindings_->session->matches(provider, key);
+        return bindings_->session.matches(provider, key);
     }
     auto session_key() const -> Option<String> {
-        if (! bindings_->session->active()) return None();
-        return Some(bindings_->session->key());
+        if (! bindings_->session.active()) return None();
+        return Some(bindings_->session.key());
     }
-    auto settings() const -> SettingsSnapshot { return common_->settings().clone(); }
+    auto settings() const -> SettingsSnapshot { return bindings_->common.settings().clone(); }
     auto set_name(ref<str> name) -> Result<empty, luato::Error> {
-        common_->set_name(name);
+        bindings_.get()->common.set_name(name);
         return Ok(empty {});
     }
     auto set_identity(i64 id, ref<str> name) -> Result<empty, luato::Error> {
-        common_->set_identity(id, name);
+        bindings_.get()->common.set_identity(id, name);
         if (bindings_->http.is_some()) (*bindings_->http)->set_scope(Some(id));
         return Ok(empty {});
     }
     auto set_auth_info(AuthInput input) -> Result<empty, luato::Error> {
-        common_->set_auth_info(rstd::move(input));
+        bindings_.get()->common.set_auth_info(rstd::move(input));
         return Ok(empty {});
     }
     auto set_settings(SettingsSnapshot values) -> Result<empty, luato::Error> {
-        common_->set_settings(rstd::move(values));
+        bindings_.get()->common.set_settings(rstd::move(values));
         return Ok(empty {});
     }
     auto validate_settings_value(const SettingsValues& values)
@@ -282,7 +282,7 @@ public:
         ResourceResponse payload;
         payload.status = i32(response.status.to_primitive());
         if (! response.url.is_empty()) payload.effective_url = Some(rstd::move(response.url));
-        payload.body    = ResourceBody::from_bytes(Bytes::from_vec(rstd::move(response.body)));
+        payload.body    = ResourceBody::from_bytes(rstd::move(response.body));
         payload.headers = rstd::move(response.headers);
         return payload;
     }
@@ -290,14 +290,14 @@ public:
         -> rstd::async::coro<ProviderResult<ResourceResponse>> {
         namespace http = luato::extra::http;
         auto owner     = call.owner.upgrade();
-        if (! owner || ! Arc<BindingsContext>::ptr_eq(owner, bindings_))
+        if (! owner || (*owner).get() != bindings_.get())
             co_return Err(ProviderError::internal("resource belongs to another provider"_str));
         if (bindings_->http.is_none())
             co_return Err(
                 rstd::into<ProviderError>(bindings::fail("http bridge is unavailable"_str)));
         auto generation = call.resource.generation;
         auto current    = [&]() {
-            return bindings_->session->active() && bindings_->generation.current() == generation;
+            return bindings_->session.active() && bindings_->generation.current() == generation;
         };
         if (! current()) co_return Err(ProviderError::NotAuth());
         auto                     parsed = rstd::move(call.resource.request);
@@ -359,8 +359,7 @@ public:
         }
         auto payload = resource_payload(rstd::move(response));
         if (body.is_some()) {
-            auto state = Arc<ResourceStreamState>::make(ResourceStreamState { rstd::move(*body) });
-            payload.body = resource_cache::resource_body(rstd::move(state));
+            payload.body = resource_cache::resource_body(ResourceStreamState { rstd::move(*body) });
         }
         co_return Ok(rstd::move(payload));
     }
@@ -672,7 +671,7 @@ public:
     }
     auto run_context_async(Rc<LuaCallState> call)
         -> rstd::async::coro<Result<luato::LuaValue, luato::Error>> {
-        if (! bindings_->session->active())
+        if (! bindings_->session.active())
             co_return Err(provider_error_to_lua(ProviderError::NotAuth(), "provider:context"_str));
         rstd_co_try(call.get()->bind_generation(bindings_->generation.snapshot()));
         auto context = rstd_co_try(state_.create_userdata(
@@ -706,17 +705,17 @@ public:
         co_return Ok(empty {});
     }
     auto set_session_store(sqlito::ExecutorHandle db, i64 provider, String key) -> void {
-        bindings_->session->bind(rstd::move(db), provider, rstd::move(key));
+        bindings_.get()->session.bind(rstd::move(db), provider, rstd::move(key));
     }
     auto invalidate_session() -> void {
-        bindings_->generation.invalidate();
-        bindings_->session->invalidate();
+        bindings_.get()->generation.invalidate();
+        bindings_.get()->session.invalidate();
         if (bindings_->http.is_some()) (*bindings_->http)->invalidate_session();
     }
     auto login_async(AuthInput input) -> rstd::async::coro<Result<luato::LuaValue, luato::Error>> {
-        if (! bindings_->generation.advance())
+        if (! bindings_.get()->generation.advance())
             co_return Err(bindings::fail("provider generation exhausted"_str));
-        bindings_->session->reset_saved();
+        bindings_.get()->session.reset_saved();
         auto info = rstd_co_try(encode(input));
         co_return co_await funcs_.login.call_async_typed<luato::LuaValue>(single_result(),
                                                                           rstd::move(info));
@@ -731,10 +730,10 @@ public:
             single_result("subtitle must return one value"_str), rstd::move(item_id));
     }
     auto load_session(ref<str> data) -> Result<empty, luato::Error> {
-        if (! bindings_->generation.advance())
+        if (! bindings_.get()->generation.advance())
             return Err(bindings::fail("provider generation exhausted"_str));
-        bindings_->session->reset_saved();
-        bindings_->session->flights().cancel();
+        bindings_.get()->session.reset_saved();
+        bindings_.get()->session.flights().cancel();
         if (bindings_->http.is_some()) {
             auto cookies = rstd_try((*bindings_->http)->save_cookies(), bindings::http_error);
             rstd_try((*bindings_->http)->reset_session(), bindings::http_error);
@@ -909,7 +908,7 @@ public:
 private:
     static auto execute_resource(Rc<LuaProviderHost>                host,
                                  Arc<Option<luato::FunctionHandle>> validator,
-                                 Weak<BindingsContext> owner, u64 generation,
+                                 rstd::rc::Weak<BindingsContext> owner, u64 generation,
                                  PreparedRequest request, bool streaming)
         -> rstd::async::coro<ProviderResult<ResourceResponse>> {
         Option<luato::FunctionHandle> copied;
@@ -1167,6 +1166,7 @@ public:
     auto set_identity(i64 id, ref<str> name) -> ProviderResult<empty> override {
         return provider_result(host_.get()->set_identity(id, name));
     }
+    auto set_network_scope(Option<i64> scope) -> void override { bridge_->set_scope(scope); }
     auto set_auth_info(AuthInput input) -> ProviderResult<empty> override {
         return provider_result(host_.get()->set_auth_info(rstd::move(input)));
     }

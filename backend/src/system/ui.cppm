@@ -32,12 +32,12 @@ class UiLauncher {
         } finished { rstd::move(running) };
         auto status = co_await child.wait();
         if (status.is_err())
-            rstd::log::error("qcm-ui wait failed: {}", status.unwrap_err());
+            rstd::log::error("UI wait failed: {}", status.unwrap_err());
         else if (! status->success()) {
             if (auto code = status->code(); code.is_some())
-                rstd::log::warn("qcm-ui exited with code {}", *code);
+                rstd::log::warn("UI exited with code {}", *code);
             else if (auto signal = status->signal(); signal.is_some())
-                rstd::log::warn("qcm-ui terminated by signal {}", *signal);
+                rstd::log::warn("UI terminated by signal {}", *signal);
         }
         co_return empty {};
     }
@@ -54,11 +54,11 @@ public:
     auto open(String token = {}) -> coro<Result<empty, String>> {
         auto activated = co_await sessions_->activate_ui(rstd::move(token));
         if (activated.is_err())
-            co_return Err(rstd::format("cannot activate qcm-ui: {}", activated.unwrap_err()));
+            co_return Err(rstd::format("cannot activate UI: {}", activated.unwrap_err()));
         const auto waiting = Instant::now();
         while (running_->load() && sessions_->active_session().is_none()) {
             if (waiting.elapsed() >= Duration::from_secs(u64(5)))
-                co_return Err("qcm-ui did not connect to the backend"_Str);
+                co_return Err("UI did not connect to the backend"_Str);
             co_await rstd::async::sleep(Duration::from_millis(u64(25)));
         }
         if (sessions_->active_session().is_some()) co_return Ok(empty {});
@@ -69,7 +69,7 @@ public:
         command.env_remove("XDG_ACTIVATION_TOKEN"_str).env_remove("DESKTOP_STARTUP_ID"_str);
         auto child = processes_.spawn(command);
         if (child.is_err())
-            co_return Err(rstd::format("cannot start qcm-ui: {}", child.unwrap_err()));
+            co_return Err(rstd::format("cannot start UI: {}", child.unwrap_err()));
         running_->store(true);
         jobs_.push(AbortOnDropHandle<empty> {
             rstd::async::spawn_local(report(rstd::move(*child), running_.clone())) });

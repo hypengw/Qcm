@@ -107,7 +107,7 @@ auto tokenize_fts(slice<u8> input, liunicode::NormalizationControl control = {})
     return Ok(rstd::move(tokens));
 }
 auto qcm_fts_factory() -> sqlito::FtsFactory {
-    return sqlito::FtsFactory::make([](slice<sqlito::FtsArgument> args) noexcept
+    return sqlito::FtsFactory::make([](const sqlito::FtsArguments& args) noexcept
                                         -> Result<sqlito::FtsTokenizer, sqlito::FtsFailure> {
         if (! args.is_empty())
             return Err(

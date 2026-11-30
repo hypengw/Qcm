@@ -8,10 +8,11 @@ using alloc::rc::Rc;
 export namespace qcm::backend::bindings
 {
 struct LuaContext {
-    rstd::sync::Weak<BindingsContext> owner;
+    rstd::rc::Weak<BindingsContext>   owner;
     Rc<LuaCallState>                  call;
     auto clone() const -> LuaContext { return { owner.clone(), call.clone() }; }
 };
 
-auto install_context(BindingsContextArc context, luato::State& state) -> luato::Result<rstd::empty>;
+auto install_context(BindingsContextHandle context, luato::State& state)
+    -> luato::Result<rstd::empty>;
 } // namespace qcm::backend::bindings

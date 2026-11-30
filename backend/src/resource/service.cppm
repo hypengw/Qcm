@@ -54,25 +54,27 @@ class ResourceCache {
     Box<State> state_;
 
     auto        owner() const -> Arc<ResourceCache>;
-    auto        storage() -> Store&;
+    auto        storage() const -> const Store&;
     static auto acquire_error(AcquireError error) -> Error;
-    auto        wait_stopped() -> coro<empty>;
-    auto        respond(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>>;
-    auto        respond_object(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>>;
-    auto        open_lock(ref<str> key) -> coro<Arc<rstd::async::Mutex<empty>>>;
-    auto execute(Arc<PreparedResource> prepared, Headers headers) -> coro<ServiceResult<Response>>;
-    auto fetch(Arc<PreparedResource> prepared, Headers headers) -> coro<ServiceResult<Response>>;
+    auto        wait_stopped() const -> coro<empty>;
+    auto        respond(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto respond_object(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto open_lock(ref<str> key) const -> coro<Arc<rstd::async::Mutex<empty>>>;
+    auto execute(Arc<PreparedResource> prepared, Headers headers) const
+        -> coro<ServiceResult<Response>>;
+    auto fetch(Arc<PreparedResource> prepared, Headers headers) const
+        -> coro<ServiceResult<Response>>;
     auto block(Version version, Arc<PreparedResource> prepared, Headers base, u64 index,
-               Option<Arc<Download>> initial, Arc<ReaderPosition> position, u64 window)
+               Option<Arc<Download>> initial, Arc<ReaderPosition> position, u64 window) const
         -> coro<ServiceResult<BlockOutput>>;
     auto download(Version version, Arc<PreparedResource> prepared, Headers base, Range range,
-                  Option<Response> response, Arc<ReaderPosition> position)
+                  Option<Response> response, Arc<ReaderPosition> position) const
         -> coro<ServiceResult<Arc<Download>>>;
     auto fetch_blocks(Arc<Download> download, Version version, Arc<PreparedResource> prepared,
-                      Headers headers, Range range, Option<Response> response)
+                      Headers headers, Range range, Option<Response> response) const
         -> coro<ServiceResult<empty>>;
-    auto flush_batch(Arc<Download> download, const Version& version, Vec<tuple<u64, Bytes>>& batch)
-        -> coro<bool>;
+    auto        flush_batch(Arc<Download> download, const Version& version,
+                            Vec<tuple<u64, Bytes>>& batch) const -> coro<bool>;
     static auto run_download(Arc<ResourceCache> cache, Arc<Download> download, Version version,
                              Arc<PreparedResource> prepared, Headers base, Range range,
                              Option<Response> response) -> coro<empty>;
@@ -95,7 +97,7 @@ class ResourceCache {
     static auto empty_response(i32 status, Headers headers = {}) -> Response;
     auto passthrough(Response response, OwnedSemaphorePermit reader, Arc<PreparedResource> prepared,
                      Option<OwnedSemaphorePermit> buffer   = {},
-                     Option<OwnedSemaphorePermit> transfer = {}, Vec<Bytes> prefix = {})
+                     Option<OwnedSemaphorePermit> transfer = {}, Vec<Bytes> prefix = {}) const
         -> ResourceDelivery;
     static auto ensure_validation(const PreparedResource& prepared, const Metadata& old,
                                   const Response& response) -> ServiceResult<empty>;
@@ -106,13 +108,13 @@ public:
     explicit ResourceCache(OpenKey, Box<State> state);
     ~ResourceCache();
     static auto open(rstd::path::PathBuf root) -> coro<ServiceResult<Arc<ResourceCache>>>;
-    auto        usage() -> coro<ServiceResult<Usage>>;
-    auto        invalidate(i64 provider) -> coro<ServiceResult<empty>>;
-    auto        shutdown() -> coro<ServiceResult<empty>>;
-    auto        delivery(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>>;
-    auto        forward(Response response) -> coro<ServiceResult<ResourceDelivery>>;
-    auto        object_response(ResourceRequest request) -> coro<ServiceResult<ResourceDelivery>>;
-    auto        authorize_file_client(ref<str> key) -> ServiceResult<empty>;
+    auto        usage() const -> coro<ServiceResult<Usage>>;
+    auto        invalidate(i64 provider) const -> coro<ServiceResult<empty>>;
+    auto        shutdown() const -> coro<ServiceResult<empty>>;
+    auto        delivery(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto        forward(Response response) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto object_response(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto authorize_file_client(ref<str> key) const -> ServiceResult<empty>;
     static auto file_lease_response(Option<Arc<ResourceCache>> cache, ref<str> method,
                                     ref<str> path, const Headers& headers)
         -> coro<Option<Response>>;

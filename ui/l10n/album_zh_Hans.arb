@@ -1,0 +1,4 @@
+{
+  "@@locale": "zh-Hans",
+  "track_count": "{count, plural, other {# 首曲目}}"
+}

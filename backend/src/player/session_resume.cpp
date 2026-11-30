@@ -9,7 +9,6 @@ import rstd.log;
 
 using rstd::async::coro;
 using rstd::path::PathBuf;
-using rstd::sync::Weak;
 using rstd::time::Duration;
 using rstd::time::Instant;
 using namespace rstd::prelude;
@@ -47,7 +46,7 @@ auto PlayerSession::save_resume(bool flush) -> coro<empty> {
 
     Option<PlaybackResumeRadio> checkpoint;
     if (radio_session_.is_some() && stamp.index >= i32())
-        checkpoint = capture_radio_resume(*providers_.get(), *radios_, radio_session_->id());
+        checkpoint = capture_radio_resume(*providers_.get(), *radios_.get(), radio_session_->id());
     const bool has_checkpoint = checkpoint.is_some();
     replace                   = replace || has_checkpoint != resume_has_radio_;
     if (! replace && radio && ! has_checkpoint) {
@@ -99,12 +98,12 @@ auto PlayerSession::save_resume(bool flush) -> coro<empty> {
     co_return empty {};
 }
 
-auto PlayerSession::persist_resume(Weak<PlayerSession>               weak,
+auto PlayerSession::persist_resume(rstd::rc::Weak<PlayerSession>     weak,
                                    rstd::async::watch::Receiver<u64> changes) -> coro<empty> {
     while ((co_await changes.changed()).is_ok()) {
         auto session = weak.upgrade();
-        if (! session || session->stopping_) break;
-        co_await session->save_resume();
+        if (! session || session->get()->stopping_) break;
+        co_await session->get()->save_resume();
     }
     co_return empty {};
 }
@@ -132,7 +131,7 @@ auto PlayerSession::restore_resume(Option<PathBuf> legacy_file) -> coro<empty> {
     if (resume->radio.is_some()) {
         resume_needs_replace_ = true;
         auto restored         = co_await restore_radio_page_async(
-            *providers_.get(), *radios_, coordinator_, db_.clone(), *resume);
+            *providers_.get(), *radios_.get(), coordinator_, db_.clone(), *resume);
         if (restored.is_err()) {
             rstd::log::warn("cannot restore radio queue: {}", restored.unwrap_err());
             co_return empty {};
@@ -157,12 +156,12 @@ auto PlayerSession::restore_resume(Option<PathBuf> legacy_file) -> coro<empty> {
         }
     }
     if (radio_page.is_some()) {
-        auto lease = radios_->retain_for_playback(radio_page->page.session_id.as_str());
+        auto lease = radios_.get()->retain_for_playback(radio_page->page.session_id.as_str());
         if (track.is_none() || lease.is_none() || stopping_) {
-            co_await radios_->close(*providers_.get(),
-                                    coordinator_,
-                                    db_.clone(),
-                                    rstd::move(radio_page->page.session_id));
+            co_await radios_.get()->close(*providers_.get(),
+                                          coordinator_,
+                                          db_.clone(),
+                                          rstd::move(radio_page->page.session_id));
             co_return empty {};
         }
         (void)queue_.set_shuffle(false);
@@ -172,10 +171,10 @@ auto PlayerSession::restore_resume(Option<PathBuf> legacy_file) -> coro<empty> {
         auto replaced =
             queue_.replace(rstd::move(radio_page->page.song_ids), resume->current_index);
         if (replaced.is_err()) {
-            co_await radios_->close(*providers_.get(),
-                                    coordinator_,
-                                    db_.clone(),
-                                    rstd::move(radio_page->page.session_id));
+            co_await radios_.get()->close(*providers_.get(),
+                                          coordinator_,
+                                          db_.clone(),
+                                          rstd::move(radio_page->page.session_id));
             co_return empty {};
         }
         radio_id_      = resume->radio->queue_id;

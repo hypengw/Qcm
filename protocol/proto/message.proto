@@ -253,6 +253,7 @@ message ProviderMetaStatusMsg {
 message ProviderStatusMsg {
   repeated qcm.msg.model.ProviderStatus statuses = 1;
   bool full = 2;
+  string image_cache_partition = 3;
 }
 
 message ProviderSyncStatusMsg {

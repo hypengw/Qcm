@@ -1,0 +1,39 @@
+[package]
+name = "qcm-vui-app"
+version.workspace = true
+license.workspace = true
+authors.workspace = true
+standard = "c++23"
+
+[dependencies]
+dbusto = { workspace = true, condition = 'target.os == "linux"' }
+lihttpto = { workspace = true }
+lito-spirv = { version = "0.1.0" }
+liproto = { workspace = true }
+liqrc = { workspace = true }
+ncrequest = { workspace = true }
+qcm-protocol = { workspace = true }
+rstd-argparse = { workspace = true }
+rstd-json = { workspace = true }
+rstd-macro = { workspace = true }
+rstd-nostd = { workspace = true, usage = "link" }
+rstd-serde = { workspace = true }
+rstd-std = { workspace = true }
+vectext = { version = "0.1.0" }
+vecsvg = { version = "0.1.0" }
+vui = { version = "0.1.0", features = ["image", "svg"] }
+vui-tools = { version = "0.1.0", usage = "tool" }
+vui-compose-plugin = { version = "0.1.0" }
+vui-host = { version = "0.1.0" }
+vui-render = { version = "0.1.0" }
+vui-material3 = { git = "https://github.com/vecren/vui-material3", features = ["l10n"] }
+
+[[bin]]
+name = "qcm-ui-vui"
+module = "qcm.vui_ui"
+path = "src/main.cppm"
+source-root = "src"
+link-stdlib = false
+
+[build-tools.glslang]
+path = "glslangValidator"

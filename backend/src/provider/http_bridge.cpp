@@ -16,7 +16,7 @@ auto LuaHttpBridge::make(RuntimeHandle runtime) -> Result<LuaHttpBridge, lifetch
 
 auto LuaHttpBridge::open_session_async(ref<str> method, ref<str> url, lihttpto::Headers headers,
                                        Option<Vec<u8>> body, Option<Duration> timeout,
-                                       CookieSession session)
+                                       CookieSession session) const
     -> rstd::async::coro<Result<HttpResponseStream, lifetchto::Error>> {
     auto deadline = timeout.is_some() ? *timeout : Duration::from_secs(u64(30));
     auto opened = rstd_co_try(co_await rstd::async::timeout(
@@ -33,7 +33,7 @@ auto LuaHttpBridge::open_session_async(ref<str> method, ref<str> url, lihttpto::
 }
 
 auto LuaHttpBridge::open_prepared_async(lihttpto::RequestParts request, Option<Duration> timeout,
-                                        CookieSession session)
+                                        CookieSession session) const
     -> rstd::async::coro<Result<HttpResponseStream, lifetchto::Error>> {
     auto deadline = timeout.is_some() ? *timeout : Duration::from_secs(u64(30));
     auto opened =
@@ -45,7 +45,7 @@ auto LuaHttpBridge::open_prepared_async(lihttpto::RequestParts request, Option<D
     co_return rstd::move(opened);
 }
 
-auto LuaHttpBridge::close() -> rstd::async::coro<empty> {
+auto LuaHttpBridge::close() const -> rstd::async::coro<empty> {
     (void)co_await client_.close();
     co_return empty {};
 }

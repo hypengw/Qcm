@@ -5,6 +5,7 @@ module;
 #    include <sys/stat.h>
 #endif
 module qcm.backend;
+import :memory;
 import :resource.storage;
 import :resource.schema;
 import :resource.startup;
@@ -476,7 +477,7 @@ auto Storage::read(i64 id, u64 block) -> DbResult<Option<Bytes>> {
     auto entry = value->index.get(block);
     if (entry.is_none()) return Ok(None());
     auto range = rstd_try(value->meta.geometry.range(block));
-    auto bytes = Vec<u8>::make();
+    Vec<u8, rstd::alloc::SharedAllocator> bytes(backend_memory_allocator(BackendMemoryKind::Resource));
     bytes.resize(usize((range.end - range.start).to_primitive()), u8());
     auto offset =
         value->plain ? range.start : rstd_try(value->meta.geometry.offset(rstd::get<0>(*entry)));
@@ -547,7 +548,8 @@ auto Storage::write_data(i64 id, const Blocks& blocks) -> DbResult<empty> {
         rstd_try(value->file->write_all_at(data.as_slice(), offset));
         auto padding = value->meta.geometry.block - u64(data.len().to_primitive());
         if (padding != u64()) {
-            auto zeros = Vec<u8>::make();
+            Vec<u8, rstd::alloc::SharedAllocator> zeros(
+                backend_memory_allocator(BackendMemoryKind::Resource));
             zeros.resize(usize(padding.to_primitive()), u8());
             rstd_try(value->file->write_all_at(zeros.as_slice(),
                                                offset + u64(data.len().to_primitive())));

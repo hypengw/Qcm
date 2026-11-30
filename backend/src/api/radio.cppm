@@ -10,13 +10,14 @@ import :db.state.playback_resume;
 import :radio.error;
 import rstd;
 import sqlito;
+import qcm.protocol.wire;
+using qcm::protocol::WireBox;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::Rc;
 using rstd::async::JoinHandle;
 namespace radio_watch = rstd::async::watch;
 using rstd::collections::HashMap;
-using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using namespace rstd::prelude;
 
@@ -118,8 +119,8 @@ class RadioSessions {
         All
     };
     Mutex<HashMap<String, RadioSessionHandle>>  sessions_ { HashMap<String, RadioSessionHandle>() };
-    Mutex<HashMap<String, Arc<RadioOperation>>> operations_ {
-        HashMap<String, Arc<RadioOperation>>()
+    Mutex<HashMap<String, Rc<RadioOperation>>>  operations_ {
+        HashMap<String, Rc<RadioOperation>>()
     };
     Mutex<HashMap<i64, Rc<RadioPreparation>>> preparations_ {
         HashMap<i64, Rc<RadioPreparation>>()
@@ -134,7 +135,7 @@ public:
     auto is_stopped() const -> bool;
     auto preparation(i64 queue_id) -> Result<Rc<RadioPreparation>, RadioError>;
     auto operation(ref<str> key, ref<str> fingerprint, ProviderHandle instance, u64 epoch)
-        -> Result<Arc<RadioOperation>, RadioError>;
+        -> Result<Rc<RadioOperation>, RadioError>;
     auto adopt(RadioSession session) -> RadioSessionHandle;
     auto publish(RadioSessionHandle owner) -> bool;
     auto snapshot(ref<str> id) -> RadioSessionHandle;
@@ -154,7 +155,7 @@ public:
 
 auto radio_now() -> i64;
 auto radio_open_reason(i32 value) -> ProcessResult<QueueOpenReason>;
-auto queue_session_message(const RadioPage& page) -> Box<p_qcm::p_msg::p_model::M_QueueSession>;
+auto queue_session_message(const RadioPage& page) -> WireBox<p_qcm::p_msg::p_model::M_QueueSession>;
 auto wait_radio_session_closed(RadioSessionHandle session) -> rstd::async::coro<empty>;
 auto close_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
                        SyncCoordinator& coordinator, sqlito::ExecutorHandle db, i32 request_id,

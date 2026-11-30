@@ -6,12 +6,37 @@ export import :provider.registry;
 export import :model.subtitle;
 export import :model.radio;
 export import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_values;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using namespace rstd::prelude;
+
+export namespace qcm::backend::protocol
+{
+using WireQueueConfiguration = decltype(p_qcm::p_msg::p_model::M_QueueSession::f_configuration);
+
+auto encode_queue_configuration(const QueueConfiguration& value) -> WireQueueConfiguration {
+    WireQueueConfiguration result;
+    for (auto entry : value.iter())
+        (void)result.insert(make_wire_text(entry.get<0>()->as_str()),
+                            make_wire_text(entry.get<1>()->as_str()));
+    return result;
+}
+
+auto decode_queue_configuration(const WireQueueConfiguration& value) -> QueueConfiguration {
+    QueueConfiguration result;
+    for (auto entry : value.iter())
+        (void)result.insert(String::make(entry.get<0>()->as_str()),
+                            String::make(entry.get<1>()->as_str()));
+    return result;
+}
+} // namespace qcm::backend::protocol
 
 namespace qcm::backend::protocol
 {
-auto auth_string(String& value) -> String { return rstd::move(value); }
-auto auth_string(const String& value) -> String { return value.clone(); }
+auto auth_string(ref<str> value) -> String { return String::make(value); }
 
 template<class T>
 auto auth_method(T& method) -> AuthMethod {
@@ -49,26 +74,26 @@ struct Impl<convert::From<qcm::backend::AuthMethod>,
         using Method = p_qcm::p_msg::p_model::M_AuthInfo::C_o_method;
         RSTD_MATCH(value) {
             RSTD_CASE(Username, username, pw) {
-                auto auth        = Box<p_qcm::p_msg::p_model::M_UsernameAuth>::make();
-                auth->f_username = rstd::move(username);
-                auth->f_pw       = rstd::move(pw);
+                auto auth        = make_wire_box<p_qcm::p_msg::p_model::M_UsernameAuth>();
+                auth->f_username = make_wire_text(username);
+                auth->f_pw       = make_wire_text(pw);
                 return Method::make_username(rstd::move(auth));
             }
             RSTD_CASE(Phone, phone, pw) {
-                auto auth     = Box<p_qcm::p_msg::p_model::M_PhoneAuth>::make();
-                auth->f_phone = rstd::move(phone);
-                auth->f_pw    = rstd::move(pw);
+                auto auth     = make_wire_box<p_qcm::p_msg::p_model::M_PhoneAuth>();
+                auth->f_phone = make_wire_text(phone);
+                auth->f_pw    = make_wire_text(pw);
                 return Method::make_phone(rstd::move(auth));
             }
             RSTD_CASE(Email, email, pw) {
-                auto auth     = Box<p_qcm::p_msg::p_model::M_EmailAuth>::make();
-                auth->f_email = rstd::move(email);
-                auth->f_pw    = rstd::move(pw);
+                auto auth     = make_wire_box<p_qcm::p_msg::p_model::M_EmailAuth>();
+                auth->f_email = make_wire_text(email);
+                auth->f_pw    = make_wire_text(pw);
                 return Method::make_email(rstd::move(auth));
             }
             RSTD_CASE(Qr, key) {
-                auto auth   = Box<p_qcm::p_msg::p_model::M_QrAuth>::make();
-                auth->f_key = rstd::move(key);
+                auto auth   = make_wire_box<p_qcm::p_msg::p_model::M_QrAuth>();
+                auth->f_key = make_wire_text(key);
                 return Method::make_qr(rstd::move(auth));
             }
         }
@@ -76,9 +101,9 @@ struct Impl<convert::From<qcm::backend::AuthMethod>,
 };
 
 template<>
-struct Impl<convert::From<Box<p_qcm::p_msg::p_model::M_AuthInfo>>, qcm::backend::AuthInput> {
-    static auto from(Box<p_qcm::p_msg::p_model::M_AuthInfo> value) -> qcm::backend::AuthInput {
-        qcm::backend::AuthInput result { rstd::move(value->f_server_url), None() };
+struct Impl<convert::From<WireBox<p_qcm::p_msg::p_model::M_AuthInfo>>, qcm::backend::AuthInput> {
+    static auto from(WireBox<p_qcm::p_msg::p_model::M_AuthInfo> value) -> qcm::backend::AuthInput {
+        qcm::backend::AuthInput result { String::make(value->f_server_url.as_str()), None() };
         if (value->o_method.is_some())
             result.method =
                 Some(rstd::into<qcm::backend::AuthMethod>(rstd::move(*value->o_method)));
@@ -89,7 +114,7 @@ struct Impl<convert::From<Box<p_qcm::p_msg::p_model::M_AuthInfo>>, qcm::backend:
 template<>
 struct Impl<convert::From<ref<p_qcm::p_msg::p_model::M_AuthInfo>>, qcm::backend::AuthInput> {
     static auto from(ref<p_qcm::p_msg::p_model::M_AuthInfo> value) -> qcm::backend::AuthInput {
-        qcm::backend::AuthInput result { value->f_server_url.clone(), None() };
+        qcm::backend::AuthInput result { String::make(value->f_server_url.as_str()), None() };
         if (value->o_method.is_some())
             result.method = Some(qcm::backend::protocol::auth_method(*value->o_method));
         return result;
@@ -97,10 +122,10 @@ struct Impl<convert::From<ref<p_qcm::p_msg::p_model::M_AuthInfo>>, qcm::backend:
 };
 
 template<>
-struct Impl<convert::From<qcm::backend::AuthInput>, Box<p_qcm::p_msg::p_model::M_AuthInfo>> {
-    static auto from(qcm::backend::AuthInput value) -> Box<p_qcm::p_msg::p_model::M_AuthInfo> {
-        auto result          = Box<p_qcm::p_msg::p_model::M_AuthInfo>::make();
-        result->f_server_url = rstd::move(value.server_url);
+struct Impl<convert::From<qcm::backend::AuthInput>, WireBox<p_qcm::p_msg::p_model::M_AuthInfo>> {
+    static auto from(qcm::backend::AuthInput value) -> WireBox<p_qcm::p_msg::p_model::M_AuthInfo> {
+        auto result          = make_wire_box<p_qcm::p_msg::p_model::M_AuthInfo>();
+        result->f_server_url = make_wire_text(value.server_url);
         if (value.method.is_some())
             result->o_method = Some(rstd::into<p_qcm::p_msg::p_model::M_AuthInfo::C_o_method>(
                 rstd::move(*value.method)));
@@ -127,15 +152,15 @@ struct Impl<convert::From<qcm::backend::AuthOutcome>, p_qcm::p_msg::p_model::E_A
 };
 
 template<>
-struct Impl<convert::From<qcm::backend::AuthOutcome>, Box<p_qcm::p_msg::M_AuthProviderRsp>> {
-    static auto from(qcm::backend::AuthOutcome value) -> Box<p_qcm::p_msg::M_AuthProviderRsp> {
-        auto result = Box<p_qcm::p_msg::M_AuthProviderRsp>::make();
+struct Impl<convert::From<qcm::backend::AuthOutcome>, WireBox<p_qcm::p_msg::M_AuthProviderRsp>> {
+    static auto from(qcm::backend::AuthOutcome value) -> WireBox<p_qcm::p_msg::M_AuthProviderRsp> {
+        auto result = make_wire_box<p_qcm::p_msg::M_AuthProviderRsp>();
         RSTD_MATCH(value) {
-            RSTD_CASE(Failed, message) { result->f_message = rstd::move(message); }
+            RSTD_CASE(Failed, message) { result->f_message = make_wire_text(message); }
             RSTD_CASE(QrWaitComform, name, avatar_url, message) {
-                result->f_message       = rstd::move(message);
-                result->f_qr_name       = rstd::move(name);
-                result->f_qr_avatar_url = rstd::move(avatar_url);
+                result->f_message       = make_wire_text(message);
+                result->f_qr_name       = make_wire_text(name);
+                result->f_qr_avatar_url = make_wire_text(avatar_url);
             }
             RSTD_CASE_DEFAULT { break; }
         }
@@ -146,10 +171,10 @@ struct Impl<convert::From<qcm::backend::AuthOutcome>, Box<p_qcm::p_msg::M_AuthPr
 };
 
 template<>
-struct Impl<convert::From<qcm::backend::AuthOutcome>, Box<p_qcm::p_msg::M_UpdateProviderRsp>> {
-    static auto from(qcm::backend::AuthOutcome value) -> Box<p_qcm::p_msg::M_UpdateProviderRsp> {
-        auto result = Box<p_qcm::p_msg::M_UpdateProviderRsp>::make();
-        if (value.is_Failed()) result->f_message = rstd::move(value.as_Failed().message);
+struct Impl<convert::From<qcm::backend::AuthOutcome>, WireBox<p_qcm::p_msg::M_UpdateProviderRsp>> {
+    static auto from(qcm::backend::AuthOutcome value) -> WireBox<p_qcm::p_msg::M_UpdateProviderRsp> {
+        auto result = make_wire_box<p_qcm::p_msg::M_UpdateProviderRsp>();
+        if (value.is_Failed()) result->f_message = make_wire_text(value.as_Failed().message);
         result->f_code = i32(
             static_cast<int>(rstd::into<p_qcm::p_msg::p_model::E_AuthResult>(rstd::move(value))));
         return result;
@@ -158,29 +183,29 @@ struct Impl<convert::From<qcm::backend::AuthOutcome>, Box<p_qcm::p_msg::M_Update
 
 template<>
 struct Impl<convert::From<ref<qcm::backend::ProviderMetaInfo>>,
-            Box<p_qcm::p_msg::p_model::M_ProviderMeta>> {
+            WireBox<p_qcm::p_msg::p_model::M_ProviderMeta>> {
     static auto from(ref<qcm::backend::ProviderMetaInfo> value)
-        -> Box<p_qcm::p_msg::p_model::M_ProviderMeta> {
-        auto result              = Box<p_qcm::p_msg::p_model::M_ProviderMeta>::make();
-        result->f_type_name      = value->type_name.clone();
-        result->f_svg            = value->svg.clone();
+        -> WireBox<p_qcm::p_msg::p_model::M_ProviderMeta> {
+        auto result              = make_wire_box<p_qcm::p_msg::p_model::M_ProviderMeta>();
+        result->f_type_name      = make_wire_text(value->type_name);
+        result->f_svg            = make_wire_text(value->svg);
         result->f_mutable        = value->is_mutable;
         result->f_is_script      = value->is_script;
         result->f_has_server_url = value->has_server_url;
-        result->f_auth_types     = value->auth_types.clone();
+        result->f_auth_types     = make_wire_values(value->auth_types.as_slice());
         return result;
     }
 };
 
 template<>
-struct Impl<convert::From<qcm::backend::SubtitleData>, Box<p_qcm::p_msg::p_model::M_Subtitle>> {
-    static auto from(qcm::backend::SubtitleData value) -> Box<p_qcm::p_msg::p_model::M_Subtitle> {
-        auto result = Box<p_qcm::p_msg::p_model::M_Subtitle>::make();
+struct Impl<convert::From<qcm::backend::SubtitleData>, WireBox<p_qcm::p_msg::p_model::M_Subtitle>> {
+    static auto from(qcm::backend::SubtitleData value) -> WireBox<p_qcm::p_msg::p_model::M_Subtitle> {
+        auto result = make_wire_box<p_qcm::p_msg::p_model::M_Subtitle>();
         for (auto& item : value.items) {
-            auto subtitle     = Box<p_qcm::p_msg::p_model::M_SubtitleItem>::make();
+            auto subtitle     = make_wire_box<p_qcm::p_msg::p_model::M_SubtitleItem>();
             subtitle->f_start = item.start.unwrap_or(i64(-1));
             subtitle->f_end   = item.end.unwrap_or(i64(-1));
-            subtitle->f_text  = rstd::move(item.text).unwrap_or(String::make());
+            subtitle->f_text  = make_wire_text(item.text).unwrap_or(rstd::string::SmallStr {});
             result->f_items.push(rstd::move(subtitle));
         }
         return result;
@@ -189,30 +214,30 @@ struct Impl<convert::From<qcm::backend::SubtitleData>, Box<p_qcm::p_msg::p_model
 
 template<>
 struct Impl<convert::From<qcm::backend::RadioConfigOption>,
-            Box<p_qcm::p_msg::p_model::M_QueueConfigOption>> {
+            WireBox<p_qcm::p_msg::p_model::M_QueueConfigOption>> {
     static auto from(qcm::backend::RadioConfigOption value)
-        -> Box<p_qcm::p_msg::p_model::M_QueueConfigOption> {
-        auto result           = Box<p_qcm::p_msg::p_model::M_QueueConfigOption>::make();
-        result->f_value       = rstd::move(value.value);
-        result->f_name        = rstd::move(value.name);
-        result->f_description = rstd::move(value.description);
+        -> WireBox<p_qcm::p_msg::p_model::M_QueueConfigOption> {
+        auto result           = make_wire_box<p_qcm::p_msg::p_model::M_QueueConfigOption>();
+        result->f_value       = make_wire_text(value.value);
+        result->f_name        = make_wire_text(value.name);
+        result->f_description = make_wire_text(value.description);
         return result;
     }
 };
 
 template<>
 struct Impl<convert::From<qcm::backend::RadioConfigField>,
-            Box<p_qcm::p_msg::p_model::M_QueueConfigField>> {
+            WireBox<p_qcm::p_msg::p_model::M_QueueConfigField>> {
     static auto from(qcm::backend::RadioConfigField value)
-        -> Box<p_qcm::p_msg::p_model::M_QueueConfigField> {
-        auto result           = Box<p_qcm::p_msg::p_model::M_QueueConfigField>::make();
-        result->f_key         = rstd::move(value.key);
-        result->f_name        = rstd::move(value.name);
-        result->f_description = rstd::move(value.description);
-        result->f_value       = rstd::move(value.value);
+        -> WireBox<p_qcm::p_msg::p_model::M_QueueConfigField> {
+        auto result           = make_wire_box<p_qcm::p_msg::p_model::M_QueueConfigField>();
+        result->f_key         = make_wire_text(value.key);
+        result->f_name        = make_wire_text(value.name);
+        result->f_description = make_wire_text(value.description);
+        result->f_value       = make_wire_text(value.value);
         for (auto& option : value.options)
             result->f_options.push(
-                rstd::into<Box<p_qcm::p_msg::p_model::M_QueueConfigOption>>(rstd::move(option)));
+                rstd::into<WireBox<p_qcm::p_msg::p_model::M_QueueConfigOption>>(rstd::move(option)));
         return result;
     }
 };

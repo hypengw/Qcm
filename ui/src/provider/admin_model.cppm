@@ -1,0 +1,132 @@
+export module qcm.vui_ui:provider.admin_model;
+import :backend.provider_admin;
+import rstd;
+import vui.controls;
+import vui.svg;
+
+using namespace rstd::prelude;
+using rstd::rc::Rc;
+using rstd::string::SmallStr;
+
+export namespace qcm::vui_ui
+{
+enum class ProviderAdminRoute
+{
+    Closed,
+    Main,
+    Manage,
+    Add,
+    Setup,
+    Edit
+};
+
+enum class ProviderAdminAction
+{
+    Manage,
+    Add,
+    BeginAdd,
+    BeginEdit,
+    Delete,
+    Back,
+    Reset,
+    Save,
+    Reload,
+    StartQr,
+    SelectAuth,
+    SetBoolean,
+    SetOption
+};
+
+struct ProviderAdminCommand {
+    ProviderAdminAction action;
+    i64                 id {};
+    vui::Index          index {}, option {};
+    bool                checked {};
+};
+
+struct ProviderAdminFieldView {
+    String                key, name, group, description;
+    SmallStr              error;
+    ProviderSettingKind   kind;
+    Option<vui::TextEdit> text;
+    Vec<String>           options;
+    Option<vui::Index>    selected;
+    bool                  checked {}, enabled { true };
+};
+
+enum class ProviderQrPhase
+{
+    Idle,
+    Loading,
+    Scan,
+    Confirm,
+    Authenticated
+};
+
+struct ProviderAdminQrView {
+    ProviderQrPhase phase {};
+    String          url, remote_message, name, avatar_url;
+};
+
+enum class ProviderAdminIssueKind
+{
+    None,
+    ServerChanged,
+    MissingName,
+    MissingServer,
+    RestartQr,
+    MissingCredentials,
+    PluginUnavailable,
+    AuthFailed,
+    SendFailed,
+    LoadTypesFailed,
+    LoadSettingsFailed,
+    PrepareProviderFailed,
+    LoadQrFailed,
+    AuthResponseFailed,
+    SaveProviderFailed,
+    DeleteProviderFailed
+};
+
+struct ProviderAdminIssue {
+    ProviderAdminIssueKind kind {};
+    SmallStr               detail;
+    ProviderAuthOutcome    auth { ProviderAuthOutcome::Failed };
+
+    auto is_empty() const -> bool { return kind == ProviderAdminIssueKind::None; }
+    auto clone() const -> ProviderAdminIssue { return { kind, detail.clone(), auth }; }
+};
+
+struct ProviderAdminFormView {
+    String                      type;
+    Option<vui::svg::Picture>   icon;
+    Option<vui::TextEdit>       name, server, identity, password;
+    Vec<ProviderAuthMethod>     methods;
+    Option<ProviderAuthMethod>  auth;
+    Vec<ProviderAdminFieldView> fields;
+    bool                        settings_ready {};
+    ProviderAdminQrView         qr;
+};
+
+struct ProviderAdminVisit {
+    ProviderAdminRoute route;
+    vui::PageId        id;
+};
+
+struct ProviderAdminSnapshot {
+    ProviderAdminRoute                route {};
+    ProviderKinds                     kinds;
+    Rc<const ProviderAdminFormView>   form;
+    bool                              busy {}, onboarding {}, awaiting_provider {};
+    ProviderAdminIssue                error;
+    u64                               route_visit {};
+    Rc<const Vec<ProviderAdminVisit>> path;
+    bool                              can_navigate {};
+
+    auto ancestor(ProviderAdminVisit visit) const -> Rc<const ProviderAdminSnapshot> {
+        return rstd::rc::make_rc<ProviderAdminSnapshot>(
+                   ProviderAdminSnapshot { .route = visit.route, .kinds = kinds })
+            .to_const();
+    }
+};
+} // namespace qcm::vui_ui

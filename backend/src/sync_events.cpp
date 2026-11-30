@@ -7,6 +7,8 @@ import :provider.runtime;
 import :sync_state;
 import :protocol.message;
 import rstd.log;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using alloc::rc::make_rc;
 using alloc::rc::Rc;
 using rstd::async::AbortOnDropHandle;
@@ -215,15 +217,15 @@ auto SyncEvents::deliver(Rc<State> state, Rc<sync_event_detail::Source> source,
             (void)co_await state->sink->send_message(rstd::move(*message));
         co_return empty {};
     }
-    auto status      = Box<p_qcm::p_msg::p_model::M_ProviderSyncStatus>::make();
-    auto id          = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+    auto status      = make_wire_box<p_qcm::p_msg::p_model::M_ProviderSyncStatus>();
+    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
     id->f_value      = value.provider_id;
     status->f_id     = Some(rstd::move(id));
     status->f_state  = value.state;
     status->f_album  = value.albums;
     status->f_artist = value.artists;
     status->f_song   = value.songs;
-    auto msg         = Box<p_qcm::p_msg::M_ProviderSyncStatusMsg>::make();
+    auto msg         = make_wire_box<p_qcm::p_msg::M_ProviderSyncStatusMsg>();
     msg->f_status    = Some(rstd::move(status));
     auto populated   = co_await (*state->populate)->operator()(qcm_message(i32(), rstd::move(msg)));
     if (populated.is_err()) {

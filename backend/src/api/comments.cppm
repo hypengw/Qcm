@@ -11,6 +11,10 @@ import :db.sync.run;
 import licrypto;
 import rstd.json;
 export import rstd;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using rstd::json::Number;
 using rstd::json::Value;
 using namespace rstd::prelude;
@@ -86,58 +90,58 @@ auto comment_order_value(comment_model::CommentOrder order) -> i32 {
 namespace rstd
 {
 template<>
-struct Impl<convert::From<comment_model::CommentAuthor>, Box<CommentAuthor>> {
-    static auto from(comment_model::CommentAuthor source) -> Box<CommentAuthor> {
-        auto author          = Box<CommentAuthor>::make();
-        author->f_id         = rstd::move(source.id);
-        author->f_name       = rstd::move(source.name);
-        author->f_avatar_url = rstd::move(source.avatar_url);
+struct Impl<convert::From<comment_model::CommentAuthor>, WireBox<CommentAuthor>> {
+    static auto from(comment_model::CommentAuthor source) -> WireBox<CommentAuthor> {
+        auto author          = make_wire_box<CommentAuthor>();
+        author->f_id         = make_wire_text(source.id);
+        author->f_name       = make_wire_text(source.name);
+        author->f_avatar_url = make_wire_text(source.avatar_url);
         return author;
     }
 };
 
 template<>
 struct Impl<convert::From<comment_model::CommentQuote>,
-            Box<p_qcm::p_msg::p_model::M_CommentQuote>> {
+            WireBox<p_qcm::p_msg::p_model::M_CommentQuote>> {
     static auto from(comment_model::CommentQuote source)
-        -> Box<p_qcm::p_msg::p_model::M_CommentQuote> {
-        auto quote       = Box<p_qcm::p_msg::p_model::M_CommentQuote>::make();
-        quote->f_id      = rstd::move(source.id);
-        quote->f_author  = Some(rstd::into<Box<CommentAuthor>>(rstd::move(source.author)));
-        quote->f_content = rstd::move(source.content);
+        -> WireBox<p_qcm::p_msg::p_model::M_CommentQuote> {
+        auto quote       = make_wire_box<p_qcm::p_msg::p_model::M_CommentQuote>();
+        quote->f_id      = make_wire_text(source.id);
+        quote->f_author  = Some(rstd::into<WireBox<CommentAuthor>>(rstd::move(source.author)));
+        quote->f_content = make_wire_text(source.content);
         quote->f_deleted = source.deleted;
         return quote;
     }
 };
 
 template<>
-struct Impl<convert::From<comment_model::Comment>, Box<Comment>> {
-    static auto from(comment_model::Comment source) -> Box<Comment> {
-        auto comment           = Box<Comment>::make();
-        comment->f_id          = rstd::move(source.id);
-        comment->f_author      = Some(rstd::into<Box<CommentAuthor>>(rstd::move(source.author)));
-        comment->f_content     = rstd::move(source.content);
+struct Impl<convert::From<comment_model::Comment>, WireBox<Comment>> {
+    static auto from(comment_model::Comment source) -> WireBox<Comment> {
+        auto comment           = make_wire_box<Comment>();
+        comment->f_id          = make_wire_text(source.id);
+        comment->f_author      = Some(rstd::into<WireBox<CommentAuthor>>(rstd::move(source.author)));
+        comment->f_content     = make_wire_text(source.content);
         comment->f_time_ms     = rstd::move(source.time_ms);
         comment->f_liked       = rstd::move(source.liked);
         comment->f_like_count  = rstd::move(source.like_count);
         comment->f_reply_count = rstd::move(source.reply_count);
         comment->f_deleted     = source.deleted;
         comment->f_quote = rstd::move(source.quote).map([](comment_model::CommentQuote quote) {
-            return rstd::into<Box<p_qcm::p_msg::p_model::M_CommentQuote>>(rstd::move(quote));
+            return rstd::into<WireBox<p_qcm::p_msg::p_model::M_CommentQuote>>(rstd::move(quote));
         });
         for (auto& preview : source.previews)
-            comment->f_previews.push(rstd::into<Box<Comment>>(rstd::move(preview)));
+            comment->f_previews.push(rstd::into<WireBox<Comment>>(rstd::move(preview)));
         return comment;
     }
 };
 
 template<>
-struct Impl<convert::From<comment_model::CommentPage>, Box<CommentPage>> {
-    static auto from(comment_model::CommentPage source) -> Box<CommentPage> {
+struct Impl<convert::From<comment_model::CommentPage>, WireBox<CommentPage>> {
+    static auto from(comment_model::CommentPage source) -> WireBox<CommentPage> {
         using qcm::backend::comment_detail::comment_order_value;
-        auto page = Box<CommentPage>::make();
+        auto page = make_wire_box<CommentPage>();
         for (auto& comment : source.comments)
-            page->f_comments.push(rstd::into<Box<Comment>>(rstd::move(comment)));
+            page->f_comments.push(rstd::into<WireBox<Comment>>(rstd::move(comment)));
         page->f_order = comment_order_value(source.order);
         for (auto order : source.orders) page->f_orders.push(comment_order_value(order));
         page->f_total     = rstd::move(source.total);
@@ -153,7 +157,7 @@ namespace qcm::backend::comment_detail
 {
 auto comment_page_message(comment_model::CommentPage source, ref<str> scope,
                           const p_qcm::p_msg::M_GetCommentsReq& entry, Option<ref<str>> parent)
-    -> ProcessResult<Box<CommentPage>> {
+    -> ProcessResult<WireBox<CommentPage>> {
     Option<String> next_token;
     if (source.next_state.is_some()) {
         CommentToken token { String::make(scope),
@@ -168,8 +172,8 @@ auto comment_page_message(comment_model::CommentPage source, ref<str> scope,
         next_token =
             Some(rstd_try(rstd::json::encode(token), ProcessError::internal(rstd::move(_e))));
     }
-    auto page          = rstd::into<Box<CommentPage>>(rstd::move(source));
-    page->f_next_token = rstd::move(next_token);
+    auto page          = rstd::into<WireBox<CommentPage>>(rstd::move(source));
+    page->f_next_token = make_wire_text(next_token);
     return Ok(rstd::move(page));
 }
 } // namespace qcm::backend::comment_detail
@@ -254,12 +258,12 @@ auto call_comment_provider(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
     co_return rstd::move(result);
 }
 auto comments_result(bool supported, ref<str> scope, i64 provider_id, u64 epoch,
-                     Option<Box<CommentPage>> page) -> Box<CommentsResult> {
-    auto result         = Box<CommentsResult>::make();
+                     Option<WireBox<CommentPage>> page) -> WireBox<CommentsResult> {
+    auto result         = make_wire_box<CommentsResult>();
     result->f_supported = supported;
-    result->f_scope     = String::make(scope);
+    result->f_scope     = make_wire_text(scope);
     if (supported) {
-        auto id               = Box<p_qcm::p_msg::p_id::M_ProviderId>::make();
+        auto id               = make_wire_box<p_qcm::p_msg::p_id::M_ProviderId>();
         id->f_value           = provider_id;
         result->f_provider_id = Some(rstd::move(id));
         result->f_epoch       = epoch;
@@ -268,7 +272,7 @@ auto comments_result(bool supported, ref<str> scope, i64 provider_id, u64 epoch,
     return result;
 }
 auto unsupported_comment_replies(i32 request_id) -> QcmMessage {
-    auto rsp      = Box<p_qcm::p_msg::M_GetCommentRepliesRsp>::make();
+    auto rsp      = make_wire_box<p_qcm::p_msg::M_GetCommentRepliesRsp>();
     rsp->f_result = Some(comments_result(false, ""_str, i64(), u64(), None()));
     return qcm_message(request_id, rstd::move(rsp));
 }
@@ -281,7 +285,7 @@ auto comments_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
     auto resolved = rstd_co_try(co_await resolve_comment_target(
         db.clone(), runtime, entry.f_id, i64(entry.f_item_type.to_primitive())));
     if (resolved.is_none()) {
-        auto rsp      = Box<p_qcm::p_msg::M_GetCommentsRsp>::make();
+        auto rsp      = make_wire_box<p_qcm::p_msg::M_GetCommentsRsp>();
         rsp->f_result = Some(comments_result(false, ""_str, i64(), u64(), None()));
         co_return Ok(qcm_message(request_id, rstd::move(rsp)));
     }
@@ -306,13 +310,13 @@ auto comments_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
     auto page_content = rstd_co_try(rstd::move(loaded), comment_error);
     rstd_co_try(check_comment_scope(runtime, target, target.scope.as_str()));
     if (page_content.is_none()) {
-        auto rsp      = Box<p_qcm::p_msg::M_GetCommentsRsp>::make();
+        auto rsp      = make_wire_box<p_qcm::p_msg::M_GetCommentsRsp>();
         rsp->f_result = Some(comments_result(false, ""_str, i64(), u64(), None()));
         co_return Ok(qcm_message(request_id, rstd::move(rsp)));
     }
     auto page     = rstd_co_try(comment_detail::comment_page_message(
         rstd::move(*page_content), target.scope.as_str(), entry, None()));
-    auto rsp      = Box<p_qcm::p_msg::M_GetCommentsRsp>::make();
+    auto rsp      = make_wire_box<p_qcm::p_msg::M_GetCommentsRsp>();
     rsp->f_result = Some(comments_result(
         true, target.scope.as_str(), target.provider_id, target.epoch, Some(rstd::move(page))));
     co_return Ok(qcm_message(request_id, rstd::move(rsp)));
@@ -341,7 +345,7 @@ auto comment_replies_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
         owner,
         [native_id = target.native_id.clone(),
          item_type = target.item_type,
-         parent    = entry.f_parent_id.clone(),
+         parent    = String::make(entry.f_parent_id.as_str()),
          order,
          limit = query.f_limit,
          state = rstd::move(state)](Provider& instance, ProviderContext context) mutable {
@@ -356,7 +360,7 @@ auto comment_replies_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
     if (page_content.is_none()) co_return Ok(unsupported_comment_replies(request_id));
     auto page     = rstd_co_try(comment_detail::comment_page_message(
         rstd::move(*page_content), target.scope.as_str(), query, parent));
-    auto rsp      = Box<p_qcm::p_msg::M_GetCommentRepliesRsp>::make();
+    auto rsp      = make_wire_box<p_qcm::p_msg::M_GetCommentRepliesRsp>();
     rsp->f_result = Some(comments_result(
         true, target.scope.as_str(), target.provider_id, target.epoch, Some(rstd::move(page))));
     co_return Ok(qcm_message(request_id, rstd::move(rsp)));
@@ -381,7 +385,7 @@ auto set_comment_like_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
         owner,
         [native_id  = target.native_id.clone(),
          item_type  = target.item_type,
-         comment_id = entry.f_comment_id.clone(),
+         comment_id = String::make(entry.f_comment_id.as_str()),
          value      = entry.f_value](Provider& instance, ProviderContext context) mutable {
             return instance.set_comment_like_async(
                 rstd::move(context),
@@ -393,10 +397,10 @@ auto set_comment_like_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
     rstd_co_try(check_comment_scope(runtime, target, entry.f_scope.as_str()));
     if (reaction.liked != entry.f_value)
         co_return Err(ProcessError::internal("unexpected comment reaction"_str));
-    auto result          = Box<p_qcm::p_msg::p_model::M_CommentLikeResult>::make();
+    auto result          = make_wire_box<p_qcm::p_msg::p_model::M_CommentLikeResult>();
     result->f_liked      = reaction.liked;
     result->f_like_count = reaction.like_count;
-    auto rsp             = Box<p_qcm::p_msg::M_SetCommentLikeRsp>::make();
+    auto rsp             = make_wire_box<p_qcm::p_msg::M_SetCommentLikeRsp>();
     rsp->f_result        = Some(rstd::move(result));
     co_return Ok(qcm_message(request_id, rstd::move(rsp)));
 }

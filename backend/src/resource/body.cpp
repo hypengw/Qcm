@@ -1,6 +1,7 @@
 module;
 #include <rstd/macro.hpp>
 module qcm.backend;
+import :memory;
 import :resource.body;
 using rstd::async::coro;
 using rstd::bytes::Bytes;
@@ -32,7 +33,7 @@ struct ResourceBodyControl {
         : status(Status { .source = Some(rstd::move(source)) }) {}
     ~ResourceBodyControl() { cancel(); }
 
-    void cancel() {
+    void cancel() const {
         Option<Box<dyn<ResourceBodySource>>> source;
         {
             auto state = status.lock().unwrap();
@@ -43,7 +44,7 @@ struct ResourceBodyControl {
         (void)cancelled.send_replace(true);
         if (source.is_some()) (*source)->cancel();
     }
-    void begin_close() {
+    void begin_close() const {
         bool reading;
         {
             auto state     = status.lock().unwrap();
@@ -135,8 +136,15 @@ auto close_resource_body(Option<Arc<ResourceBodyControl>> owner) -> coro<empty> 
 }
 
 auto collect_resource_body(Option<Arc<ResourceBodyControl>> owner) -> coro<Result<Bytes, Error>> {
-    BytesMut bytes;
-    if (owner.is_none()) co_return Ok(bytes.freeze());
+    if (owner.is_none()) co_return Ok(Bytes {});
+    auto allocated = BytesMut::try_make_in(backend_memory_allocator(BackendMemoryKind::Resource));
+    if (allocated.is_err()) {
+        (*owner)->cancel();
+        (*owner)->begin_close();
+        co_await close_resource_body(Some(owner->clone()));
+        co_return Err(Error::state("resource body buffer allocation failed"_str));
+    }
+    auto bytes = rstd::move(allocated).unwrap();
     for (;;) {
         auto result = co_await read_resource_body(Some(owner->clone()));
         if (result.is_err()) {
@@ -166,20 +174,12 @@ auto collect_resource_body(Option<Arc<ResourceBodyControl>> owner) -> coro<Resul
 }
 
 struct ResourceBytesBody {
-    Mutex<Option<Bytes>> bytes;
-    explicit ResourceBytesBody(Bytes bytes): bytes(Some(rstd::move(bytes))) {}
+    Bytes bytes;
     auto next() -> coro<Result<Option<Bytes>, Error>> {
-        auto state = bytes.lock().unwrap();
-        if (state->is_none() || (*state)->is_empty()) {
-            *state = None();
-            co_return Ok(None());
-        }
-        co_return Ok(state->take());
+        if (bytes.is_empty()) co_return Ok(None());
+        co_return Ok(Some(rstd::exchange(bytes, Bytes {})));
     }
-    void cancel() {
-        auto state = bytes.lock().unwrap();
-        *state     = None();
-    }
+    void cancel() { bytes = {}; }
     auto close() -> coro<empty> {
         cancel();
         co_return empty {};
@@ -219,6 +219,6 @@ void ResourceBody::cancel() {
 }
 
 auto ResourceBody::from_bytes(Bytes bytes) -> ResourceBody {
-    return resource_body(Arc<ResourceBytesBody>::make(rstd::move(bytes)));
+    return resource_body(ResourceBytesBody { rstd::move(bytes) });
 }
 } // namespace qcm::backend::resource_cache

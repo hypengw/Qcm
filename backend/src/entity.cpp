@@ -18,6 +18,10 @@ import :model.dynamic;
 import :model.rel_song_artist;
 import :model.rel_album_artist;
 import liorm.sqlito;
+import qcm.protocol.wire;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::WireBox;
+using qcm::protocol::make_wire_box;
 using rstd::collections::BTreeMap;
 using rstd::collections::BTreeSet;
 using rstd::collections::HashMap;
@@ -79,8 +83,8 @@ auto related_artists(const ArtistRelations& relations, i64 id) -> slice<i64> {
     return artists.is_some() ? (*artists)->as_slice() : slice<i64> {};
 }
 auto read_stamp(const ProjectionSnapshot& snapshot, i64 owner)
-    -> Box<p_qcm::p_msg::p_entity::M_ReadStamp> {
-    auto stamp     = Box<p_qcm::p_msg::p_entity::M_ReadStamp>::make();
+    -> WireBox<p_qcm::p_msg::p_entity::M_ReadStamp> {
+    auto stamp     = make_wire_box<p_qcm::p_msg::p_entity::M_ReadStamp>();
     stamp->f_owner = owner;
     stamp->f_epoch = u64();
     for (const auto& epoch : snapshot.epochs.as_slice()) {
@@ -92,54 +96,54 @@ auto read_stamp(const ProjectionSnapshot& snapshot, i64 owner)
     stamp->f_revision = snapshot.revision;
     return stamp;
 }
-auto item_state(bool value) -> Box<p_qcm::p_msg::p_entity::M_ItemState> {
-    auto state        = Box<p_qcm::p_msg::p_entity::M_ItemState>::make();
+auto item_state(bool value) -> WireBox<p_qcm::p_msg::p_entity::M_ItemState> {
+    auto state        = make_wire_box<p_qcm::p_msg::p_entity::M_ItemState>();
     state->f_favorite = Some(value);
     return state;
 }
 auto removal(i64 id, p_qcm::p_msg::p_model::E_ItemType type, const ProjectionSnapshot& snapshot)
-    -> Box<p_qcm::p_msg::p_entity::M_Removal> {
-    auto result     = Box<p_qcm::p_msg::p_entity::M_Removal>::make();
+    -> WireBox<p_qcm::p_msg::p_entity::M_Removal> {
+    auto result     = make_wire_box<p_qcm::p_msg::p_entity::M_Removal>();
     result->f_id    = id;
     result->f_type  = i32(static_cast<int>(type));
     result->f_stamp = Some(read_stamp(snapshot, i64()));
     return result;
 }
 auto song_update(Song song, const ProjectionSnapshot& snapshot, i64 owner, bool favorite,
-                 slice<i64> artist_ids) -> Box<SongUpdate> {
-    auto update     = Box<SongUpdate>::make();
-    auto id         = Box<p_qcm::p_msg::p_id::M_SongId>::make();
+                 slice<i64> artist_ids) -> WireBox<SongUpdate> {
+    auto update     = make_wire_box<SongUpdate>();
+    auto id         = make_wire_box<p_qcm::p_msg::p_id::M_SongId>();
     id->f_value     = song.id;
     update->f_id    = Some(rstd::move(id));
     update->f_stamp = Some(read_stamp(snapshot, owner));
-    auto relations  = Box<p_qcm::p_msg::p_entity::M_SongRelations>::make();
-    auto album      = Box<p_qcm::p_msg::p_entity::M_AlbumLink>::make();
+    auto relations  = make_wire_box<p_qcm::p_msg::p_entity::M_SongRelations>();
+    auto album      = make_wire_box<p_qcm::p_msg::p_entity::M_AlbumLink>();
     if (song.album_id.is_some()) {
-        auto album_id     = Box<p_qcm::p_msg::p_id::M_AlbumId>::make();
+        auto album_id     = make_wire_box<p_qcm::p_msg::p_id::M_AlbumId>();
         album_id->f_value = *song.album_id;
         album->f_id       = Some(rstd::move(album_id));
     }
     relations->f_album = Some(rstd::move(album));
-    auto artists       = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+    auto artists       = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
     for (const auto& value : artist_ids) artists->f_values.push(i64(value.to_primitive()));
     relations->f_artists = Some(rstd::move(artists));
     update->f_relations  = Some(rstd::move(relations));
     update->f_state      = Some(item_state(favorite));
     update->f_fields =
-        Some(rstd::into<Box<p_qcm::p_msg::p_entity::M_SongFields>>(rstd::move(song)));
+        Some(rstd::into<WireBox<p_qcm::p_msg::p_entity::M_SongFields>>(rstd::move(song)));
     return update;
 }
 auto album_update(Album album, const ProjectionSnapshot& snapshot, i64 owner, bool favorite,
-                  slice<i64> artist_ids) -> Box<AlbumUpdate> {
-    auto update      = Box<AlbumUpdate>::make();
-    auto id          = Box<p_qcm::p_msg::p_id::M_AlbumId>::make();
+                  slice<i64> artist_ids) -> WireBox<AlbumUpdate> {
+    auto update      = make_wire_box<AlbumUpdate>();
+    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_AlbumId>();
     id->f_value      = album.id;
     update->f_id     = Some(rstd::move(id));
     update->f_stamp  = Some(read_stamp(snapshot, owner));
-    auto fields      = rstd::into<Box<p_qcm::p_msg::p_entity::M_AlbumFields>>(rstd::move(album));
+    auto fields      = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_AlbumFields>>(rstd::move(album));
     update->f_fields = Some(rstd::move(fields));
-    auto relations   = Box<p_qcm::p_msg::p_entity::M_AlbumRelations>::make();
-    auto artists     = Box<p_qcm::p_msg::p_id::M_ArtistIds>::make();
+    auto relations   = make_wire_box<p_qcm::p_msg::p_entity::M_AlbumRelations>();
+    auto artists     = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
     for (const auto& value : artist_ids) artists->f_values.push(i64(value.to_primitive()));
     relations->f_artists = Some(rstd::move(artists));
     update->f_relations  = Some(rstd::move(relations));
@@ -147,24 +151,24 @@ auto album_update(Album album, const ProjectionSnapshot& snapshot, i64 owner, bo
     return update;
 }
 auto artist_update(Artist artist, const ProjectionSnapshot& snapshot, i64 owner, bool favorite)
-    -> Box<ArtistUpdate> {
-    auto update      = Box<ArtistUpdate>::make();
-    auto id          = Box<p_qcm::p_msg::p_id::M_ArtistId>::make();
+    -> WireBox<ArtistUpdate> {
+    auto update      = make_wire_box<ArtistUpdate>();
+    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_ArtistId>();
     id->f_value      = artist.id;
     update->f_id     = Some(rstd::move(id));
     update->f_stamp  = Some(read_stamp(snapshot, owner));
-    auto fields      = rstd::into<Box<p_qcm::p_msg::p_entity::M_ArtistFields>>(rstd::move(artist));
+    auto fields      = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>>(rstd::move(artist));
     update->f_fields = Some(rstd::move(fields));
     update->f_state  = Some(item_state(favorite));
     return update;
 }
-auto mix_update(Mix mix, const ProjectionSnapshot& snapshot) -> Box<MixUpdate> {
-    auto update      = Box<MixUpdate>::make();
-    auto id          = Box<p_qcm::p_msg::p_id::M_MixId>::make();
+auto mix_update(Mix mix, const ProjectionSnapshot& snapshot) -> WireBox<MixUpdate> {
+    auto update      = make_wire_box<MixUpdate>();
+    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_MixId>();
     id->f_value      = mix.id;
     update->f_id     = Some(rstd::move(id));
     update->f_stamp  = Some(read_stamp(snapshot, i64()));
-    auto fields      = rstd::into<Box<p_qcm::p_msg::p_entity::M_MixFields>>(rstd::move(mix));
+    auto fields      = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_MixFields>>(rstd::move(mix));
     update->f_fields = Some(rstd::move(fields));
     return update;
 }
@@ -173,7 +177,7 @@ struct References {
     BTreeSet<i64> songs, albums, artists, mixes;
     auto          add(BTreeSet<i64>& list, i64 id) -> void { (void)list.insert(id); }
     template<class Ids>
-    auto add(BTreeSet<i64>& list, const Option<Box<Ids>>& ids) -> void {
+    auto add(BTreeSet<i64>& list, const Option<WireBox<Ids>>& ids) -> void {
         if (ids.is_none()) return;
         for (auto id : (*ids)->f_values.as_slice()) add(list, i64(id));
     }
@@ -279,16 +283,16 @@ auto collect_request(const p_qcm::p_msg::M_QcmMessage& request, References& refs
 
 auto qcm_entity_batch(sqlito::Transaction& db, const ProjectionSnapshot& snapshot,
                       const p_qcm::p_msg::M_QcmMessage& response,
-                      const p_qcm::p_msg::M_QcmMessage* request) -> QueryResult<Box<EntityBatch>> {
+                      const p_qcm::p_msg::M_QcmMessage* request) -> QueryResult<WireBox<EntityBatch>> {
     using namespace entity_detail;
-    auto batch        = Box<EntityBatch>::make();
+    auto batch        = make_wire_box<EntityBatch>();
     batch->f_protocol = u32(2);
-    batch->f_instance = snapshot.instance.clone();
+    batch->f_instance = make_wire_text(snapshot.instance);
     BTreeMap<i64, u64> epochs;
     for (const auto& epoch : snapshot.epochs.as_slice())
         (void)epochs.insert(rstd::get<0>(epoch), rstd::get<1>(epoch));
     for (auto epoch : epochs.iter()) {
-        auto stamp        = Box<p_qcm::p_msg::p_entity::M_ReadStamp>::make();
+        auto stamp        = make_wire_box<p_qcm::p_msg::p_entity::M_ReadStamp>();
         stamp->f_owner    = *rstd::get<0>(epoch);
         stamp->f_epoch    = *rstd::get<1>(epoch);
         stamp->f_revision = snapshot.revision;

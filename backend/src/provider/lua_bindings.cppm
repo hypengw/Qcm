@@ -4,5 +4,5 @@ import luato;
 
 export namespace qcm::backend::bindings
 {
-auto install(BindingsContextArc context, luato::State& state) -> luato::Result<rstd::empty>;
+auto install(BindingsContextHandle context, luato::State& state) -> luato::Result<rstd::empty>;
 } // namespace qcm::backend::bindings

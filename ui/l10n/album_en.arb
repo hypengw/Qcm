@@ -1,0 +1,5 @@
+{
+  "@@locale": "en",
+  "track_count": "{count, plural, one {# track} other {# tracks}}",
+  "@track_count": { "placeholders": { "count": { "type": "int" } } }
+}

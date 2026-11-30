@@ -1,0 +1,27 @@
+export module qcm.vui_ui:pages.library.page;
+import :media.actions;
+import :media.browse;
+import :pages.library;
+import :pages.library.display;
+import :pages.library.page_state;
+import rstd;
+import vui.material3;
+
+using namespace rstd::prelude;
+
+namespace cx = vui::compose;
+namespace mat = vui::material3;
+
+export namespace qcm::vui_ui
+{
+[[vui::compose]]
+auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, ActivateMedia activate,
+                       cx::Action<void(LibraryCategory)> select,
+                       cx::Action<void(LibraryOrder)> set_order, mat::ClickAction open_filter,
+                       ChangeLibraryDisplay change_display, cx::Action<void(bool)> play, bool has_scope,
+                       Option<bool> bulk_shuffle, RetryAlbumAppend retry, vui::Size size,
+                       bool compact, MediaActionsHandle actions = {},
+                       Option<OpenAlbum> play_album = {}, Option<mat::ClickAction> create_mix = {},
+                       Option<mat::ClickAction> link_mix = {}, MediaFocusTarget focus = {})
+    -> cx::Element;
+} // namespace qcm::vui_ui

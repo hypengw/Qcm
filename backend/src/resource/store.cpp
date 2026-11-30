@@ -1,6 +1,7 @@
 module;
 #include <rstd/macro.hpp>
 module qcm.backend;
+import :memory;
 import :resource.store;
 import :resource.storage;
 import :resource.schema;
@@ -53,7 +54,7 @@ struct Control {
     Atomic<bool> stop { false };
     Mutex<bool>  pending { false };
     Condvar      wake;
-    void         notify() {
+    void         notify() const {
         {
             auto guard = pending.lock().unwrap();
             *guard     = true;
@@ -212,7 +213,8 @@ auto copy_blocks(const JobSender& sender, Ticket& ticket, const Arc<Control>& co
     if (checked.is_err())
         return Err(Error::state("file verification digest unavailable"_str,
                                 rstd::move(checked).unwrap_err()));
-    auto buffer = Vec<u8>::make();
+    Vec<u8, rstd::alloc::SharedAllocator> buffer(
+        backend_memory_allocator(BackendMemoryKind::Resource));
     buffer.resize(usize(rstd::cmp::min(ticket.version.meta.geometry.block, length).to_primitive()),
                   u8());
     u64 verified {};
@@ -298,12 +300,12 @@ struct Owner {
           control(rstd::move(control)),
           materializer(None()),
           storage(None()) {}
-    auto sender_handle() -> DbResult<JobSender> {
+    auto sender_handle() const -> DbResult<JobSender> {
         auto guard = sender.lock().unwrap();
         if (guard->is_none()) return Err(Error::state("cache storage stopped"_str));
         return Ok(JobSender(**guard));
     }
-    auto stop_worker() -> DbResult<empty> {
+    auto stop_worker() const -> DbResult<empty> {
         control->stop.store(true, Ordering::Release);
         control->notify();
         Option<WorkerThread> thread;
@@ -315,7 +317,7 @@ struct Owner {
             return Err(Error::state("cache file worker failed to stop"_str));
         return Ok(empty {});
     }
-    auto join_storage() -> DbResult<empty> {
+    auto join_storage() const -> DbResult<empty> {
         {
             auto guard = sender.lock().unwrap();
             *guard     = None();

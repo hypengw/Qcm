@@ -119,7 +119,7 @@ struct LuaRunCancellation {
     Atomic<bool>                           failed { false };
     Mutex<Option<ProviderGenerationCheck>> generation { None() };
 
-    auto bind_generation(ProviderGenerationCheck check) -> Result<empty, sqlito::Error>;
+    auto bind_generation(ProviderGenerationCheck check) const -> Result<empty, sqlito::Error>;
     auto is_valid() const -> bool;
     auto check() const -> Result<empty, sqlito::Error>;
 };

@@ -8,6 +8,7 @@ import :playback;
 import liserveto;
 import :api.resource_http;
 import rstd.json;
+using alloc::rc::Rc;
 using rstd::async::coro;
 using rstd::bytes::Bytes;
 using rstd::sync::Arc;
@@ -85,34 +86,34 @@ auto playback_resolve_http_request(liserveto::Request& request)
     co_return Ok(PlaybackResolveHttpRequest { rstd::move(token), String::make(*(*uri)->as_str()) });
 }
 
-static auto playback_source_http(Arc<QcmService> service, liserveto::Request request)
+static auto playback_source_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
     auto input = rstd_co_try(co_await playback_source_http_request(request));
     auto source =
-        rstd_co_try(co_await service->playback().source(input.song_id, input.max_bitrate));
+        rstd_co_try(co_await service.get()->playback().source(input.song_id, input.max_bitrate));
     if (source.is_none()) co_return Err(ProcessError::NotFound());
     co_return Ok(json_bytes_response(playback_source_json(rstd::move(*source))));
 }
 
-static auto playback_close_http(Arc<QcmService> service, liserveto::Request request)
+static auto playback_close_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
     auto token = parameter_text(request, "token"_str);
-    service->playback().close(token.as_str());
+    service.get()->playback().close(token.as_str());
     co_return Ok(json_bytes_response(String::make("{}"_str)));
 }
 
-static auto playback_touch_http(Arc<QcmService> service, liserveto::Request request)
+static auto playback_touch_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
     auto token = parameter_text(request, "token"_str);
-    if (! service->playback().touch(token.as_str())) co_return Err(ProcessError::NotFound());
+    if (! service.get()->playback().touch(token.as_str())) co_return Err(ProcessError::NotFound());
     co_return Ok(json_bytes_response(String::make("{}"_str)));
 }
 
-static auto playback_resolve_http(Arc<QcmService> service, liserveto::Request request)
+static auto playback_resolve_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
     auto input = rstd_co_try(co_await playback_resolve_http_request(request));
     auto url   = rstd_co_try(
-        co_await service->playback().resolve(rstd::move(input.token), rstd::move(input.uri)));
+        co_await service.get()->playback().resolve(rstd::move(input.token), rstd::move(input.uri)));
     if (url.is_none()) co_return Err(ProcessError::NotFound());
     auto encoded = rstd::json::to_string(rstd::json::Value::String(rstd::move(*url)));
     co_return Ok(json_bytes_response(rstd::format("{{\"url\":{}}}", encoded.as_str())));
@@ -156,22 +157,23 @@ auto playback_resource_http_request(const liserveto::Request& request)
                                             method == "HEAD"_str });
 }
 
-static auto playback_resource_http(Arc<QcmService> service, liserveto::Request request)
+static auto playback_resource_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
     auto input    = rstd_co_try(playback_resource_http_request(request));
     auto headers  = resource_request_headers(request);
-    auto delivery = rstd_co_try(co_await service->resolve_playback_async(rstd::move(input.token),
-                                                                         input.index,
-                                                                         rstd::move(input.path),
-                                                                         rstd::move(input.query),
-                                                                         rstd::move(headers)));
+    auto delivery =
+        rstd_co_try(co_await service.get()->resolve_playback_async(rstd::move(input.token),
+                                                                   input.index,
+                                                                   rstd::move(input.path),
+                                                                   rstd::move(input.query),
+                                                                   rstd::move(headers)));
     if (delivery.is_none()) co_return Err(ProcessError::NotFound());
     auto response = rstd_co_try(resource_response(rstd::move(*delivery)));
     if (input.head) response.body = liserveto::Body {};
     co_return Ok(rstd::move(response));
 }
 
-auto install_playback_http_routes(liserveto::Router& router, Arc<QcmService> service) -> void {
+auto install_playback_http_routes(liserveto::Router& router, Rc<QcmService> service) -> void {
     router
         .post("/playback/source/Song/{id}"_str,
               qcm_http_endpoint([service = service.clone()](liserveto::Request request) {

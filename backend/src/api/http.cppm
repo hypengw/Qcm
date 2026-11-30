@@ -4,6 +4,7 @@ import :event;
 import liserveto;
 import liproto;
 import rstd;
+using alloc::rc::Rc;
 using rstd::async::coro;
 using rstd::sync::Arc;
 using namespace rstd::prelude;
@@ -32,8 +33,7 @@ auto qcm_http_endpoint(Handler handler) -> liserveto::Endpoint {
     });
 }
 
-auto qcm_encode(const QcmMessage& message) -> Result<Vec<u8>, liproto::Error>;
-auto qcm_http_dispatch(Arc<QcmService> service, Arc<SessionRegistry> sessions,
+auto qcm_http_dispatch(Rc<QcmService> service, Arc<SessionRegistry> sessions,
                        liserveto::Endpoint routes) -> liserveto::Endpoint;
 auto parameter_text(const liserveto::Request& request, ref<str> name) -> String;
 auto parse_i64(ref<str> text) -> Option<i64>;

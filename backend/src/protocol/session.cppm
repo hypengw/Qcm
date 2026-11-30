@@ -41,7 +41,7 @@ public:
     }
     auto handshake() const -> rstd::async::MutexLock<empty> { return handshake_.lock(); }
     // Call only after the handshake response has been accepted by the transport.
-    auto complete_handshake() -> ProcessResult<bool> {
+    auto complete_handshake() const -> ProcessResult<bool> {
         auto previous = ProtocolState::Waiting;
         if (state_.compare_exchange_strong(
                 previous, ProtocolState::Ready, Ordering::AcqRel, Ordering::Acquire))
@@ -49,6 +49,6 @@ public:
         if (previous == ProtocolState::Closed) return Err(ProcessError::ProtocolNotReady());
         return Ok(false);
     }
-    void close() { state_.store(ProtocolState::Closed, Ordering::Release); }
+    void close() const { state_.store(ProtocolState::Closed, Ordering::Release); }
 };
 } // namespace qcm::backend

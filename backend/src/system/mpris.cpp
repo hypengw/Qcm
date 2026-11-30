@@ -5,6 +5,8 @@ import rstd;
 import dbusto;
 import proto.p_message;
 import qcm.backend.player.integration;
+import qcm.protocol.wire;
+using qcm::protocol::copy_wire_texts;
 
 using alloc::rc::make_rc;
 using alloc::rc::Rc;
@@ -87,21 +89,21 @@ auto MprisModel::metadata() const -> dbusto::PropertyMap {
         result.insert(String::make("mpris:length"_str), dbusto::Value::Int64(duration()));
     if (! state_->f_title.is_empty())
         result.insert(String::make("xesam:title"_str),
-                      dbusto::Value::Text(state_->f_title.clone()));
+                      dbusto::Value::Text(String::make(state_->f_title.as_str())));
     if (! state_->f_album.is_empty())
         result.insert(String::make("xesam:album"_str),
-                      dbusto::Value::Text(state_->f_album.clone()));
+                      dbusto::Value::Text(String::make(state_->f_album.as_str())));
     if (! state_->f_artists.is_empty())
         result.insert(String::make("xesam:artist"_str),
-                      dbusto::Codec<Vec<String>>::encode(state_->f_artists.clone()));
+                      dbusto::Codec<Vec<String>>::encode(copy_wire_texts(state_->f_artists.as_slice())));
     if (! state_->f_album_artists.is_empty())
         result.insert(String::make("xesam:albumArtist"_str),
-                      dbusto::Codec<Vec<String>>::encode(state_->f_album_artists.clone()));
+                      dbusto::Codec<Vec<String>>::encode(copy_wire_texts(state_->f_album_artists.as_slice())));
     if (! state_->f_art_url.is_empty())
         result.insert(String::make("mpris:artUrl"_str),
-                      dbusto::Value::Text(state_->f_art_url.clone()));
+                      dbusto::Value::Text(String::make(state_->f_art_url.as_str())));
     if (! state_->f_source.is_empty())
-        result.insert(String::make("xesam:url"_str), dbusto::Value::Text(state_->f_source.clone()));
+        result.insert(String::make("xesam:url"_str), dbusto::Value::Text(String::make(state_->f_source.as_str())));
     return result;
 }
 

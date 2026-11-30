@@ -6,7 +6,9 @@ import :api.http;
 import :service;
 import :model.item;
 import :resource.policy;
+import qcm.protocol.wire;
 import rstd.log;
+using alloc::rc::Rc;
 using rstd::async::coro;
 using rstd::async::CoroFuture;
 using rstd::bytes::Bytes;
@@ -94,34 +96,45 @@ auto resource_response(resource_cache::ResourceDelivery delivery) -> HttpRespons
     return Ok(resource_response(rstd::move(response)));
 }
 
-auto resource_file_lease_http(Arc<QcmService> service, liserveto::Request request)
+auto resource_file_lease_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
-    auto response =
-        co_await service->file_lease_response(request.head().line.method.as_str(),
-                                              request.head().line.resource.escaped_path.as_str(),
-                                              request.head().headers);
+    auto response = co_await service.get()->file_lease_response(
+        request.head().line.method.as_str(),
+        request.head().line.resource.escaped_path.as_str(),
+        request.head().headers);
     if (response.is_none()) co_return Err(ProcessError::NotFound());
     co_return Ok(resource_response(rstd::move(*response)));
 }
 
-auto image_http(Arc<QcmService> service, liserveto::Request request) -> coro<HttpResponseResult> {
+auto image_http(Rc<QcmService> service, liserveto::Request request) -> coro<HttpResponseResult> {
     auto item_type  = parameter_text(request, "item_type"_str);
     auto image_type = parameter_text(request, "image_type"_str);
     auto id_text    = parameter_text(request, "id"_str);
     auto id         = parse_i64(id_text.as_str());
     if (id.is_none()) co_return Err(ProcessError::NotFound());
+    const auto partition_header = qcm::protocol::image_cache_partition_header;
+    Option<ref<str>> partition;
+    if (request.head().headers.contains(partition_header)) {
+        auto value = request.head().headers.get_unique_text(partition_header);
+        partition = Some(value.is_ok() && *value ? **value : ""_str);
+    }
     auto headers = resource_request_headers(request);
-    auto plan    = rstd_co_try(co_await service->image_resource_plan(
-        *id, item_type.as_str(), image_type.as_str(), headers));
+    auto plan    = rstd_co_try(co_await service.get()->image_resource_plan(
+        *id, item_type.as_str(), image_type.as_str(), headers, partition));
     if (plan.is_none()) co_return Err(ProcessError::NotFound());
-    auto delivery = rstd_co_try(
-        co_await service->object_resource(rstd::move(*plan), rstd::move(headers)), [](auto error) {
+    const auto mismatch = plan->partition_mismatch;
+    auto       delivery = rstd_co_try(
+        co_await service.get()->object_resource(rstd::move(plan->provider), rstd::move(headers)),
+        [](auto error) {
             return ProcessError::from_resource(rstd::move(error));
         });
-    co_return resource_response(rstd::move(delivery));
+    auto response = rstd_co_try(resource_response(rstd::move(delivery)));
+    if (mismatch || (partition && ! service.get()->image_cache_partition_matches(*partition)))
+        (void)response.head.headers.set("cache-control"_str, "no-store"_str);
+    co_return Ok(rstd::move(response));
 }
 
-auto audio_http(Arc<QcmService> service, liserveto::Request request) -> coro<HttpResponseResult> {
+auto audio_http(Rc<QcmService> service, liserveto::Request request) -> coro<HttpResponseResult> {
     auto item_type = parameter_text(request, "item_type"_str);
     auto type      = rstd::from_str<ItemType>(item_type.as_str()).ok();
     if (type.is_none()) co_return Err(ProcessError::NoSuchItemType(rstd::move(item_type)));
@@ -131,17 +144,17 @@ auto audio_http(Arc<QcmService> service, liserveto::Request request) -> coro<Htt
     auto id      = parse_i64(id_text.as_str());
     if (id.is_none()) co_return Err(ProcessError::NotFound());
     auto headers  = resource_request_headers(request);
-    auto prepared = rstd_co_try(co_await service->audio_resource_plan(*id, headers));
+    auto prepared = rstd_co_try(co_await service.get()->audio_resource_plan(*id, headers));
     if (prepared.is_none()) co_return Err(ProcessError::NotFound());
-    auto delivery =
-        rstd_co_try(co_await service->object_resource(rstd::move(*prepared), rstd::move(headers)),
-                    [](auto error) {
-                        return ProcessError::from_resource(rstd::move(error));
-                    });
+    auto delivery = rstd_co_try(
+        co_await service.get()->object_resource(rstd::move(*prepared), rstd::move(headers)),
+        [](auto error) {
+            return ProcessError::from_resource(rstd::move(error));
+        });
     co_return resource_response(rstd::move(delivery));
 }
 
-auto install_resource_http_routes(liserveto::Router& router, Arc<QcmService> service) -> void {
+auto install_resource_http_routes(liserveto::Router& router, Rc<QcmService> service) -> void {
     router
         .mount("/resource-file-leases"_str,
                qcm_http_endpoint([service = service.clone()](liserveto::Request request) {
@@ -162,10 +175,10 @@ auto install_resource_http_routes(liserveto::Router& router, Arc<QcmService> ser
         .unwrap();
 }
 
-auto dispatch_resource_http(Arc<QcmService> service, liserveto::Endpoint next,
+auto dispatch_resource_http(Rc<QcmService> service, liserveto::Endpoint next,
                             liserveto::Request request) -> coro<liserveto::ResponseResult> {
     if (request.head().line.method.as_str() == "POST"_str) {
-        auto response = co_await service->file_lease_response(
+        auto response = co_await service.get()->file_lease_response(
             request.head().line.method.as_str(),
             request.head().line.resource.escaped_path.as_str(),
             request.head().headers);
@@ -174,7 +187,7 @@ auto dispatch_resource_http(Arc<QcmService> service, liserveto::Endpoint next,
     co_return co_await next.call(rstd::move(request));
 }
 
-auto resource_http_dispatch(Arc<QcmService> service, liserveto::Endpoint next)
+auto resource_http_dispatch(Rc<QcmService> service, liserveto::Endpoint next)
     -> liserveto::Endpoint {
     return liserveto::Endpoint::make(
         [service = rstd::move(service), next = rstd::move(next)](liserveto::Request request) {
