@@ -21,7 +21,6 @@ enum class StartupStage
     Segments,
     Packs,
     Directory,
-    Eviction,
     Count
 };
 inline constexpr ref<str> STARTUP_LABELS[] = {
@@ -38,7 +37,6 @@ inline constexpr ref<str> STARTUP_LABELS[] = {
     "resource.recover.segments"_str,
     "resource.recover.packs"_str,
     "resource.recover.directory"_str,
-    "resource.recover.evict"_str,
 };
 static_assert(sizeof(STARTUP_LABELS) / sizeof(STARTUP_LABELS[0]) ==
               static_cast<rstd::size_t>(StartupStage::Count));

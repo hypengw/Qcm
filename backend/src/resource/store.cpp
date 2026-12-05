@@ -130,10 +130,28 @@ auto storage_worker(PathBuf root, JobReceiver receiver, Arc<Control> control,
         trace.finish("ready"_str);
         (void)ready.send(Ok(empty {}));
         for (;;) {
+            if (auto deadline = storage.maintenance.deadline();
+                deadline.is_some() && rstd::time::Instant::now() >= *deadline) {
+                if (auto maintained = storage.maintain(); maintained.is_err())
+                    rstd::log::warn("cache maintenance deferred: {}",
+                                    rstd::move(maintained).unwrap_err());
+                control->notify();
+            }
+            if (storage.build_retry_at.is_some() &&
+                rstd::time::Instant::now() >= *storage.build_retry_at) {
+                storage.build_retry_at = None();
+                control->notify();
+            }
             storage.cleanup_garbage();
             auto job = [&]() -> Result<Job, RecvTimeoutError> {
-                if (auto deadline = storage.cleanup_deadline())
-                    return receiver.recv_deadline(*deadline);
+                auto deadline = storage.maintenance.deadline();
+                if (auto retry = storage.build_retry_at;
+                    retry.is_some() && (deadline.is_none() || *retry < *deadline))
+                    deadline = retry;
+                if (auto cleanup = storage.cleanup_deadline();
+                    cleanup.is_some() && (deadline.is_none() || *cleanup < *deadline))
+                    deadline = cleanup;
+                if (deadline.is_some()) return receiver.recv_deadline(*deadline);
                 return receiver.recv().map_err([](auto) {
                     return RecvTimeoutError::Disconnected;
                 });
@@ -254,10 +272,9 @@ auto worker(JobSender sender, Arc<Control> control) -> empty {
         bool rescan {};
         {
             auto pending = control->pending.lock().unwrap();
-            (void)control->wake.wait_timeout_while(
-                pending, rstd::time::Duration::from_secs(u64(1)), [&](bool ready) {
-                    return ! ready && ! control->stop.load(Ordering::Acquire);
-                });
+            control->wake.wait_while(pending, [&](bool ready) {
+                return ! ready && ! control->stop.load(Ordering::Acquire);
+            });
             rescan   = *pending;
             *pending = false;
         }
@@ -374,6 +391,7 @@ auto Store::write_object(Storage& storage, ObjectMetadata meta, slice<u8> bytes,
     if (! valid->operator()()) {
         rstd_try(
             storage.db.execute(store_detail::delete_object, parameter("key"_str, key.as_str())));
+        storage.maintenance.request();
         return Err(Error::invalidated());
     }
     return result;
@@ -540,6 +558,7 @@ auto Store::checkpoint() const -> StorageFuture<empty> {
 auto Store::retire(Version version) const -> StorageFuture<empty> {
     return call([version = rstd::move(version)](Storage& s) -> DbResult<empty> {
         rstd_try(s.db.execute(store_detail::retire_version, parameter("id"_str, version.id)));
+        s.maintenance.request();
         return Ok(empty {});
     });
 }
@@ -555,6 +574,7 @@ auto Store::object(String key) const -> StorageFuture<Option<Object>> {
 auto Store::remove_object(String key) const -> StorageFuture<empty> {
     return call([key = rstd::move(key)](Storage& s) -> DbResult<empty> {
         rstd_try(s.db.execute(store_detail::delete_object, parameter("key"_str, key.as_str())));
+        s.maintenance.request();
         return Ok(empty {});
     });
 }
@@ -603,7 +623,8 @@ auto Store::release_file(String token, String client) const -> StorageFuture<emp
             rstd_try(s.db.execute(store_detail::release_lease,
                                   parameter("token"_str, token.as_str()),
                                   parameter("client"_str, client.as_str())));
-            return s.evict(u64());
+            s.maintenance.request();
+            return Ok(empty {});
         });
 }
 } // namespace qcm::backend::resource_cache

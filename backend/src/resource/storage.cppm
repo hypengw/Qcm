@@ -32,6 +32,15 @@ struct PendingRemoval {
     Instant after;
     u64     retry_seconds {};
 };
+class MaintenanceSchedule {
+    Option<Instant> periodic_, requested_;
+
+public:
+    void start(Instant now = Instant::now());
+    void request(Instant now = Instant::now());
+    auto deadline() const -> Option<Instant>;
+    auto take_due(Instant now = Instant::now()) -> bool;
+};
 struct Ticket {
     Version version;
     File    file;
@@ -64,24 +73,25 @@ auto encode_object_metadata(const ObjectMetadata&) -> DbResult<String>;
 auto decode_object_metadata(ref<str>) -> DbResult<ObjectMetadata>;
 
 struct Storage {
-    Database                                  db;
-    PathBuf                                   root;
-    HashMap<i64, Resident>                    versions;
-    u64                                       capacity { CAPACITY };
-    HashMap<SegmentKey, Weak<empty>>          pins;
-    u64                                       segment_clock {};
-    bool                                      stopped {};
-    HashMap<String, tuple<u64, ResourceKind>> sizes;
-    Option<Build>                             building;
-    i64                                       scan_cursor {};
-    u64                                       clock {};
-    bool                                      clock_uncertain {};
-    rstd::time::Instant                       started { rstd::time::Instant::now() };
-    bool                                      files_enabled { true };
-    Option<rstd::time::Instant>               restart_grace;
-    HashMap<String, PendingRemoval>           garbage;
-    Option<Instant>                           cleanup_at;
-    File                                      owner;
+    Database                         db;
+    PathBuf                          root;
+    HashMap<i64, Resident>           versions;
+    u64                              capacity { CAPACITY };
+    HashMap<SegmentKey, Weak<empty>> pins;
+    u64                              segment_clock {};
+    bool                             stopped {};
+    MaintenanceSchedule              maintenance;
+    Option<Build>                    building;
+    i64                              scan_cursor {};
+    Option<Instant>                  build_retry_at;
+    u64                              clock {};
+    bool                             clock_uncertain {};
+    rstd::time::Instant              started { rstd::time::Instant::now() };
+    bool                             files_enabled { true };
+    Option<rstd::time::Instant>      restart_grace;
+    HashMap<String, PendingRemoval>  garbage;
+    Option<Instant>                  cleanup_at;
+    File                             owner;
     Storage(PathBuf path, File lock);
     Storage(Storage&&) = default;
     static auto open(sqlito::Connection&, PathBuf, File, StartupTrace&) -> DbResult<Storage>;
@@ -103,7 +113,11 @@ struct Storage {
     auto        reserve_index(usize) -> DbResult<empty>;
     auto        erase_version(i64) -> DbResult<empty>;
     auto        usage() -> DbResult<Usage>;
+    void        record_file(String, u64, ResourceKind);
+    void        forget_file(ref<str>);
+    auto        maintain(Instant now = Instant::now()) -> DbResult<empty>;
     auto        evict(u64) -> DbResult<empty>;
+    auto        reserve_space(u64) -> DbResult<empty>;
     auto        restore_segment_clock() -> DbResult<empty>;
     auto        segment_tick() -> u64;
     auto        pin_segments(i64, Range) -> Window;
@@ -124,6 +138,7 @@ struct Storage {
     auto        check_build(i64) -> DbResult<empty>;
     auto        publish_file(Version, array<u8, 32>) -> DbResult<empty>;
     auto        defer_build(i64) -> DbResult<empty>;
+    auto        refresh_build_retry() -> DbResult<empty>;
     auto        finish_failed(i64) -> DbResult<empty>;
     void        defer_remove(String);
     auto        remove_managed(ref<str>, Instant now = Instant::now()) -> DbResult<empty>;
@@ -143,5 +158,9 @@ struct Storage {
     auto        retain_packs(HashMap<String, ResourceKind>&) -> DbResult<empty>;
     auto        evict_packs(u64) -> DbResult<empty>;
     auto        invalidate_packs(i64) -> DbResult<empty>;
+
+private:
+    HashMap<String, tuple<u64, ResourceKind>> sizes_;
+    Usage                                     file_usage_;
 };
 } // namespace qcm::backend::resource_cache

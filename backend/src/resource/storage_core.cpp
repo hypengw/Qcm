@@ -238,6 +238,7 @@ auto Storage::open(sqlito::Connection& connection, PathBuf root, File owner, Sta
     rstd_try(trace.measure(StartupStage::Recovery, [&] {
         return store.recover(trace);
     }));
+    store.maintenance.start();
     return Ok(rstd::move(store));
 }
 auto Storage::path(ref<str> generation) const -> PathBuf {
@@ -306,24 +307,19 @@ auto Storage::recover(StartupTrace& trace) -> DbResult<empty> {
             auto kind = retained.get(String::make(*name));
             if (kind.is_some()) {
                 ++retained_files;
-                sizes.insert(String::make(*name),
-                             { rstd_try(allocated(entry.path().as_path())), **kind });
+                record_file(
+                    String::make(*name), rstd_try(allocated(entry.path().as_path())), **kind);
             } else if (managed_file_name(*name) || managed_segment_name(*name) ||
                        managed_pack_name(*name)) {
                 ++orphan_files;
-                sizes.insert(String::make(*name),
-                             { rstd_try(allocated(entry.path().as_path())), ResourceKind::Image });
+                record_file(String::make(*name),
+                            rstd_try(allocated(entry.path().as_path())),
+                            ResourceKind::Image);
                 if (auto cleanup = remove_managed(*name); cleanup.is_err())
                     rstd::log::warn("cache cleanup deferred: {}", rstd::move(cleanup).unwrap_err());
             }
         }
     }
-    if (auto cleanup = trace.measure(StartupStage::Eviction,
-                                     [&] {
-                                         return evict(u64());
-                                     });
-        cleanup.is_err())
-        rstd::log::warn("cache recovery over budget: {}", rstd::move(cleanup).unwrap_err());
     rstd::log::debug(rstd::log::Target { "qcm.startup"_str },
                      "resource recovery versions={} leased={} invalid={} segment_files={} "
                      "pack_files={} entries={} retained_files={} orphan_files={}",
@@ -387,8 +383,9 @@ auto Storage::load(i64 id) -> DbResult<Resident*> {
         index      = Some(rstd_try(Index::load(meta.geometry, rstd::move(bytes), slots)));
         rstd_try(file.set_len(HEADER_LEN + slots * meta.geometry.block));
     }
-    sizes.insert(rstd::format("{}.{}", meta.generation, plain ? "ok"_str : "data"_str),
-                 { rstd_try(allocated(file)), meta.kind });
+    record_file(rstd::format("{}.{}", meta.generation, plain ? "ok"_str : "data"_str),
+                rstd_try(allocated(file)),
+                meta.kind);
     versions.insert(id,
                     Resident { rstd::move(meta),
                                rstd::move(*index),
@@ -433,7 +430,7 @@ auto Storage::create_layout(Metadata meta) -> DbResult<Version> {
     rstd_try(reserve_index(usize(meta.geometry.count().to_primitive()) * ENTRY_LEN));
     Option<File> file;
     if (meta.layout.segment_bytes().is_none()) {
-        rstd_try(evict(u64(4096)));
+        rstd_try(reserve_space(u64(4096)));
         auto options = File::options();
         options.read(true).write(true).create_new(true).mode(u32(0600));
         file = Some(rstd_try(options.open(path(meta.generation.as_str()).as_path())));
@@ -442,8 +439,8 @@ auto Storage::create_layout(Metadata meta) -> DbResult<Version> {
         rstd_try(file->write_all_at(header.as_slice(), u64()));
         rstd_try(file->sync_all());
         rstd_try(sync_directory(root.as_path()));
-        sizes.insert(rstd::format("{}.data", meta.generation),
-                     { rstd_try(allocated(*file)), meta.kind });
+        record_file(
+            rstd::format("{}.data", meta.generation), rstd_try(allocated(*file)), meta.kind);
     }
     auto index    = Index::make(meta.geometry);
     auto encoded  = rstd_try(encode_metadata(meta));
@@ -508,9 +505,9 @@ auto Storage::write(i64 id, const Blocks& blocks) -> DbResult<CommitOutcome> {
     }
     auto result = write_data(id, blocks);
     value       = rstd_try(load(id));
-    sizes.insert(
-        rstd::format("{}.{}", value->meta.generation, value->plain ? "ok"_str : "data"_str),
-        { rstd_try(allocated(*value->file)), value->meta.kind });
+    record_file(rstd::format("{}.{}", value->meta.generation, value->plain ? "ok"_str : "data"_str),
+                rstd_try(allocated(*value->file)),
+                value->meta.kind);
     if (result.is_err()) return Err(rstd::move(result).unwrap_err());
     bool complete = value->index.is_committed() && value->index.complete();
     return Ok(CommitOutcome { complete, complete && ! was_complete });
@@ -530,7 +527,7 @@ auto Storage::write_data(i64 id, const Blocks& blocks) -> DbResult<empty> {
     u64 required {};
     for (const auto& block : blocks)
         if (value->index.get(rstd::get<0>(block)).is_none()) required += value->meta.geometry.block;
-    rstd_try(evict(required));
+    rstd_try(reserve_space(required));
     value = rstd_try(load(id));
     Vec<tuple<u64, u32, const Bytes*>> appended;
     for (const auto& block : blocks) {
@@ -614,7 +611,8 @@ auto Storage::invalidate(i64 provider) -> DbResult<empty> {
         }
     }
     rstd_try(db.execute(core_queries::invalidate_provider, parameter("provider"_str, provider)));
-    return evict(u64());
+    maintenance.request();
+    return Ok(empty {});
 }
 auto Storage::reserve_index(usize required) -> DbResult<empty> {
     for (;;) {
@@ -669,15 +667,27 @@ auto Storage::erase_version(i64 id) -> DbResult<empty> {
                           parameter("id"_str, id));
     });
 }
-auto Storage::usage() -> DbResult<Usage> {
-    Usage result;
-    for (auto entry : sizes.iter()) {
-        const auto& size = *rstd::get<1>(entry);
-        if (rstd::get<1>(size) == ResourceKind::Audio)
-            result.audio += rstd::get<0>(size);
-        else
-            result.image += rstd::get<0>(size);
+void Storage::record_file(String name, u64 bytes, ResourceKind kind) {
+    auto old = sizes_.insert(rstd::move(name), { bytes, kind });
+    if (old.is_some()) {
+        auto& total =
+            rstd::get<1>(*old) == ResourceKind::Audio ? file_usage_.audio : file_usage_.image;
+        total -= rstd::get<0>(*old);
     }
+    auto& total = kind == ResourceKind::Audio ? file_usage_.audio : file_usage_.image;
+    total += bytes;
+    if (old.is_none() || rstd::get<0>(*old) != bytes || rstd::get<1>(*old) != kind)
+        maintenance.request();
+}
+void Storage::forget_file(ref<str> name) {
+    if (auto old = sizes_.remove(name)) {
+        auto& total =
+            rstd::get<1>(*old) == ResourceKind::Audio ? file_usage_.audio : file_usage_.image;
+        total -= rstd::get<0>(*old);
+    }
+}
+auto Storage::usage() -> DbResult<Usage> {
+    auto result = file_usage_;
     for (auto suffix : array<ref<str>, 3> { ""_str, "-wal"_str, "-shm"_str }) {
         auto path = root.join(rstd::format("meta.sqlite{}", suffix).as_str());
         auto meta = rstd::fs::metadata(path.as_path());
@@ -690,6 +700,16 @@ auto Storage::usage() -> DbResult<Usage> {
         }
     }
     return Ok(result);
+}
+auto Storage::reserve_space(u64 required) -> DbResult<empty> {
+    const auto current     = rstd_try(usage());
+    auto       reservation = required;
+    if (building.is_some()) reservation = reservation.saturating_add(building->remaining);
+    if (current.image.saturating_add(current.audio)
+            .saturating_add(current.metadata)
+            .saturating_add(reservation) <= capacity)
+        return Ok(empty {});
+    return evict(required);
 }
 auto Storage::evict(u64 required) -> DbResult<empty> {
     if (building.is_some()) required = required.saturating_add(building->remaining);

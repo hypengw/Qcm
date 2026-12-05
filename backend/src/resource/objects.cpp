@@ -160,13 +160,15 @@ inline constexpr auto retained_packs      = q::compile([](q::QueryBuilder& b) {
                 pack.col<&PackRecord::deleting>())
         .from(pack.source());
 });
+template<bool Over>
 inline constexpr auto eviction_candidates = q::compile([](q::QueryBuilder& b) {
-    auto pack = b.use(cache_db::schema).table<PackRecord>();
-    return pack_candidate_projection
-        .select(b, pack.col<&PackRecord::token>(), pack.col<&PackRecord::deleting>())
-        .from(pack.source())
-        .order_by(pack.col<&PackRecord::deleting>().desc(),
-                  pack.col<&PackRecord::last_use>().asc());
+    auto pack   = b.use(cache_db::schema).table<PackRecord>();
+    auto result = pack_candidate_projection
+                      .select(b, pack.col<&PackRecord::token>(), pack.col<&PackRecord::deleting>())
+                      .from(pack.source());
+    if constexpr (! Over) result = result.where(pack.col<&PackRecord::deleting>() != b.integer(0));
+    return result.order_by(pack.col<&PackRecord::deleting>().desc(),
+                           pack.col<&PackRecord::last_use>().asc());
 });
 inline constexpr auto provider_packs      = q::compile([](q::QueryBuilder& b) {
     auto pack = b.use(cache_db::schema).table<PackRecord>();
@@ -233,7 +235,7 @@ auto Storage::object(ref<str> key) -> DbResult<Option<Object>> {
 auto Storage::put_object(ObjectMetadata meta, slice<u8> bytes) -> DbResult<empty> {
     if (meta.length != u64(bytes.len().to_primitive()) || meta.length > MAX_OBJECT)
         return Err(Error::state("object admission limit"_str));
-    rstd_try(evict(objects_detail::reservation(meta.length)));
+    rstd_try(reserve_space(objects_detail::reservation(meta.length)));
     Option<tuple<String, u64>> existing;
     {
         auto row        = rstd_try(db.query(objects_detail::append_pack,
@@ -272,8 +274,8 @@ auto Storage::put_object(ObjectMetadata meta, slice<u8> bytes) -> DbResult<empty
         else
             rstd::log::warn("pack allocation query failed: {}",
                             rstd::move(allocation).unwrap_err());
-        sizes.insert(objects_detail::name(pack_token.as_str()),
-                     { allocation_bytes, ResourceKind::Audio });
+        record_file(
+            objects_detail::name(pack_token.as_str()), allocation_bytes, ResourceKind::Audio);
         if (created.is_err()) {
             if (auto cleanup = remove_managed(objects_detail::name(pack_token.as_str()).as_str());
                 cleanup.is_err())
@@ -309,8 +311,9 @@ auto Storage::put_object(ObjectMetadata meta, slice<u8> bytes) -> DbResult<empty
     if (result.is_err())
         if (auto rollback = pack.recover(offset); rollback.is_err())
             rstd::log::warn("pack append rollback deferred: {}", rstd::move(rollback).unwrap_err());
-    sizes.insert(objects_detail::name(pack_token.as_str()),
-                 { rstd_try(allocated(path.as_path())), ResourceKind::Audio });
+    record_file(objects_detail::name(pack_token.as_str()),
+                rstd_try(allocated(path.as_path())),
+                ResourceKind::Audio);
     return result;
 }
 auto Storage::delete_pack(ref<str> pack_token) -> DbResult<empty> {
@@ -363,7 +366,12 @@ auto Storage::retain_packs(HashMap<String, ResourceKind>& retained) -> DbResult<
 auto Storage::evict_packs(u64 required) -> DbResult<empty> {
     Vec<objects_detail::PackCandidateRow> packs;
     {
-        auto rows = rstd_try(db.query(objects_detail::eviction_candidates));
+        auto       used = rstd_try(usage());
+        const bool over = used.audio.saturating_add(used.image)
+                              .saturating_add(used.metadata)
+                              .saturating_add(required) > capacity;
+        auto       rows = rstd_try(db.query(over ? objects_detail::eviction_candidates<true>
+                                                 : objects_detail::eviction_candidates<false>));
         packs = rstd_try(liorm::sqlito::all_rows(rows, objects_detail::pack_candidate_projection));
     }
     for (const auto& descriptor : packs) {
@@ -387,8 +395,13 @@ auto Storage::invalidate_packs(i64 provider) -> DbResult<empty> {
         for (auto& value : values) tokens.push(rstd::move(rstd::get<0>(value)));
     }
     for (const auto& pack_token : tokens)
-        if (auto cleanup = delete_pack(pack_token.as_str()); cleanup.is_err())
-            rstd::log::warn("pack invalidation deferred: {}", rstd::move(cleanup).unwrap_err());
+        rstd_try(db.atomic([&]() -> DbResult<empty> {
+            rstd_try(db.execute(objects_detail::delete_pack_objects,
+                                parameter("token"_str, pack_token.as_str())));
+            return Ok(rstd_try(db.execute(objects_detail::mark_pack_deleting,
+                                          parameter("token"_str, pack_token.as_str()))));
+        }));
+    maintenance.request();
     return Ok(empty {});
 }
 } // namespace qcm::backend::resource_cache

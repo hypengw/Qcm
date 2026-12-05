@@ -49,7 +49,7 @@ inline constexpr liorm::RecordProjection<
     &EvictionCandidateRow::deleting, &EvictionCandidateRow::obsolete>
     eviction_candidate_projection;
 template<class Record>
-inline constexpr auto last_use            = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto last_use          = q::compile([](q::QueryBuilder& b) {
     auto table = b.use(cache_db::schema).table<Record>();
     return b
         .select(b.function(q::Function::Coalesce,
@@ -57,7 +57,7 @@ inline constexpr auto last_use            = q::compile([](q::QueryBuilder& b) {
                            b.integer(0)))
         .from(table.source());
 });
-inline constexpr auto segment             = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto segment           = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return segment_projection
         .select(b,
@@ -68,7 +68,7 @@ inline constexpr auto segment             = q::compile([](q::QueryBuilder& b) {
         .where((segment.col<&SegmentRecord::version_id>() == b.param<i64>("id"_str)) &&
                (segment.col<&SegmentRecord::number>() == b.param<i64>("number"_str)));
 });
-inline constexpr auto retained_segments   = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto retained_segments = q::compile([](q::QueryBuilder& b) {
     auto schema  = b.use(cache_db::schema);
     auto segment = schema.table<SegmentRecord>();
     auto version = schema.table<VersionRecord>();
@@ -82,14 +82,14 @@ inline constexpr auto retained_segments   = q::compile([](q::QueryBuilder& b) {
         .join(version.source(),
               version.col<&VersionRecord::id>() == segment.col<&SegmentRecord::version_id>());
 });
-inline constexpr auto touch_segment       = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto touch_segment     = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return b.update(segment.source())
         .set(segment.col<&SegmentRecord::last_use>().set(b.param<i64>("touched"_str)))
         .where((segment.col<&SegmentRecord::version_id>() == b.param<i64>("id"_str)) &&
                (segment.col<&SegmentRecord::number>() == b.param<i64>("number"_str)));
 });
-inline constexpr auto write_segment       = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto write_segment     = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return b
         .insert_into(segment.source(),
@@ -118,42 +118,47 @@ inline constexpr auto write_segment       = q::compile([](q::QueryBuilder& b) {
                                 segment.col<&SegmentRecord::deleting>().set(b.integer(0)) }
                 .as_slice());
 });
-inline constexpr auto mark_deleting       = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto mark_deleting     = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return b.update(segment.source())
         .set(segment.col<&SegmentRecord::deleting>().set(b.integer(1)))
         .where((segment.col<&SegmentRecord::version_id>() == b.param<i64>("id"_str)) &&
                (segment.col<&SegmentRecord::number>() == b.param<i64>("number"_str)));
 });
-inline constexpr auto delete_segment      = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto delete_segment    = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return b.delete_from(segment.source())
         .where((segment.col<&SegmentRecord::version_id>() == b.param<i64>("id"_str)) &&
                (segment.col<&SegmentRecord::number>() == b.param<i64>("number"_str)));
 });
-inline constexpr auto segment_numbers     = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto segment_numbers   = q::compile([](q::QueryBuilder& b) {
     auto segment = b.use(cache_db::schema).table<SegmentRecord>();
     return segment_number_projection.select(b, segment.col<&SegmentRecord::number>())
         .from(segment.source())
         .where(segment.col<&SegmentRecord::version_id>() == b.param<i64>("id"_str));
 });
+template<bool Over>
 inline constexpr auto eviction_candidates = q::compile([](q::QueryBuilder& b) {
     auto schema  = b.use(cache_db::schema);
     auto segment = schema.table<SegmentRecord>();
     auto version = schema.table<VersionRecord>();
-    return eviction_candidate_projection
-        .select(b,
-                segment.col<&SegmentRecord::version_id>(),
-                segment.col<&SegmentRecord::number>(),
-                segment.col<&SegmentRecord::deleting>(),
-                version.col<&VersionRecord::obsolete>())
-        .from(segment.source())
-        .join(version.source(),
-              version.col<&VersionRecord::id>() == segment.col<&SegmentRecord::version_id>())
-        .order_by(segment.col<&SegmentRecord::deleting>().desc(),
-                  version.col<&VersionRecord::obsolete>().desc(),
-                  segment.col<&SegmentRecord::last_use>().asc(),
-                  segment.col<&SegmentRecord::rowid>().asc());
+    auto result =
+        eviction_candidate_projection
+            .select(b,
+                    segment.col<&SegmentRecord::version_id>(),
+                    segment.col<&SegmentRecord::number>(),
+                    segment.col<&SegmentRecord::deleting>(),
+                    version.col<&VersionRecord::obsolete>())
+            .from(segment.source())
+            .join(version.source(),
+                  version.col<&VersionRecord::id>() == segment.col<&SegmentRecord::version_id>());
+    if constexpr (! Over)
+        result = result.where((segment.col<&SegmentRecord::deleting>() != b.integer(0)) ||
+                              (version.col<&VersionRecord::obsolete>() != b.integer(0)));
+    return result.order_by(segment.col<&SegmentRecord::deleting>().desc(),
+                           version.col<&VersionRecord::obsolete>().desc(),
+                           segment.col<&SegmentRecord::last_use>().asc(),
+                           segment.col<&SegmentRecord::rowid>().asc());
 });
 auto                  hexadecimal(u8 byte) -> Option<u8> {
     if (byte >= u8('0') && byte <= u8('9')) return Some(byte - u8('0'));
@@ -422,7 +427,7 @@ auto Storage::write_segments(i64 id, const Blocks& blocks) -> DbResult<empty> {
                 segments_detail::ceil_div(u64(data->len().to_primitive()), u64(4096)) * u64(4096);
         }
     }
-    rstd_try(evict(required));
+    rstd_try(reserve_space(required));
     auto         index = rstd_try(load(id))->index.clone();
     Vec<Segment> written;
     Vec<String>  created;
@@ -465,7 +470,7 @@ auto Storage::write_segments(i64 id, const Blocks& blocks) -> DbResult<empty> {
                 }
                 return Ok(rstd_try(file.sync_all()));
             }();
-            sizes.insert(rstd::move(name), { rstd_try(allocated(file)), meta.kind });
+            record_file(rstd::move(name), rstd_try(allocated(file)), meta.kind);
             rstd_try(rstd::move(writing));
             written.push(rstd::move(*descriptor));
         }
@@ -522,7 +527,12 @@ auto Storage::delete_all_segments(i64 id) -> DbResult<empty> {
 auto Storage::evict_segments(u64 required) -> DbResult<empty> {
     Vec<segments_detail::EvictionCandidateRow> candidates;
     {
-        auto rows = rstd_try(db.query(segments_detail::eviction_candidates));
+        auto       used = rstd_try(usage());
+        const bool over = used.image.saturating_add(used.audio)
+                              .saturating_add(used.metadata)
+                              .saturating_add(required) > capacity;
+        auto       rows = rstd_try(db.query(over ? segments_detail::eviction_candidates<true>
+                                                 : segments_detail::eviction_candidates<false>));
         candidates =
             rstd_try(liorm::sqlito::all_rows(rows, segments_detail::eviction_candidate_projection));
     }

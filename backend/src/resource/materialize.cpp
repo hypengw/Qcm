@@ -59,6 +59,20 @@ inline constexpr auto build_candidates_query  = q::compile([](q::QueryBuilder& b
         .order_by(v.col<&VersionRecord::id>())
         .limit(b.integer(64));
 });
+inline constexpr auto build_retry_query       = q::compile([](q::QueryBuilder& b) {
+    auto tables = b.use(schema);
+    auto f      = tables.table<CompleteFileRecord>();
+    auto v      = tables.table<VersionRecord>();
+    return b
+        .select(b.function(q::Function::Coalesce,
+                           b.function(q::Function::Min, f.col<&CompleteFileRecord::retry_at>()),
+                           b.integer(0)))
+        .from(f.source())
+        .join(v.source(), v.col<&VersionRecord::id>() == f.col<&CompleteFileRecord::version_id>())
+        .where((v.col<&VersionRecord::obsolete>() == b.integer(0)) &&
+               (f.col<&CompleteFileRecord::ready>() == b.integer(0)) &&
+               (f.col<&CompleteFileRecord::retry_at>() > b.param<i64>("now"_str)));
+});
 inline constexpr auto version_state_query     = q::compile([](q::QueryBuilder& b) {
     auto v = b.use(schema).table<VersionRecord>();
     return b.select(v.col<&VersionRecord::obsolete>())
@@ -236,7 +250,7 @@ auto Storage::copied_block(i64 id, u64 bytes) -> DbResult<empty> {
     rstd_try(check_build(id));
     auto value = rstd_try(load(id));
     auto name  = rstd::format("{}.ok.tmp", value->meta.generation.as_str());
-    sizes.insert(rstd::move(name), { bytes, value->meta.kind });
+    record_file(rstd::move(name), bytes, value->meta.kind);
     building->remaining =
         materialize_detail::reservation(value->meta.geometry.length).saturating_sub(bytes);
     return Ok(empty {});
@@ -261,76 +275,78 @@ auto Storage::plain_length(i64 id) -> DbResult<Option<u64>> {
 }
 auto Storage::next_build() -> DbResult<Option<Ticket>> {
     if (! files_enabled) return Ok(None());
-    rstd_try(expire_leases());
-    if (auto maintenance = evict(u64()); maintenance.is_err())
-        rstd::log::debug("cache maintenance waiting: {}", rstd::move(maintenance).unwrap_err());
-    Vec<i64> ids;
-    {
-        auto rows = rstd_try(db.query(materialize_detail::build_candidates_query,
-                                      parameter("now"_str, lease_now()),
-                                      parameter("cursor"_str, scan_cursor)));
-        auto values =
-            rstd_try(liorm::sqlito::all_rows(rows, materialize_detail::version_id_projection));
-        for (auto& value : values) ids.push(rstd::move(rstd::get<0>(value)));
+    for (;;) {
+        Vec<i64> ids;
+        {
+            auto rows = rstd_try(db.query(materialize_detail::build_candidates_query,
+                                          parameter("now"_str, lease_now()),
+                                          parameter("cursor"_str, scan_cursor)));
+            auto values =
+                rstd_try(liorm::sqlito::all_rows(rows, materialize_detail::version_id_projection));
+            for (auto& value : values) ids.push(rstd::move(rstd::get<0>(value)));
+        }
+        if (ids.is_empty()) {
+            scan_cursor = i64();
+            rstd_try(refresh_build_retry());
+            return Ok(None());
+        }
+        for (auto id : ids) {
+            scan_cursor = id;
+            auto loaded = load(id);
+            if (loaded.is_err()) {
+                rstd::log::warn("file candidate unavailable: {}", rstd::move(loaded).unwrap_err());
+                continue;
+            }
+            auto& value = **loaded;
+            if (value.meta.layout.segment_bytes().is_some() ||
+                (value.meta.kind == ResourceKind::Audio &&
+                 value.meta.geometry.length > SEGMENT_BYTES) ||
+                ! value.meta.policy.store || ! value.index.is_committed() ||
+                ! value.index.complete())
+                continue;
+            auto version = rstd_try(this->version(id));
+            auto clean   = [&]() -> DbResult<empty> {
+                for (auto suffix : array<ref<str>, 2> { "ok.tmp"_str, "ok"_str })
+                    rstd_try(remove_managed(
+                        rstd::format("{}.{}", version.meta.generation.as_str(), suffix).as_str()));
+                return Ok(empty {});
+            };
+            if (auto cleanup = clean(); cleanup.is_err()) {
+                rstd::log::warn("unpublished file cleanup deferred: {}",
+                                rstd::move(cleanup).unwrap_err());
+                rstd_try(defer_build(id));
+                continue;
+            }
+            auto reserved = materialize_detail::reservation(version.meta.geometry.length);
+            if (auto admission = reserve_space(reserved); admission.is_err()) {
+                rstd::log::debug("file conversion waiting for capacity: {}",
+                                 rstd::move(admission).unwrap_err());
+                rstd_try(defer_build(id));
+                continue;
+            }
+            auto prepare = [&]() -> DbResult<File> {
+                rstd_try(clean());
+                auto file = rstd_try(File::options().write(true).read(true).create_new(true).open(
+                    file_path(version.meta.generation.as_str(), "ok.tmp"_str).as_path()));
+                rstd_try(private_file(file));
+                return Ok(rstd::move(file));
+            };
+            auto prepared = prepare();
+            if (prepared.is_err()) {
+                rstd::log::warn("cache file creation deferred: {}",
+                                rstd::move(prepared).unwrap_err());
+                rstd_try(defer_build(id));
+                continue;
+            }
+            auto file  = rstd::move(prepared).unwrap();
+            auto bytes = rstd_try(allocated(file));
+            record_file(rstd::format("{}.ok.tmp", version.meta.generation.as_str()),
+                        bytes,
+                        version.meta.kind);
+            building = Some(Build { id, reserved });
+            return Ok(Some(Ticket { rstd::move(version), rstd::move(file) }));
+        }
     }
-    if (ids.is_empty()) {
-        scan_cursor = i64();
-        return Ok(None());
-    }
-    for (auto id : ids) {
-        scan_cursor = id;
-        auto loaded = load(id);
-        if (loaded.is_err()) {
-            rstd::log::warn("file candidate unavailable: {}", rstd::move(loaded).unwrap_err());
-            continue;
-        }
-        auto& value = **loaded;
-        if (value.meta.layout.segment_bytes().is_some() ||
-            (value.meta.kind == ResourceKind::Audio &&
-             value.meta.geometry.length > SEGMENT_BYTES) ||
-            ! value.meta.policy.store || ! value.index.is_committed() || ! value.index.complete())
-            continue;
-        auto version = rstd_try(this->version(id));
-        auto clean   = [&]() -> DbResult<empty> {
-            for (auto suffix : array<ref<str>, 2> { "ok.tmp"_str, "ok"_str })
-                rstd_try(remove_managed(
-                    rstd::format("{}.{}", version.meta.generation.as_str(), suffix).as_str()));
-            return Ok(empty {});
-        };
-        if (auto cleanup = clean(); cleanup.is_err()) {
-            rstd::log::warn("unpublished file cleanup deferred: {}",
-                            rstd::move(cleanup).unwrap_err());
-            rstd_try(defer_build(id));
-            continue;
-        }
-        auto reserved = materialize_detail::reservation(version.meta.geometry.length);
-        if (auto admission = evict(reserved); admission.is_err()) {
-            rstd::log::debug("file conversion waiting for capacity: {}",
-                             rstd::move(admission).unwrap_err());
-            rstd_try(defer_build(id));
-            continue;
-        }
-        auto prepare = [&]() -> DbResult<File> {
-            rstd_try(clean());
-            auto file = rstd_try(File::options().write(true).read(true).create_new(true).open(
-                file_path(version.meta.generation.as_str(), "ok.tmp"_str).as_path()));
-            rstd_try(private_file(file));
-            return Ok(rstd::move(file));
-        };
-        auto prepared = prepare();
-        if (prepared.is_err()) {
-            rstd::log::warn("cache file creation deferred: {}", rstd::move(prepared).unwrap_err());
-            rstd_try(defer_build(id));
-            continue;
-        }
-        auto file  = rstd::move(prepared).unwrap();
-        auto bytes = rstd_try(allocated(file));
-        sizes.insert(rstd::format("{}.ok.tmp", version.meta.generation.as_str()),
-                     { bytes, version.meta.kind });
-        building = Some(Build { id, reserved });
-        return Ok(Some(Ticket { rstd::move(version), rstd::move(file) }));
-    }
-    return Ok(None());
 }
 auto Storage::check_build(i64 id) -> DbResult<empty> {
     if (building.is_none() || building->id != id) return Err(Error::state("stale file ticket"_str));
@@ -353,10 +369,10 @@ auto Storage::publish_file(Version version, array<u8, 32> digest) -> DbResult<em
         return Err(Error::state("file output size changed"_str));
     auto exists = rstd_try(rstd::fs::exists(final_path.as_path()));
     if (exists) return Err(Error::state("file already published"_str));
+    const auto bytes = rstd_try(allocated(temp.as_path()));
     rstd_try(rstd::fs::rename(temp.as_path(), final_path.as_path()));
-    sizes.remove(rstd::format("{}.ok.tmp", version.meta.generation.as_str()));
-    sizes.insert(rstd::format("{}.ok", version.meta.generation.as_str()),
-                 { rstd_try(allocated(final_path.as_path())), version.meta.kind });
+    forget_file(rstd::format("{}.ok.tmp", version.meta.generation.as_str()));
+    record_file(rstd::format("{}.ok", version.meta.generation.as_str()), bytes, version.meta.kind);
     if (building.is_some()) building->remaining = u64();
     rstd_try(sync_directory(root.as_path()));
     auto file = rstd_try(File::open(final_path.as_path()));
@@ -375,9 +391,22 @@ auto Storage::publish_file(Version version, array<u8, 32> digest) -> DbResult<em
     return Ok(empty {});
 }
 auto Storage::defer_build(i64 id) -> DbResult<empty> {
-    return Ok(rstd_try(db.execute(materialize_detail::defer_build_query,
-                                  parameter("id"_str, id),
-                                  parameter("retry_at"_str, lease_now() + u64(30)))));
+    rstd_try(db.execute(materialize_detail::defer_build_query,
+                        parameter("id"_str, id),
+                        parameter("retry_at"_str, lease_now() + u64(30))));
+    auto deadline = rstd::time::Instant::now() + rstd::time::Duration::from_secs(u64(30));
+    if (build_retry_at.is_none() || deadline < *build_retry_at) build_retry_at = Some(deadline);
+    return Ok(empty {});
+}
+auto Storage::refresh_build_retry() -> DbResult<empty> {
+    const auto now = lease_now();
+    auto row = rstd_try(db.query(materialize_detail::build_retry_query, parameter("now"_str, now)));
+    const auto next = rstd_try(liorm::sqlito::scalar<i64>(row));
+    build_retry_at  = next > i64()
+                          ? Some(rstd::time::Instant::now() +
+                                 rstd::time::Duration::from_secs(u64(next.to_primitive()) - now))
+                          : None<rstd::time::Instant>();
+    return Ok(empty {});
 }
 auto Storage::finish_failed(i64 id) -> DbResult<empty> {
     building = None();
@@ -390,7 +419,7 @@ auto Storage::finish_failed(i64 id) -> DbResult<empty> {
             auto name = rstd::format("{}.{}", generation.as_str(), suffix);
             auto path = root.join(name.as_str());
             if (rstd::fs::symlink_metadata(path.as_path()).is_ok())
-                sizes.insert(name.clone(), { rstd_try(allocated(path.as_path())), kind });
+                record_file(name.clone(), rstd_try(allocated(path.as_path())), kind);
             rstd_try(remove_managed(name.as_str()));
         }
     }
@@ -399,8 +428,9 @@ auto Storage::finish_failed(i64 id) -> DbResult<empty> {
 auto Storage::retire_corrupt(i64 id) -> DbResult<empty> {
     if (auto value = versions.get(id))
         if (auto lease = (*value)->lease.upgrade()) lease->valid.store(false, Ordering::Release);
-    return Ok(
-        rstd_try(db.execute(materialize_detail::retire_corrupt_query, parameter("id"_str, id))));
+    rstd_try(db.execute(materialize_detail::retire_corrupt_query, parameter("id"_str, id)));
+    maintenance.request();
+    return Ok(empty {});
 }
 auto Storage::lease_now() const -> u64 { return clock.saturating_add(started.elapsed().as_secs()); }
 auto Storage::restore_leases() -> DbResult<empty> {

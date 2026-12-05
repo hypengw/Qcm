@@ -10,8 +10,32 @@ using rstd::time::Instant;
 
 namespace qcm::backend::resource_cache
 {
+void MaintenanceSchedule::start(Instant now) {
+    periodic_  = Some(now + Duration::from_secs(u64(30)));
+    requested_ = None();
+}
+void MaintenanceSchedule::request(Instant now) {
+    if (periodic_.is_some() && requested_.is_none())
+        requested_ = Some(now + Duration::from_secs(u64(5)));
+}
+auto MaintenanceSchedule::deadline() const -> Option<Instant> {
+    if (requested_.is_some() && *requested_ < *periodic_) return requested_;
+    return periodic_;
+}
+auto MaintenanceSchedule::take_due(Instant now) -> bool {
+    auto next = deadline();
+    if (next.is_none() || now < *next) return false;
+    if (now >= *periodic_) periodic_ = Some(now + Duration::from_secs(u64(300)));
+    requested_ = None();
+    return true;
+}
+auto Storage::maintain(Instant now) -> DbResult<empty> {
+    if (! maintenance.take_due(now)) return Ok(empty {});
+    rstd_try(expire_leases());
+    return evict(u64());
+}
 void Storage::defer_remove(String name) {
-    if (! sizes.contains_key(name) || garbage.contains_key(name)) return;
+    if (! sizes_.contains_key(name) || garbage.contains_key(name)) return;
     if (! managed_file_name(name.as_str()) && ! managed_segment_name(name.as_str()) &&
         ! managed_pack_name(name.as_str()))
         return;
@@ -57,7 +81,7 @@ auto Storage::remove_managed(ref<str> name, Instant now) -> DbResult<empty> {
     }
     garbage.remove(name);
     cleanup_at = None();
-    sizes.remove(name);
+    forget_file(name);
     return Ok(empty {});
 }
 void Storage::cleanup_garbage(Instant now, bool urgent) {
