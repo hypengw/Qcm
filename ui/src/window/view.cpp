@@ -31,6 +31,7 @@ import :settings.system_appearance;
 import :settings.ui_preferences;
 import :window.chrome_layout;
 import :window.collect_stats;
+import :window.layout_diagnostics;
 import :media.actions;
 import :pages.mix;
 import :pages.mix.management;
@@ -3050,7 +3051,9 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         [] {
             return true;
         });
-    auto run = app.run(hooks, on_wake);
+    auto run = app.run(hooks, on_wake, [&](const host::RunError& error) {
+        if (error.session && error.session->ui) print_layout_failures(ui, composition);
+    });
     if (debug_server)
         runtime->block_on_with([&] {
             return debug_server->stop();
