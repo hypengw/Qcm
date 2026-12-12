@@ -589,6 +589,38 @@ constexpr Scalar artist_row_inset   = 12;
 constexpr Scalar artist_row_height  = artist_avatar_size + 2 * artist_row_inset;
 
 [[vui::compose]]
+auto artist_avatar(const MediaKey& key, Scalar side, Color color) -> cx::Element {
+    auto placeholder = mat::symbol(icons::person(), side / 2, color).unwrap();
+    return cover_art(key, side, rstd::move(placeholder), side / 2);
+}
+
+[[vui::compose]]
+auto artist_button(MediaKey artist, String name, mat::ClickAction open) -> cx::Element {
+    const auto theme = mat::current_theme();
+    auto format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
+    format.max_lines = 1;
+    format.overflow  = TextOverflow::Ellipsis;
+    auto style                     = mat::button_style(theme, mat::ButtonVariant::Text);
+    style.content                  = theme.colors.on_surface;
+    style.content_padding          = { 4, 4, 8, 4 };
+    style.container_height         = 40;
+    style.minimum_width            = 0;
+    style.minimum_interactive_size = style.container_height;
+    return mat::button({
+        .label        = rstd::move(name),
+        .on_click     = rstd::move(open),
+        .variant      = mat::ButtonVariant::Text,
+        .style        = Some(style),
+        .size         = Some(mat::ButtonSize::Large),
+        .label_format = Some(TextFormatValue(format)),
+        .leading =
+            [artist = rstd::move(artist)](const mat::ButtonContentScope& scope) {
+                return artist_avatar(artist, scope.icon_size, scope.color);
+            },
+    });
+}
+
+[[vui::compose]]
 auto artist_choice_row(BrowseRows artists, Index index, Index count, ActivateMedia select)
     -> cx::Element {
     const auto& credit = (*artists)[usize(index)];
@@ -602,10 +634,7 @@ auto artist_choice_row(BrowseRows artists, Index index, Index count, ActivateMed
         .padding = Some(Insets { 16, artist_row_inset, 16, artist_row_inset }),
         .leading =
             [key = credit.key](const mat::ListItemScope& scope) {
-                return cover_art(key,
-                                 artist_avatar_size,
-                                 mat::symbol(icons::person(), 24, scope.color).unwrap(),
-                                 artist_avatar_size / 2);
+                return artist_avatar(key, artist_avatar_size, scope.color);
             },
     });
 }
@@ -806,36 +835,20 @@ auto detail_header(AlbumDisplayData display, Scalar width, bool compact,
         info.push(label(detail.release_date.as_str(), theme, body, theme.colors.on_surface_variant)
                       .key(cx::Key { "release-date"_str }));
 
-    auto       words          = cx::elements({
+    auto words = cx::elements({
         label(album.title.as_str(), theme, heading, theme.colors.on_surface, 2, alignment),
         cx::row(rstd::move(info)).gap(12).align_x(alignment),
     });
-    const auto unknown_artist = album.artist.is_empty() ? l10n::browse::unknown_artist() : String();
-    const auto credit = album.artist.is_empty() ? unknown_artist.as_str() : album.artist.as_str();
-    if (commands.open_artist && detail.artist_credits && ! detail.artist_credits->is_empty() &&
-        (detail.artist_credits->len() == usize(1) || commands.choose_artists)) {
-        const auto typography          = theme.typography.get(body);
-        auto       format              = typography.format();
-        format.max_lines = 1;
-        format.overflow  = TextOverflow::Ellipsis;
-        auto style                     = mat::button_style(theme, mat::ButtonVariant::Text);
-        style.content                  = theme.colors.on_background;
-        style.content_padding          = {};
-        style.container_height         = typography.line_height;
-        style.minimum_width            = 0;
-        style.minimum_interactive_size = 0;
-        words.push(mat::button({
-                                   .label        = String::make(credit),
-                                   .on_click     = open_credits(detail.artist_credits,
-                                                                *commands.open_artist,
-                                                                commands.choose_artists),
-                                   .variant      = mat::ButtonVariant::Text,
-                                   .style        = Some(style),
-                                   .label_format = Some(TextFormatValue(format)),
-                               })
+    auto credit = album.artist.is_empty() ? l10n::browse::unknown_artist()
+                                          : String::make(album.artist.as_str());
+    const auto& artists = detail.artist_credits;
+    if (commands.open_artist && artists && ! artists->is_empty() &&
+        (artists->len() == usize(1) || commands.choose_artists)) {
+        auto open = open_credits(artists, *commands.open_artist, commands.choose_artists);
+        words.push(artist_button((*artists)[usize()].key, rstd::move(credit), rstd::move(open))
                        .align_x(alignment));
     } else {
-        words.push(label(credit, theme, body, theme.colors.on_surface, 1, alignment));
+        words.push(label(credit.as_str(), theme, body, theme.colors.on_surface, 1, alignment));
     }
     const auto description = detail.description.as_str().trim();
     if (! description.is_empty()) {
