@@ -49,6 +49,7 @@ constexpr auto settings_body_width(vui::Size viewport) -> vui::Scalar {
     return max(vui::Scalar(0), min(settings_max_width, viewport.width) - 2 * settings_inset);
 }
 
+[[vui::compose]]
 auto settings_title(SettingsRoute route) -> String {
     switch (route) {
     case SettingsRoute::Main: return l10n::settings::settings();
@@ -203,23 +204,32 @@ auto heading(ref<str> value, const mat::Theme& theme) -> cx::Element {
 [[vui::compose]]
 auto command_button(String title, SettingsActions send, SettingsAction action,
                     mat::ButtonVariant variant) -> cx::Element {
-    return mat::button(rstd::move(title), click(send, { action }), { .variant = variant });
+    return mat::button({
+        .label    = rstd::move(title),
+        .on_click = click(send, { action }),
+        .variant  = variant,
+    });
 }
 
 [[vui::compose]]
 auto main_settings(SettingsActions send) -> cx::Element {
-    auto rows = cx::elements({ mat::list_item({ .headline = settings_title(SettingsRoute::ProviderManage) },
-                                              click(send, { SettingsAction::ManageProviders }),
-                                              { .segment = mat::list_item_segment(0, 1) }) });
+    auto rows = cx::elements({ mat::list_item({
+        .headline = settings_title(SettingsRoute::ProviderManage),
+        .on_click = click(send, { SettingsAction::ManageProviders }),
+        .segment  = mat::list_item_segment(0, 1),
+    }) });
     rows.push(mat::list_item_divider());
     constexpr Index count = sizeof(settings_categories) / sizeof(SettingsRoute);
     for (Index i {}; i < count; ++i) {
         const auto route = settings_categories[i];
-        rows.push(
-            mat::list_item({ .headline = settings_title(route) },
-                           click(send, { .action = SettingsAction::OpenCategory, .route = route }),
-                           { .segment = mat::list_item_segment(i, count) })
-                .key(cx::Key { Serial(route) }));
+        rows.push(mat::list_item(
+                      {
+                          .headline = settings_title(route),
+                          .on_click = click(
+                              send, { .action = SettingsAction::OpenCategory, .route = route }),
+                          .segment = mat::list_item_segment(i, count),
+                      })
+                      .key(cx::Key { Serial(route) }));
     }
     return cx::column(rstd::move(rows)).gap(2);
 }
@@ -232,21 +242,27 @@ auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsAc
         const auto count = Index(snapshot->types.len().to_primitive());
         for (Index i {}; i < count; ++i) {
             const auto& type = *snapshot->types[usize(i)].get();
-            rows.push(mat::list_item({ .headline = type.name.clone() },
-                                     click(send, { SettingsAction::BeginAdd, type.id }),
-                                     { .segment = mat::list_item_segment(i, count) })
-                          .key(cx::Key { vui::Serial(type.id) }));
+            rows.push(
+                mat::list_item({
+                                   .headline = type.name.clone(),
+                                   .on_click = click(send, { SettingsAction::BeginAdd, type.id }),
+                                   .segment  = mat::list_item_segment(i, count),
+                               })
+                    .key(cx::Key { vui::Serial(type.id) }));
         }
         if (! count) rows.push(heading(l10n::settings::no_provider_types().as_str(), theme));
     } else {
         const auto count = Index(snapshot->providers.len().to_primitive());
         for (Index i {}; i < count; ++i) {
             const auto& item = snapshot->providers[usize(i)];
-            rows.push(mat::list_item(
-                          { .headline = item.name.clone(), .supporting = item.type_name.clone() },
-                          click(send, { SettingsAction::BeginEdit, item.id }),
-                          { .segment = mat::list_item_segment(i, count) })
-                          .key(cx::Key { vui::Serial(item.id) }));
+            rows.push(
+                mat::list_item({
+                                   .headline   = item.name.clone(),
+                                   .supporting = item.type_name.clone(),
+                                   .on_click = click(send, { SettingsAction::BeginEdit, item.id }),
+                                   .segment  = mat::list_item_segment(i, count),
+                               })
+                    .key(cx::Key { vui::Serial(item.id) }));
         }
         if (! count) rows.push(heading(l10n::settings::no_providers().as_str(), theme));
     }
@@ -256,11 +272,14 @@ auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsAc
 [[vui::compose]]
 auto text_input(const TextEdit& edit, String caption, String help, String error) -> cx::Element {
     const auto invalid = ! error.is_empty();
-    return mat::text_field(edit,
-                           { .label      = rstd::move(caption),
-                             .supporting = rstd::move(help),
-                             .error      = rstd::move(error) },
-                           { .variant = mat::TextFieldVariant::Filled, .is_error = invalid })
+    return mat::text_field({
+                               .model      = edit.clone(),
+                               .label      = rstd::move(caption),
+                               .supporting = rstd::move(help),
+                               .error      = rstd::move(error),
+                               .variant    = mat::TextFieldVariant::Filled,
+                               .is_error   = invalid,
+                           })
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }
 
@@ -279,20 +298,25 @@ auto field_editor(ProviderDraftRef draft, usize definition_index, usize field_in
 
     Vec<cx::Element> rows;
     if (def.kind == ProviderFieldKind::Boolean) {
-        auto toggle = mat::switch_control(def.label.clone(),
-                                          field.checked,
-                                          cx::Action<void(bool)> { [send, id = def.id](bool next) {
-                                              send({ SettingsAction::SetBoolean, id, next });
-                                          } });
+        auto toggle = mat::switch_control({
+            .label   = def.label.clone(),
+            .checked = field.checked,
+            .on_change =
+                [send, id = def.id](bool next) {
+                    send({ SettingsAction::SetBoolean, id, next });
+                },
+        });
         rows.push(cx::Row { heading(caption, theme), rstd::move(toggle) }.gap(12));
     } else if (def.kind == ProviderFieldKind::Option) {
         rows.push(heading(caption, theme));
         for (const auto& option : def.options) {
             auto select = click(
                 send, { .action = SettingsAction::SetOption, .id = def.id, .option = option.id });
-            rows.push(mat::selectable_list_item({ .headline = option.label.clone() },
-                                                field.selected_option == option.id,
-                                                rstd::move(select))
+            rows.push(mat::selectable_list_item({
+                                                    .headline = option.label.clone(),
+                                                    .selected = field.selected_option == option.id,
+                                                    .on_click = rstd::move(select),
+                                                })
                           .key(cx::Key { vui::Serial(option.id) }));
         }
     }
@@ -395,7 +419,7 @@ export [[vui::compose]]
 auto settings_view(SettingsRoute route, SettingsSnapshotRef snapshot, ProviderDraftRef draft,
                    SettingsActions send, vui::Size viewport) -> cx::Element {
     if (viewport.width <= 0 || viewport.height <= 0) return {};
-    const auto  theme = cx::require(mat::current_theme());
+    const auto  theme = mat::current_theme();
     cx::Element body;
     switch (route) {
     case SettingsRoute::Main: body = main_settings(send); break;

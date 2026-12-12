@@ -118,7 +118,7 @@ auto comment_row(const CommentRow& row, const mat::Theme& theme) -> cx::Element 
 auto sync_row(SyncSnapshotRef snapshot, usize index, Scalar width, RequestProviderSync sync)
     -> cx::Element {
     const auto& row   = snapshot->providers[index];
-    const auto  theme = cx::require(mat::current_theme());
+    const auto  theme = mat::current_theme();
     const bool  busy  = row.status == ProviderSyncStatus::Busy;
 
     Vec<cx::Element> content;
@@ -140,12 +140,15 @@ auto sync_row(SyncSnapshotRef snapshot, usize index, Scalar width, RequestProvid
 
     auto name = label(
         row.name.as_str(), theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface, 2);
-    auto sync_button = mat::button(
-        busy ? "Syncing..."_Str : "Sync"_Str,
-        mat::ClickAction { [id = row.id, sync] {
-            sync(id);
-        } },
-        { .variant = mat::ButtonVariant::Outlined, .enabled = ! busy && row.id.value != 0 });
+    auto             sync_button  = mat::button({
+        .label = busy ? "Syncing..."_Str : "Sync"_Str,
+        .on_click =
+            [id = row.id, sync] {
+                sync(id);
+            },
+        .enabled = ! busy && row.id.value != 0,
+        .variant = mat::ButtonVariant::Outlined,
+    });
     constexpr Scalar action_width = 112;
     constexpr Scalar gap          = 8;
     const auto       name_width   = width - Scalar(24) - action_width - gap;
@@ -188,7 +191,7 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
     -> cx::Element {
     if (! usable(viewport) || ! data) return {};
     const auto&      snapshot = *data.get();
-    const auto       theme    = cx::require(mat::current_theme());
+    const auto       theme    = mat::current_theme();
     Vec<cx::Element> content;
     if (! snapshot.title.is_empty())
         content.push(label(snapshot.title.as_str(),
@@ -212,7 +215,11 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
                                theme,
                                mat::TypographyRole::BodyMedium,
                                theme.colors.on_surface_variant));
-        content.push(mat::button("Retry"_Str, retry, { .variant = mat::ButtonVariant::Outlined })
+        content.push(mat::button({
+                                     .label    = "Retry"_Str,
+                                     .on_click = retry,
+                                     .variant  = mat::ButtonVariant::Outlined,
+                                 })
                          .style(NodeStyleBuilder {}.horizontal(Alignment::Start).build()));
     } else if (snapshot.status == CommentStatus::Empty || snapshot.rows.is_empty()) {
         content.push(label("No comments yet"_str,
@@ -232,7 +239,7 @@ auto sync_content(SyncSnapshotRef snapshot, RequestProviderSync sync, vui::Size 
     const auto       width = max(Scalar(0), viewport.width - 2 * page_inset);
     Vec<cx::Element> content;
     if (! snapshot || snapshot->providers.is_empty()) {
-        const auto theme = cx::require(mat::current_theme());
+        const auto theme = mat::current_theme();
         content.push(label("No providers"_str,
                            theme,
                            mat::TypographyRole::BodyMedium,

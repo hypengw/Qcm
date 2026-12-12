@@ -70,39 +70,42 @@ constexpr Scalar order_slot_width     = 136;
 constexpr Scalar minimum_tab_width    = 160;
 constexpr Scalar tab_height           = 32;
 
+using Messages     = l10n::browse::Messages;
+using MessageLabel = String (Messages::*)() const;
+
 struct CategoryItem {
     Category category;
-    String (*label)();
+    MessageLabel label;
 };
 constexpr CategoryItem categories[] {
-    { Category::Albums, l10n::browse::album },
-    { Category::Mixes, l10n::browse::mix },
-    { Category::AlbumArtists, l10n::browse::album_artist },
-    { Category::Artists, l10n::browse::artist },
+    { Category::Albums, &Messages::album },
+    { Category::Mixes, &Messages::mix },
+    { Category::AlbumArtists, &Messages::album_artist },
+    { Category::Artists, &Messages::artist },
 };
 
 struct OrderItem {
     OrderField field;
-    String (*label)();
+    MessageLabel label;
 };
 constexpr OrderItem album_order[] {
-    { OrderField::Title, l10n::browse::field_title },
-    { OrderField::SortTitle, l10n::browse::field_sort_title },
-    { OrderField::Year, l10n::browse::field_year },
-    { OrderField::TrackCount, l10n::browse::field_track_count },
-    { OrderField::DiscCount, l10n::browse::field_disc_count },
-    { OrderField::PublishTime, l10n::browse::field_publish_time },
-    { OrderField::AddedTime, l10n::browse::field_added_time },
+    { OrderField::Title, &Messages::field_title },
+    { OrderField::SortTitle, &Messages::field_sort_title },
+    { OrderField::Year, &Messages::field_year },
+    { OrderField::TrackCount, &Messages::field_track_count },
+    { OrderField::DiscCount, &Messages::field_disc_count },
+    { OrderField::PublishTime, &Messages::field_publish_time },
+    { OrderField::AddedTime, &Messages::field_added_time },
 };
 constexpr OrderItem mix_order[] {
-    { OrderField::Name, l10n::browse::field_name },
-    { OrderField::TrackNumber, l10n::browse::field_track_number },
+    { OrderField::Name, &Messages::field_name },
+    { OrderField::TrackNumber, &Messages::field_track_number },
 };
 constexpr OrderItem artist_order[] {
-    { OrderField::Name, l10n::browse::field_name },
-    { OrderField::SortName, l10n::browse::field_sort_name },
-    { OrderField::AlbumCount, l10n::browse::field_album_count },
-    { OrderField::MusicCount, l10n::browse::field_music_count },
+    { OrderField::Name, &Messages::field_name },
+    { OrderField::SortName, &Messages::field_sort_name },
+    { OrderField::AlbumCount, &Messages::field_album_count },
+    { OrderField::MusicCount, &Messages::field_music_count },
 };
 
 auto order_items(Category category) -> slice<OrderItem> {
@@ -111,15 +114,15 @@ auto order_items(Category category) -> slice<OrderItem> {
     return slice<OrderItem>::from_array(artist_order);
 }
 
-auto order_label(Category category, OrderField field) -> String (*)() {
+auto order_label(Category category, OrderField field) -> MessageLabel {
     for (const auto& item : order_items(category))
         if (item.field == field) return item.label;
-    return l10n::browse::order;
+    return &Messages::order;
 }
 
 struct LibraryTool {
     ref<str> key;
-    String (*label)();
+    MessageLabel     label;
     mat::VectorIcon  icon;
     mat::ClickAction click;
     bool             enabled { true }, busy {};
@@ -132,7 +135,7 @@ auto category_tools(Category category, PlayLibrary play, bool has_scope, Option<
     if (category == Category::Albums) {
         for (bool shuffle : { false, true }) {
             tools.push({ shuffle ? "shuffle all"_str : "play all"_str,
-                         shuffle ? l10n::browse::shuffle_all : l10n::browse::play_all,
+                         shuffle ? &Messages::shuffle_all : &Messages::play_all,
                          shuffle ? icons::shuffle() : icons::play_arrow(),
                          mat::ClickAction { [play, shuffle] {
                              play(shuffle);
@@ -142,9 +145,9 @@ auto category_tools(Category category, PlayLibrary play, bool has_scope, Option<
         }
     } else if (category == Category::Mixes) {
         if (create_mix)
-            tools.push({ "Create mix"_str, l10n::browse::create_mix, icons::add(), *create_mix });
+            tools.push({ "Create mix"_str, &Messages::create_mix, icons::add(), *create_mix });
         if (link_mix)
-            tools.push({ "Link mix"_str, l10n::browse::link_mix, icons::add_link(), *link_mix });
+            tools.push({ "Link mix"_str, &Messages::link_mix, icons::add_link(), *link_mix });
     }
     return tools;
 }
@@ -218,13 +221,19 @@ auto category_tab(ref<str> text, Index index, bool selected, mat::ClickAction ac
     style.content_padding          = { 4, 0, 4, 0 };
 
     const auto role = selected ? mat::TypographyRole::TitleMedium : mat::TypographyRole::LabelLarge;
-    auto tab = mat::button(label(text, theme, role, style.content),
-                           activate,
-                           { .variant    = mat::ButtonVariant::Text,
-                             .style      = Some(style),
-                             .indication = { .press = false,
-                                             .hover = false,
-                                             .focus = mat::ButtonFocusIndication::InsetRing } });
+    auto       format = theme.typography.get(role).format();
+    format.max_lines  = 1;
+    format.overflow   = TextOverflow::Ellipsis;
+    auto tab          = mat::button({
+        .label        = String::make(text),
+        .on_click     = activate,
+        .variant      = mat::ButtonVariant::Text,
+        .style        = Some(style),
+        .label_format = Some(TextFormatValue(format)),
+        .indication   = { .press = false,
+                          .hover = false,
+                          .focus = mat::ButtonFocusIndication::InsetRing },
+    });
     auto semantics                = Button::default_semantics();
     semantics.role                = SemanticsRole::Tab;
     semantics.label               = String::make(text);
@@ -239,6 +248,7 @@ auto category_strip(Category category, SelectCategory select, PopupState popup, 
     if (width <= 0) return {};
     Vec<cx::Element> tabs;
     Index            index {};
+    const auto       messages = l10n::browse::messages();
     for (const auto& item : categories) {
         const auto next     = item.category;
         const bool selected = category == next;
@@ -249,12 +259,15 @@ auto category_strip(Category category, SelectCategory select, PopupState popup, 
             }
         } };
         if (compact) {
-            tabs.push(category_tab(item.label().as_str(), index, selected, action, theme)
-                          .style(NodeStyleBuilder {}.vertical(Alignment::Center).build())
-                          .key(cx::Key { Serial(next) }));
+            tabs.push(
+                category_tab((messages.*item.label)().as_str(), index, selected, action, theme)
+                    .style(NodeStyleBuilder {}.vertical(Alignment::Center).build())
+                    .key(cx::Key { Serial(next) }));
         } else {
-            tabs.push(mat::filter_chip({ .label = item.label() }, selected, action)
-                          .key(cx::Key { Serial(next) }));
+            tabs.push(
+                mat::filter_chip(
+                    { .label = (messages.*item.label)(), .selected = selected, .on_click = action })
+                    .key(cx::Key { Serial(next) }));
         }
         ++index;
     }
@@ -284,7 +297,7 @@ auto category_strip(Category category, SelectCategory select, PopupState popup, 
 }
 
 [[vui::compose]]
-auto toolbar_button(String (*name)(), String (*tooltip)(), mat::VectorIcon icon, bool active,
+auto toolbar_button(MessageLabel name, MessageLabel tooltip, mat::VectorIcon icon, bool active,
                     mat::ClickAction action, const mat::Theme& theme, bool enabled = true,
                     bool busy = false) -> cx::Element {
     const auto variant =
@@ -297,14 +310,21 @@ auto toolbar_button(String (*name)(), String (*tooltip)(), mat::VectorIcon icon,
             { .extent = Some(Scalar(18)), .thickness = Some(Scalar(2)) });
     } }
                                           : mat::button_icon_slot(icon, { .size = Some(Scalar(22)) });
-    return mat::tooltip_box(
-               mat::icon_button(name(),
-                                rstd::move(symbol),
-                                action,
-                                { .variant = variant, .enabled = enabled, .style = Some(style) }),
-               mat::TooltipContent { [tooltip] [[vui::compose]] (const mat::TooltipScope&) {
-                   return mat::plain_tooltip(tooltip());
-               } })
+    return mat::tooltip_box({
+                                .anchor = mat::icon_button({
+                                    .label    = (l10n::browse::messages().*name)(),
+                                    .on_click = action,
+                                    .enabled  = enabled,
+                                    .variant  = variant,
+                                    .style    = Some(style),
+                                    .content  = rstd::move(symbol),
+                                }),
+                                .content =
+                                    [tooltip] {
+                                        return mat::plain_tooltip(
+                                            { .label = (l10n::browse::messages().*tooltip)() });
+                                    },
+                            })
         .style(
             NodeStyleBuilder {}.width(toolbar_button_width).height(toolbar_button_width).build());
 }
@@ -314,25 +334,30 @@ auto toolbar(const LiveLibraryPage& page, SelectCategory select, PopupState popu
              cx::NodeRef order_anchor, cx::NodeRef display_anchor, cx::NodeRef actions_anchor,
              mat::ClickAction open_filter, const Vec<LibraryTool>& commands,
              const LibraryToolbarLayout& layout, bool compact) -> cx::Element {
-    const auto theme          = cx::require(mat::current_theme());
+    const auto theme          = mat::current_theme();
     const auto field          = order_label(page.category, page.order.field);
     const auto arrow          = direction_icon(page.order.ascending);
     auto       chip_colors    = mat::chip_colors(theme, mat::ChipVariant::Assist);
     chip_colors.normal.label = chip_colors.normal.trailing = theme.colors.on_surface_variant;
     chip_colors.normal.outline                             = Color { 0, 0, 0, 0 };
-    auto chip                                              = mat::assist_chip(
-        { .label    = field(),
-          .trailing = Some(mat::ChipSlot { [arrow](const mat::ChipContentScope& scope) {
-              return mat::symbol(arrow, scope.icon_size, scope.color).unwrap();
-          } }),
-          .content  = Some(mat::ChipSlot { [field, theme] [[vui::compose]] (
-                                               const mat::ChipContentScope& scope) {
-              return label(field().as_str(), theme, mat::TypographyRole::LabelLarge, scope.color);
-          } }) },
-        toggle_popup(popup, LibraryPopup::Order),
-        { .colors          = Some(chip_colors),
-          .content_padding = Some(Insets { 8, 0, 8, 0 }),
-          .spacing         = Some(Scalar(4)) });
+    auto             chip                                  = mat::assist_chip({
+        .label           = (l10n::browse::messages().*field)(),
+        .on_click        = toggle_popup(popup, LibraryPopup::Order),
+        .colors          = Some(chip_colors),
+        .content_padding = Some(Insets { 8, 0, 8, 0 }),
+        .spacing         = Some(Scalar(4)),
+        .trailing =
+            [arrow](const mat::ChipContentScope& scope) {
+                return mat::symbol(arrow, scope.icon_size, scope.color).unwrap();
+            },
+        .content =
+            [field, theme](const mat::ChipContentScope& scope) {
+                return label((l10n::browse::messages().*field)().as_str(),
+                             theme,
+                             mat::TypographyRole::LabelLarge,
+                             scope.color);
+            },
+    });
     auto             order          = cx::Stack { rstd::move(chip)
                                                       .reference(order_anchor)
                                                       .style(NodeStyleBuilder {}
@@ -345,23 +370,23 @@ auto toolbar(const LiveLibraryPage& page, SelectCategory select, PopupState popu
                                                      .height(toolbar_height)
                                                      .hit_self(false)
                                                      .build());
-    auto             display_button = toolbar_button(l10n::browse::display_mode,
-                                                     l10n::browse::change_display_mode,
+    auto             display_button = toolbar_button(&Messages::display_mode,
+                                                     &Messages::change_display_mode,
                                                      library_display_icon(page.display.layout),
                                                      false,
                                                      toggle_popup(popup, LibraryPopup::Display),
                                                      theme)
                                           .reference(display_anchor);
-    auto             filter_button  = toolbar_button(l10n::browse::filter_button,
-                                                     l10n::browse::filter_button,
+    auto             filter_button  = toolbar_button(&Messages::filter_button,
+                                                     &Messages::filter_button,
                                                      icons::filter_list(),
                                                      library_has_active_filters(page.filter),
                                                      open_filter,
                                                      theme);
     Vec<cx::Element> buttons;
     if (layout.overflow) {
-        const auto label   = page.category == Category::Albums ? l10n::browse::album_playback
-                                                               : l10n::browse::mix_actions;
+        const auto label =
+            page.category == Category::Albums ? &Messages::album_playback : &Messages::mix_actions;
         bool enabled = false, busy = false;
         for (const auto& command : commands.as_slice()) {
             enabled |= command.enabled;
@@ -430,7 +455,8 @@ auto toolbar(const LiveLibraryPage& page, SelectCategory select, PopupState popu
 [[vui::compose]]
 auto order_menu(Category category, LibraryOrder order, SetOrder change, PopupState popup)
     -> cx::Element {
-    const auto       fields = order_items(category);
+    const auto       messages = l10n::browse::messages();
+    const auto       fields   = order_items(category);
     const auto       count  = Index(fields.len().to_primitive());
     Vec<cx::Element> items;
     for (Index index {}; index < count; ++index) {
@@ -446,34 +472,44 @@ auto order_menu(Category category, LibraryOrder order, SetOrder change, PopupSta
             return cx::native(LayoutKind::Leaf)
                 .style(NodeStyleBuilder {}.width(scope.icon_size).height(scope.icon_size).build());
         } };
-        items.push(
-            mat::dropdown_menu_item({ .label = item.label(), .leading = Some(rstd::move(leading)) },
-                                    mat::ClickAction { [popup, change, field, current, ascending] {
-                                        if (close_popup(popup, LibraryPopup::Order))
-                                            change({ field, current ? ! ascending : ascending });
-                                    } },
-                                    { .position = { index, count } })
-                .key(cx::Key { Serial(field) }));
+        items.push(mat::dropdown_menu_item(
+                       {
+                           .label = (messages.*item.label)(),
+                           .on_click =
+                               [popup, change, field, current, ascending] {
+                                   if (close_popup(popup, LibraryPopup::Order))
+                                       change({ field, current ? ! ascending : ascending });
+                               },
+                           .position = { index, count },
+                           .leading  = rstd::move(leading),
+                       })
+                       .key(cx::Key { Serial(field) }));
     }
-    return mat::dropdown_menu_group(rstd::move(items));
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
 }
 
 [[vui::compose]]
 auto actions_menu(const Vec<LibraryTool>& commands, PopupState popup) -> cx::Element {
     Vec<cx::Element> items;
-    const auto       count = Index(commands.len().to_primitive());
+    const auto       messages = l10n::browse::messages();
+    const auto       count    = Index(commands.len().to_primitive());
     Index            index {};
     for (const auto& command : commands.as_slice()) {
         items.push(
-            mat::dropdown_menu_item(
-                { .label = command.label(), .leading = Some(mat::button_icon_slot(command.icon)) },
-                mat::ClickAction { [click = command.click, popup] {
-                    if (close_popup(popup, LibraryPopup::Actions)) click();
-                } },
-                { .enabled = command.enabled, .position = { index++, count } })
+            mat::dropdown_menu_item({
+                                        .label = (messages.*command.label)(),
+                                        .on_click =
+                                            [click = command.click, popup] {
+                                                if (close_popup(popup, LibraryPopup::Actions))
+                                                    click();
+                                            },
+                                        .enabled  = command.enabled,
+                                        .position = { index++, count },
+                                        .leading  = mat::button_icon_slot(command.icon),
+                                    })
                 .key(cx::Key { command.key }));
     }
-    return mat::dropdown_menu_group(rstd::move(items));
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
 }
 
 auto cover_placeholder(Scalar side, const mat::Theme& theme) -> cx::Element {
@@ -492,43 +528,32 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
                  LibraryLayout layout, const MediaActionsHandle& actions,
                  const MediaFocusTarget& focus) -> cx::Element {
     const auto& item  = (*rows.get())[usize(index)];
-    const auto  theme = cx::require(mat::current_theme());
+    const auto  theme = mat::current_theme();
     const auto  open  = mat::ClickAction { [rows, index, activate] {
         activate({ .key = (*rows.get())[usize(index)].key, .section = 0 });
     } };
     if (layout == LibraryLayout::List) {
-        mat::ListItemSlots slots {
+        mat::ListItemArgs args {
             .headline   = browse_title(item),
             .supporting = browse_subtitle(item),
-            .leading    = Some(mat::ListItemSlot { [rows, index, theme](const mat::ListItemScope&) {
-                return cover_art((*rows.get())[usize(index)].key, 48, cover_placeholder(48, theme));
-            } })
+            .on_click   = open,
+            .leading =
+                [rows, index, theme](const mat::ListItemScope&) {
+                    return cover_art(
+                        (*rows.get())[usize(index)].key, 48, cover_placeholder(48, theme));
+                },
         };
+        style_library_row(args, theme, index, count, true);
         if (actions) {
-            slots.trailing = Some(mat::ListItemSlot {
-                [mount = *actions.get(), rows, index] [[vui::compose]] (const mat::ListItemScope&) {
-                    const auto& row = (*rows.get())[usize(index)];
-                    return media_actions_button(mount, row.key, row.title.as_str());
-                } });
+            args.trailing = [mount = *actions.get(), rows, index](const mat::ListItemScope& scope) {
+                const auto& row = (*rows.get())[usize(index)];
+                return media_actions_button(mount, row.key, scope.headline());
+            };
         }
-        auto row = mat::list_item(
-            rstd::move(slots), open, library_list_row_options(theme, index, count, true));
+        auto row = mat::list_item(rstd::move(args));
         if (focus) return focus->attach(item.key.kind, item.key.id.as_str(), 0, rstd::move(row));
         return row;
     }
-    auto body = cx::with_constraints(
-        cx::Key { "library-card-content"_str },
-        [rows, index, theme](cx::CompositionContext&, LayoutConstraints limits) -> cx::Element {
-            const auto  side  = limits.max_width.unwrap_or(limits.min_width);
-            const auto& entry = (*rows.get())[usize(index)];
-            auto        image = cover_art(entry.key, side, cover_placeholder(side, theme));
-            return cx::Column { rstd::move(image),
-                                media_grid_caption(browse_title(entry).as_str(),
-                                                   browse_subtitle(entry).as_str(),
-                                                   side,
-                                                   theme) }
-                .style(NodeStyleBuilder {}.width(side).gap(8).hit_self(false).build());
-        });
     auto appearance  = mat::card_style(theme);
     appearance.shape = mat::ShapeSpec::rounded(8);
     if (layout == LibraryLayout::Grid) {
@@ -536,12 +561,40 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
         appearance.elevation                                               = {};
     }
     auto card =
-        mat::card(rstd::move(body), open, { .style = Some(appearance) })
+        mat::card({
+                      .on_click = open,
+                      .style    = Some(appearance),
+                      .content =
+                          [rows, index, theme] {
+                              return cx::with_constraints(
+                                  cx::Key { "library-card-content"_str },
+                                  [rows, index, theme](cx::CompositionContext&,
+                                                       LayoutConstraints limits) -> cx::Element {
+                                      const auto side =
+                                          limits.max_width.unwrap_or(limits.min_width);
+                                      const auto& entry = (*rows.get())[usize(index)];
+                                      auto        image = cover_art(
+                                          entry.key, side, cover_placeholder(side, theme));
+                                      return cx::Column { rstd::move(image),
+                                                          media_grid_caption(
+                                                              browse_title(entry).as_str(),
+                                                              browse_subtitle(entry).as_str(),
+                                                              side,
+                                                              theme) }
+                                          .style(NodeStyleBuilder {}
+                                                     .width(side)
+                                                     .gap(8)
+                                                     .hit_self(false)
+                                                     .build());
+                                  });
+                          },
+                  })
             .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
     if (focus) return focus->attach(item.key.kind, item.key.id.as_str(), 0, rstd::move(card), true);
     return card;
 }
 
+[[vui::compose]]
 auto empty_label(Category category) -> String {
     switch (category) {
     case Category::Albums: return l10n::browse::no_albums();
@@ -554,7 +607,7 @@ auto empty_label(Category category) -> String {
 
 [[vui::compose]]
 auto append_status(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Element {
-    const auto       theme = cx::require(mat::current_theme());
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> children;
     if (status == AlbumLibraryFooter::Loading) {
         children.push(mat::circular_progress_indicator(
@@ -570,9 +623,11 @@ auto append_status(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Ele
                                      .hit_test_visible(false)
                                      .build()));
         if (retry)
-            children.push(mat::button(l10n::browse::retry(),
-                                      *retry.get(),
-                                      { .variant = mat::ButtonVariant::FilledTonal })
+            children.push(mat::button({
+                                          .label    = l10n::browse::retry(),
+                                          .on_click = *retry.get(),
+                                          .variant  = mat::ButtonVariant::FilledTonal,
+                                      })
                               .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
     }
     return cx::column(rstd::move(children))
@@ -593,45 +648,50 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
     cx::require(len <= usize(~Index {}), "Too many library items"_str);
     const auto      count = Index(len.to_primitive());
     const bool      grid  = display.layout != LibraryLayout::List;
-    cx::LazyContent content;
-    cx::require(content.items(
-        count,
-        [rows, count, activate, layout = display.layout, actions, focus] [[vui::compose]] (
-            Index index) -> cx::Element {
-            return library_row(rows, index, count, activate, layout, actions, focus);
-        },
-        [rows, grid](Index index) {
-            const auto& key = (*rows.get())[usize(index)].key;
-            const auto  id  = rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-            return cx::LazyItemInfo { .key          = Some(cx::Key { id.as_str() }),
-                                      .content_type = Some(
-                                          cx::Key { grid ? "media-card"_str : "media-row"_str }) };
-        }));
-    if (status != AlbumLibraryFooter::None)
-        cx::require(content.item(
-            [status, retry] [[vui::compose]] () -> cx::Element {
-                return append_status(status, retry);
-            },
-            Some(cx::Key { Serial(0) }),
-            Some(cx::Key { "library-append"_str }),
-            0));
-
     const auto viewport_node = cx::node();
-    auto       viewport =
-        cx::lazy_vertical_grid(grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
-                               rstd::move(content),
-                               { .padding = padding,
-                                 .spacing = grid ? display.spacing : mat::list_item_segment_gap(),
-                                 .cross_spacing    = grid ? Scalar(display.spacing) : Scalar(0),
-                                 .estimated_extent = grid ? Scalar(200) : Scalar(72),
-                                 .max_materialized = 256,
-                                 .retained_slots_per_type = 4 },
-                               scroll)
+    auto            viewport =
+        cx::lazy_vertical_grid(
+            grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
+            { .state                   = scroll,
+              .padding                 = padding,
+              .spacing                 = grid ? display.spacing : mat::list_item_segment_gap(),
+              .cross_spacing           = grid ? Scalar(display.spacing) : Scalar(0),
+              .estimated_extent        = grid ? Scalar(200) : Scalar(72),
+              .max_materialized        = 256,
+              .retained_slots_per_type = 4 },
+            [&](cx::LazyListScope& list) {
+                list.items(
+                    count,
+                    {
+                        .key =
+                            [rows](Index index) {
+                                const auto& key = (*rows.get())[usize(index)].key;
+                                const auto  id =
+                                    rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
+                                return cx::Key { id.as_str() };
+                            },
+                        .content_type =
+                            [grid](Index) {
+                                return cx::Key { grid ? "media-card"_str : "media-row"_str };
+                            },
+                    },
+                    [rows, count, activate, layout = display.layout, actions, focus](
+                        Index index) -> cx::Element {
+                        return library_row(rows, index, count, activate, layout, actions, focus);
+                    });
+                if (status != AlbumLibraryFooter::None)
+                    list.item({ .key          = Some(cx::Key { Serial(0) }),
+                                .content_type = Some(cx::Key { "library-append"_str }),
+                                .span         = 0 },
+                              [status, retry]() -> cx::Element {
+                                  return append_status(status, retry);
+                              });
+            })
             .style(NodeStyleBuilder {}.width(size.width).height(size.height).build())
             .reference(viewport_node);
     auto layers = cx::elements({ page_scrollbar(rstd::move(viewport), viewport_node) });
     if (! count && status == AlbumLibraryFooter::None) {
-        const auto theme = cx::require(mat::current_theme());
+        const auto theme = mat::current_theme();
         layers.push(label(empty_label(category).as_str(),
                           theme,
                           mat::TypographyRole::BodyMedium,
@@ -658,9 +718,9 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
                        Option<mat::ClickAction> link_mix, MediaFocusTarget focus)
     -> cx::Element {
     if (size.width <= 0 || size.height <= 0) return {};
-    const auto page_margins   = cx::read(page_context).value().value.margins();
+    const auto page_margins   = cx::read(page_context).value.margins();
     const auto popup          = cx::state(LibraryPopup::None);
-    const auto active         = cx::read(popup.value()).value();
+    const auto active         = popup.get();
     const auto order_anchor   = cx::node();
     const auto display_anchor = cx::node();
     const auto actions_anchor = cx::node();
@@ -732,7 +792,7 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
                 .hit_self(false)
                 .build());
         if (! list) {
-            const auto theme   = cx::require(mat::current_theme());
+            const auto theme   = mat::current_theme();
             const auto corners = theme.shapes.large.radii;
             body               = rstd::move(body).behavior(
                 LibrarySurface {
@@ -742,33 +802,39 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
         children.push(rstd::move(body));
     }
     auto overlays = cx::elements({
-        mat::dropdown_menu(
-            active == LibraryPopup::Order,
-            order_anchor,
-            cx::Content {
-                [category = page.category, order = page.order, set_order, popup] [[vui::compose]] {
+        mat::dropdown_menu({
+            .expanded           = active == LibraryPopup::Order,
+            .anchor             = order_anchor,
+            .on_dismiss_request = dismiss_popup(popup, LibraryPopup::Order),
+            .content =
+                [category = page.category, order = page.order, set_order, popup] {
                     return order_menu(category, order, set_order, popup);
-                } },
-            dismiss_popup(popup, LibraryPopup::Order)),
-        mat::dropdown_menu(active == LibraryPopup::Display,
-                           display_anchor,
-                           cx::Content { [display, change_display, popup] [[vui::compose]] {
-                               return library_display_menu(
-                                   display, change_display, cx::Action<bool()> { [popup] {
-                                       return close_popup(popup, LibraryPopup::Display);
-                                   } });
-                           } },
-                           dismiss_popup(popup, LibraryPopup::Display)),
+                },
+        }),
+        mat::dropdown_menu({
+            .expanded           = active == LibraryPopup::Display,
+            .anchor             = display_anchor,
+            .on_dismiss_request = dismiss_popup(popup, LibraryPopup::Display),
+            .content =
+                [display, change_display, popup] {
+                    return library_display_menu(
+                        display, change_display, cx::Action<bool()> { [popup] {
+                            return close_popup(popup, LibraryPopup::Display);
+                        } });
+                },
+        }),
     });
     if (active == LibraryPopup::Actions) {
         if (layout.overflow)
-            overlays.push(mat::dropdown_menu(
-                true,
-                actions_anchor,
-                cx::Content { [commands = rstd::move(commands), popup] [[vui::compose]] {
-                    return actions_menu(commands, popup);
-                } },
-                dismiss_popup(popup, LibraryPopup::Actions)));
+            overlays.push(mat::dropdown_menu({
+                .expanded           = true,
+                .anchor             = actions_anchor,
+                .on_dismiss_request = dismiss_popup(popup, LibraryPopup::Actions),
+                .content =
+                    [commands = rstd::move(commands), popup] {
+                        return actions_menu(commands, popup);
+                    },
+            }));
         else
             cx::on_commit([popup](cx::CommittedContext&) -> cx::ComposeResult<empty> {
                 (void)close_popup(popup, LibraryPopup::Actions);

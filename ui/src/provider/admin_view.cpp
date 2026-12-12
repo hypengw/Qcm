@@ -34,6 +34,7 @@ using AdminDispatch = cx::Action<void(ProviderAdminCommand)>;
 using AdminForm     = Rc<const ProviderAdminFormView>;
 using enum ProviderAdminAction;
 
+[[vui::compose]]
 auto admin_title(ProviderAdminRoute route) -> String {
     switch (route) {
     case ProviderAdminRoute::Closed: return {};
@@ -46,6 +47,7 @@ auto admin_title(ProviderAdminRoute route) -> String {
     rstd::unreachable();
 }
 
+[[vui::compose]]
 auto auth_label(ProviderAuthMethod auth) -> String {
     switch (auth) {
     case ProviderAuthMethod::Username: return l10n::provider::username();
@@ -56,6 +58,7 @@ auto auth_label(ProviderAuthMethod auth) -> String {
     rstd::unreachable();
 }
 
+[[vui::compose]]
 auto auth_error(const ProviderAdminIssue& issue) -> String {
     if (! issue.detail.is_empty()) return String::make(issue.detail.as_str());
     switch (issue.auth) {
@@ -67,6 +70,7 @@ auto auth_error(const ProviderAdminIssue& issue) -> String {
     }
 }
 
+[[vui::compose]]
 auto issue_label(const ProviderAdminIssue& issue) -> String {
     using Issue        = ProviderAdminIssueKind;
     const auto detail = issue.detail.as_str();
@@ -121,36 +125,47 @@ auto row_icon(mat::VectorIcon icon) -> mat::ListItemSlot {
 [[vui::compose]]
 auto admin_icon_button(String label, mat::VectorIcon icon, mat::ClickAction click,
                        bool enabled = true) -> cx::Element {
-    auto button = mat::icon_button(
-        label.clone(), mat::button_icon_slot(icon), click, { .enabled = enabled });
-    return mat::tooltip_box(rstd::move(button),
-                            mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope&) {
-                                return mat::plain_tooltip(label.clone());
-                            } });
+    auto button = mat::icon_button({
+        .label    = label.clone(),
+        .on_click = click,
+        .enabled  = enabled,
+        .content  = mat::button_icon_slot(icon),
+    });
+    return mat::tooltip_box({
+        .anchor = rstd::move(button),
+        .content =
+            [label = rstd::move(label)] {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
+    });
 }
 
 [[vui::compose]]
 auto admin_button(String label, AdminDispatch dispatch, ProviderAdminAction action,
                   mat::ButtonVariant variant, bool enabled) -> cx::Element {
-    return mat::button(rstd::move(label),
-                       admin_click(dispatch, { action }),
-                       { .variant = variant, .enabled = enabled });
+    return mat::button({
+        .label    = rstd::move(label),
+        .on_click = admin_click(dispatch, { action }),
+        .enabled  = enabled,
+        .variant  = variant,
+    });
 }
 
 [[vui::compose]]
 auto settings_main(cx::Action<void(SettingsRoute)> open_category,
                    const Option<mat::ClickAction>& manage, bool backend_available) -> cx::Element {
-    const auto theme        = cx::require(mat::current_theme());
+    const auto theme        = mat::current_theme();
     auto       colors       = mat::list_item_colors(theme, true);
     colors.normal.container = theme.colors.surface_container;
     Vec<cx::Element> rows;
     if (manage) {
-        rows.push(mat::list_item(
-            { .headline = settings_title(SettingsRoute::ProviderManage),
-              .leading  = Some(row_icon(icons::hard_drive())) },
-            *manage,
-            { .segment = mat::ListItemSegment::Single,
-              .colors  = Some(mat::ListItemColors(colors)) }));
+        rows.push(mat::list_item({
+            .headline = settings_title(SettingsRoute::ProviderManage),
+            .on_click = *manage,
+            .segment  = mat::ListItemSegment::Single,
+            .colors   = Some(mat::ListItemColors(colors)),
+            .leading  = row_icon(icons::hard_drive()),
+        }));
         rows.push(mat::list_item_divider());
     }
     constexpr Index count = sizeof(settings_categories) / sizeof(settings_categories[0]);
@@ -162,14 +177,17 @@ auto settings_main(cx::Action<void(SettingsRoute)> open_category,
         const bool enabled = backend_available || route == SettingsRoute::Language ||
                              route == SettingsRoute::Theme ||
                              route == SettingsRoute::Performance;
-        rows.push(mat::list_item({ .headline = settings_title(route),
-                                   .leading  = Some(row_icon(symbols[i]())) },
-                                 mat::ClickAction { [open_category, route] {
-                                     open_category(route);
-                                 } },
-                                 { .enabled = enabled,
-                                   .segment = mat::list_item_segment(i, count),
-                                   .colors  = Some(mat::ListItemColors(colors)) })
+        rows.push(mat::list_item({
+                                     .headline = settings_title(route),
+                                     .on_click =
+                                         [open_category, route] {
+                                             open_category(route);
+                                         },
+                                     .enabled = enabled,
+                                     .segment = mat::list_item_segment(i, count),
+                                     .colors  = Some(mat::ListItemColors(colors)),
+                                     .leading = row_icon(symbols[i]()),
+                                 })
                       .key(cx::Key { Serial(route) }));
     }
     return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
@@ -190,23 +208,26 @@ auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminD
         const auto  id       = provider.id;
         const auto  key      = cx::Key { Serial(id.to_primitive()) };
         auto        group    = cx::group(key);
-        auto        logo     = mat::ListItemSlot {
-            [picture = provider_kind_icon(kinds, provider.type.as_str())](const mat::ListItemScope& scope) {
-                return provider_logo(picture, 24, scope.color);
-            } };
-        auto remove =
-            mat::ListItemSlot { [dispatch, id, busy] [[vui::compose]] (const mat::ListItemScope&) {
-                return admin_icon_button(l10n::provider::delete_provider(),
-                                         icons::icon_delete(),
-                                         admin_click(dispatch, { Delete, id }),
-                                         ! busy);
-            } };
-        rows.push(mat::list_item({ .headline   = provider.name.clone(),
-                                   .supporting = provider.type.clone(),
-                                   .leading    = Some(rstd::move(logo)),
-                                   .trailing   = Some(rstd::move(remove)) },
-                                 admin_click(dispatch, { BeginEdit, id }),
-                                 { .enabled = ! busy, .segment = mat::list_item_segment(i, count) })
+        rows.push(mat::list_item(
+                      {
+                          .headline   = provider.name.clone(),
+                          .supporting = provider.type.clone(),
+                          .on_click   = admin_click(dispatch, { BeginEdit, id }),
+                          .enabled    = ! busy,
+                          .segment    = mat::list_item_segment(i, count),
+                          .leading =
+                              [picture = provider_kind_icon(kinds, provider.type.as_str())](
+                                  const mat::ListItemScope& scope) {
+                                  return provider_logo(picture, 24, scope.color);
+                              },
+                          .trailing =
+                              [dispatch, id, busy] {
+                                  return admin_icon_button(l10n::provider::delete_provider(),
+                                                           icons::icon_delete(),
+                                                           admin_click(dispatch, { Delete, id }),
+                                                           ! busy);
+                              },
+                      })
                       .key(key));
     }
     return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
@@ -226,16 +247,20 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
         Vec<cx::Element> types;
         const auto       count = Index(kinds->len().to_primitive());
         for (Index i {}; i < count; ++i) {
-            auto logo = mat::ListItemSlot { [kinds, i](const mat::ListItemScope& scope) {
-                return provider_logo((*kinds)[usize(i)].icon, 24, scope.color);
-            } };
-            types.push(mat::list_item({ .headline = (*kinds)[usize(i)].name.clone(),
-                                        .leading  = Some(rstd::move(logo)),
-                                        .trailing = Some(row_icon(icons::chevron_right())) },
-                                      admin_click(dispatch, { .action = BeginAdd, .index = i }),
-                                      { .enabled = ! snapshot->busy,
-                                        .segment = mat::list_item_segment(i, count) })
-                           .key(cx::Key { Serial(i) }));
+            types.push(
+                mat::list_item(
+                    {
+                        .headline = (*kinds)[usize(i)].name.clone(),
+                        .on_click = admin_click(dispatch, { .action = BeginAdd, .index = i }),
+                        .enabled  = ! snapshot->busy,
+                        .segment  = mat::list_item_segment(i, count),
+                        .leading =
+                            [kinds, i](const mat::ListItemScope& scope) {
+                                return provider_logo((*kinds)[usize(i)].icon, 24, scope.color);
+                            },
+                        .trailing = row_icon(icons::chevron_right()),
+                    })
+                    .key(cx::Key { Serial(i) }));
         }
         rows.push(cx::column(rstd::move(types)).gap(mat::list_item_segment_gap()));
     } else if (! snapshot->busy && ! error) {
@@ -248,18 +273,9 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
     return cx::column(rstd::move(rows)).gap(12);
 }
 
-template<class Options>
-auto configure_secure_input(Options& options) -> bool {
-    if constexpr (requires { options.input.secure = true; }) {
-        options.input.secure = true;
-        return true;
-    }
-    return false;
-}
-
 [[vui::compose]]
-auto admin_input(const TextEdit& edit, String label, mat::TextFieldOptions options) -> cx::Element {
-    return mat::text_field(edit, { .label = rstd::move(label) }, rstd::move(options))
+auto admin_input(mat::TextFieldArgs args) -> cx::Element {
+    return mat::text_field(rstd::move(args))
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }
 
@@ -278,26 +294,31 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
                            .selected = form.auth && *form.auth == method,
                            .enabled  = enabled });
         }
-        return mat::single_choice_segmented_button_row(
-            rstd::move(methods),
-            cx::Action<void(cx::Key)> { [dispatch, count](cx::Key key) {
-                for (Index i {}; i < count; ++i) {
-                    if (key != cx::Key { Serial(i) }) continue;
-                    dispatch({ .action = SelectAuth, .index = i });
-                    return;
-                }
-            } },
-            { .show_default_icon = false });
+        return mat::single_choice_segmented_button_row({
+            .items = rstd::move(methods),
+            .on_selected =
+                [dispatch, count](cx::Key key) {
+                    for (Index i {}; i < count; ++i) {
+                        if (key != cx::Key { Serial(i) }) continue;
+                        dispatch({ .action = SelectAuth, .index = i });
+                        return;
+                    }
+                },
+            .options = { .show_default_icon = false },
+        });
     }
 
     Vec<cx::Element> rows;
     for (Index i {}; i < count; ++i) {
         const auto method = form.methods[usize(i)];
         rows.push(mat::selectable_list_item(
-                      { .headline = auth_label(method) },
-                      form.auth && *form.auth == method,
-                      admin_click(dispatch, { .action = SelectAuth, .index = i }),
-                      { .enabled = enabled, .segment = mat::list_item_segment(i, count) })
+                      {
+                          .headline = auth_label(method),
+                          .selected = form.auth && *form.auth == method,
+                          .on_click = admin_click(dispatch, { .action = SelectAuth, .index = i }),
+                          .enabled  = enabled,
+                          .segment  = mat::list_item_segment(i, count),
+                      })
                       .key(cx::Key { Serial(i) }));
     }
     return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
@@ -309,10 +330,13 @@ auto edit_auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, S
     Vec<cx::Element> chips;
     for (Index i {}; usize(i) < owner->methods.len(); ++i) {
         const auto method = owner->methods[usize(i)];
-        chips.push(mat::input_chip({ .label = auth_label(method) },
-                                   owner->auth == Some(method),
-                                   admin_click(dispatch, { .action = SelectAuth, .index = i }),
-                                   { .enabled = enabled })
+        chips.push(mat::input_chip(
+                       {
+                           .label    = auth_label(method),
+                           .selected = owner->auth == Some(method),
+                           .on_click = admin_click(dispatch, { .action = SelectAuth, .index = i }),
+                           .enabled  = enabled,
+                       })
                        .key(cx::Key { Serial(i) }));
     }
     return cx::scroll_view(
@@ -347,8 +371,14 @@ auto qr_panel(AdminForm owner, Scalar width, const mat::Theme& theme) -> cx::Ele
     style.shape             = mat::ShapeSpec::rounded(12);
     style.colors.container  = { 1, 1, 1, 1 };
     style.elevation.resting = mat::tokens::ElevationTokens::Level3;
-    return mat::card(rstd::move(panel),
-                     { .variant = mat::CardVariant::Elevated, .style = Some(style) })
+    return mat::card({
+                         .variant = mat::CardVariant::Elevated,
+                         .style   = Some(style),
+                         .content =
+                             [panel = rstd::move(panel)] {
+                                 return panel;
+                             },
+                     })
         .style(NodeStyleBuilder {}.horizontal(Alignment::Center).hit_self(false).build());
 }
 
@@ -415,6 +445,7 @@ auto field_label(const ProviderAdminFieldView& field) -> ref<str> {
     return (field.name.is_empty() ? field.key : field.name).as_str();
 }
 
+[[vui::compose]]
 auto choice_label(const ProviderAdminFieldView& field) -> String {
     if (field.selected && usize(*field.selected) < field.options.len())
         return field.options[usize(*field.selected)].clone();
@@ -425,162 +456,179 @@ auto field_caption(ref<str> value, mat::ListItemScope scope, Index lines = 0) ->
     auto format      = scope.text_style.view();
     format.wrap      = TextWrap::WordOrCharacter;
     format.max_lines = lines;
-    return cx::text(value)
-        .format(format)
-        .color(scope.color)
-        .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+    return scope.text(value).format(format).style(
+        NodeStyleBuilder {}.hit_test_visible(false).build());
 }
 
-auto field_slots(AdminForm form, Index index, Color error_color) -> mat::ListItemSlots {
-    const auto&        field             = form->fields[usize(index)];
-    const bool         description_below = field.kind != ProviderSettingKind::Boolean;
-    mat::ListItemSlots slots;
-    slots.headline = String::make(field_label(field));
-    slots.headline_content =
-        Some(mat::ListItemSlot { [form, index](const mat::ListItemScope& scope) {
-            return field_caption(field_label(form->fields[usize(index)]), scope, 2);
-        } });
-    if (! description_below && ! field.description.is_empty())
-        slots.supporting_content =
-            Some(mat::ListItemSlot { [form, index](const mat::ListItemScope& scope) {
-                return field_caption(form->fields[usize(index)].description.as_str(), scope);
-            } });
-    if ((description_below && ! field.description.is_empty()) || ! field.error.is_empty())
-        slots.footer = Some(mat::ListItemSlot {
-            [form, index, description_below, error_color](const mat::ListItemScope& scope) {
-                const auto&      field = form->fields[usize(index)];
-                Vec<cx::Element> lines;
-                if (description_below && ! field.description.is_empty())
-                    lines.push(field_caption(field.description.as_str(), scope));
-                if (! field.error.is_empty()) {
-                    auto error_scope  = scope;
-                    error_scope.color = error_color;
-                    lines.push(field_caption(field.error.as_str(), rstd::move(error_scope)));
-                }
-                return cx::column(rstd::move(lines)).gap(4);
-            } });
-    slots.state_description = String::make(field.error.as_str());
-    return slots;
+auto field_footer(AdminForm form, Index index, Color error_color) -> mat::OptionalListItemSlot {
+    const auto& field             = form->fields[usize(index)];
+    const bool  description_below = field.kind != ProviderSettingKind::Boolean;
+    if ((! description_below || field.description.is_empty()) && field.error.is_empty()) return {};
+    return [form, index, description_below, error_color](const mat::ListItemScope& scope) {
+        const auto&      field = form->fields[usize(index)];
+        Vec<cx::Element> lines;
+        if (description_below && ! field.description.is_empty())
+            lines.push(field_caption(field.description.as_str(), scope));
+        if (! field.error.is_empty())
+            lines.push(field_caption(field.error.as_str(), scope).color(error_color));
+        return cx::column(rstd::move(lines)).gap(4);
+    };
 }
 
 [[vui::compose]]
-auto field_choice(AdminForm form, Index index, AdminDispatch dispatch, mat::ListItemSlots slots,
-                  mat::ListItemOptions options, Scalar width) -> cx::Element {
+auto choice_trigger(ref<str> headline, String selected, cx::NodeRef anchor, mat::ClickAction show,
+                    bool available, Scalar width) -> cx::Element {
+    auto trigger =
+        mat::button({
+                        .label    = String::make(headline),
+                        .on_click = show,
+                        .enabled  = available,
+                        .variant  = mat::ButtonVariant::Outlined,
+                        .size     = Some(mat::ButtonSize::Small),
+                        .trailing = mat::button_icon_slot(icons::expand_more()),
+                        .content =
+                            [label = selected.clone()](const mat::ButtonContentScope& scope) {
+                                auto format      = scope.text_style.view();
+                                format.max_lines = 1;
+                                format.overflow  = TextOverflow::Ellipsis;
+                                return cx::text(label.as_str()).format(format).color(scope.color);
+                            },
+                    })
+            .reference(anchor)
+            .style(NodeStyleBuilder {}.width(width).build());
+    auto semantics  = Button::default_semantics();
+    semantics.label = String::make(headline);
+    semantics.value = rstd::move(selected);
+    return cx::with_semantics(rstd::move(trigger), rstd::move(semantics));
+}
+
+[[vui::compose]]
+auto choice_options(AdminForm form, Index index, AdminDispatch dispatch, cx::State<bool> open)
+    -> cx::Element {
+    const auto&      field = form->fields[usize(index)];
+    const auto       count = Index(field.options.len().to_primitive());
+    Vec<cx::Element> items;
+    for (Index option {}; option < count; ++option) {
+        const bool selected = field.selected && *field.selected == option;
+        auto       item     = mat::dropdown_menu_item({
+            .label = field.options[usize(option)].clone(),
+            .on_click =
+                [open, dispatch, index, option, selected] {
+                    if (open.set(false).is_ok() && ! selected)
+                        dispatch({ .action = SetOption, .index = index, .option = option });
+                },
+            .selected = Some(bool(selected)),
+            .position = { option, count },
+        });
+        items.push(rstd::move(item).key(cx::Key { Serial(option) }));
+    }
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
+}
+
+[[vui::compose]]
+auto field_choice(AdminForm form, Index index, AdminDispatch dispatch, mat::ListItemArgs row,
+                  Scalar width) -> cx::Element {
     const auto&            field     = form->fields[usize(index)];
-    const auto             count     = Index(field.options.len().to_primitive());
     const auto             anchor    = cx::node();
     const auto             open      = cx::state(false);
-    const bool             available = options.enabled && count > 0;
-    const mat::ClickAction show { [open] {
+    const bool             available = row.enabled && ! field.options.is_empty();
+    const mat::ClickAction show      = [open] {
         (void)open.set(true);
-    } };
-    cx::effect(cx::EffectKeys { cx::Key { Serial(available) } },
-               [open, available](cx::CommittedContext&) {
-                   if (! available) (void)open.set(false);
-                   return cx::EffectLease {};
-               });
-    if (slots.state_description.is_empty()) slots.state_description = choice_label(field);
-    slots.trailing = Some(mat::ListItemSlot {
-        [form, index, anchor, show, available, width] [[vui::compose]] (const mat::ListItemScope&) {
-            const auto& current  = form->fields[usize(index)];
-            auto        selected = choice_label(current);
-            auto        trigger =
-                mat::button(
-                    { .label    = String::make(field_label(current)),
-                      .trailing = Some(mat::button_icon_slot(icons::expand_more())),
-                      .content  = Some(mat::ButtonSlot {
-                          [label = selected.clone()](const mat::ButtonContentScope& scope) {
-                              auto format      = scope.text_style.view();
-                              format.max_lines = 1;
-                              format.overflow  = TextOverflow::Ellipsis;
-                              return cx::text(label.as_str()).format(format).color(scope.color);
-                          } }) },
-                    show,
-                    { .variant = mat::ButtonVariant::Outlined,
-                      .enabled = available,
-                      .size    = Some(mat::ButtonSize::Small) })
-                    .reference(anchor)
-                    .style(NodeStyleBuilder {}.width(width).build());
-            auto semantics  = Button::default_semantics();
-            semantics.label = String::make(field_label(current));
-            semantics.value = rstd::move(selected);
-            return cx::with_semantics(rstd::move(trigger), rstd::move(semantics));
-        } });
-    auto row       = available ? mat::list_item(rstd::move(slots), show, options)
-                               : mat::list_item(rstd::move(slots), options);
-    auto menu      = mat::dropdown_menu(
-        cx::read(open.value()).value() && available,
-        anchor,
-        cx::Content { [form, index, dispatch, open, count] [[vui::compose]] () {
-            const auto&      field = form->fields[usize(index)];
-            Vec<cx::Element> items;
-            for (Index option {}; option < count; ++option) {
-                const bool selected = field.selected && *field.selected == option;
-                items.push(
-                    mat::dropdown_menu_item(
-                        { .label = field.options[usize(option)].clone() },
-                        mat::ClickAction { [open, dispatch, index, option, selected] {
-                            if (open.set(false).is_ok() && ! selected)
-                                dispatch({ .action = SetOption, .index = index, .option = option });
-                        } },
-                        { .selected = Some(bool(selected)), .position = { option, count } })
-                        .key(cx::Key { Serial(option) }));
-            }
-            return mat::dropdown_menu_group(rstd::move(items));
-        } },
-        cx::Action<void(PopupCloseReason)> { [open](PopupCloseReason) {
-            (void)open.set(false);
-        } });
-    return cx::Column { rstd::move(row), rstd::move(menu) };
+    };
+    cx::on_change({ cx::Key { Serial(available) } }, [open, available] {
+        if (! available) (void)open.set(false);
+    });
+    auto selected = choice_label(field);
+    if (row.state_description.is_empty()) row.state_description = selected.clone();
+    row.on_click = cx::action_if(available, show);
+    row.trailing = [selected = rstd::move(selected), anchor, show, available, width](
+                       const mat::ListItemScope& scope) {
+        return choice_trigger(scope.headline(), selected.clone(), anchor, show, available, width);
+    };
+    auto item = mat::list_item(rstd::move(row));
+    auto menu = mat::dropdown_menu({
+        .expanded = open.get() && available,
+        .anchor   = anchor,
+        .on_dismiss_request =
+            [open](PopupCloseReason) {
+                (void)open.set(false);
+            },
+        .content =
+            [form, index, dispatch, open] {
+                return choice_options(form, index, dispatch, open);
+            },
+    });
+    return cx::Column { rstd::move(item), rstd::move(menu) };
 }
 
 [[vui::compose]]
-auto settings_field(AdminForm form, Index index, AdminDispatch dispatch,
-                    mat::ListItemOptions options, Scalar control_width, const mat::Theme& theme)
-    -> cx::Element {
+auto settings_field(AdminForm form, Index index, AdminDispatch dispatch, bool enabled,
+                    mat::ListItemSegment segment, const mat::ListItemColors& colors,
+                    Scalar control_width, Color error_color) -> cx::Element {
     const auto& field = form->fields[usize(index)];
-    options.enabled   = options.enabled && field.enabled;
-    auto slots        = field_slots(form, index, theme.colors.error);
-    switch (field.kind) {
-    case ProviderSettingKind::Boolean: {
-        slots.trailing = Some(mat::ListItemSlot {
-            [checked = field.checked,
-             enabled = options.enabled] [[vui::compose]] (const mat::ListItemScope&) {
-                return mat::switch_control(checked, { .enabled = enabled });
-            } });
-        return mat::toggleable_list_item(
-            rstd::move(slots),
-            field.checked,
-            cx::Action<void(bool)> { [dispatch, index](bool checked) {
-                dispatch({ .action = SetBoolean, .index = index, .checked = checked });
-            } },
-            options);
+    enabled             = enabled && field.enabled;
+    const auto headline = [](const mat::ListItemScope& scope) {
+        return field_caption(scope.headline(), scope, 2);
+    };
+    if (field.kind == ProviderSettingKind::Boolean) {
+        mat::OptionalListItemSlot supporting;
+        if (! field.description.is_empty())
+            supporting = [form, index](const mat::ListItemScope& scope) {
+                return field_caption(form->fields[usize(index)].description.as_str(), scope);
+            };
+        return mat::toggleable_list_item({
+            .headline          = String::make(field_label(field)),
+            .state_description = String::make(field.error.as_str()),
+            .checked           = field.checked,
+            .on_change =
+                [dispatch, index](bool checked) {
+                    dispatch({ .action = SetBoolean, .index = index, .checked = checked });
+                },
+            .enabled = enabled,
+            .segment = segment,
+            .colors  = Some(mat::ListItemColors(colors)),
+            .trailing =
+                [checked = field.checked, enabled] {
+                    return mat::switch_control({ .checked = checked, .enabled = enabled });
+                },
+            .supporting_content = rstd::move(supporting),
+            .footer             = field_footer(form, index, error_color),
+            .content            = headline,
+        });
     }
-    case ProviderSettingKind::Choice:
-        return field_choice(form, index, dispatch, rstd::move(slots), options, control_width);
-    case ProviderSettingKind::Integer:
-    case ProviderSettingKind::Text: {
-        if (! field.text) return mat::list_item(rstd::move(slots), options);
+    mat::ListItemArgs row {
+        .headline          = String::make(field_label(field)),
+        .state_description = String::make(field.error.as_str()),
+        .enabled           = enabled,
+        .segment           = segment,
+        .colors            = Some(mat::ListItemColors(colors)),
+        .footer            = field_footer(form, index, error_color),
+        .content           = headline,
+    };
+    if (field.kind == ProviderSettingKind::Choice)
+        return field_choice(form, index, dispatch, rstd::move(row), control_width);
+
+    if (field.text) {
         const auto focus = *cx::require(cx::remember_focus_requester().get());
-        slots.trailing   = Some(mat::ListItemSlot {
-            [form, index, focus, enabled = options.enabled, control_width] [[vui::compose]] (
-                const mat::ListItemScope&) {
-                const auto& field = form->fields[usize(index)];
-                return mat::text_field(*field.text,
-                                       { .semantic_label = String::make(field_label(field)) },
-                                       { .enabled         = enabled,
-                                         .is_error        = ! field.error.is_empty(),
-                                         .focus_requester = Some(cx::FocusRequester(focus)) })
-                    .style(NodeStyleBuilder {}.width(control_width).build());
-            } });
-        return mat::list_item(rstd::move(slots),
-                              mat::ClickAction { [focus] {
-                                  (void)focus.request_focus();
-                              } },
-                              options);
+        row.on_click     = [focus] {
+            (void)focus.request_focus();
+        };
+        row.trailing = [model    = field.text->clone(),
+                        is_error = ! field.error.is_empty(),
+                        focus,
+                        enabled,
+                        control_width](const mat::ListItemScope& scope) {
+            return mat::text_field({
+                                       .model           = model.clone(),
+                                       .semantic_label  = String::make(scope.headline()),
+                                       .enabled         = enabled,
+                                       .is_error        = is_error,
+                                       .focus_requester = Some(cx::FocusRequester(focus)),
+                                   })
+                .style(NodeStyleBuilder {}.width(control_width).build());
+        };
     }
-    }
-    rstd::unreachable();
+    return mat::list_item(rstd::move(row));
 }
 
 auto provider_form_heading(const ProviderAdminFormView& form, Scalar width, const mat::Theme& theme)
@@ -626,16 +674,15 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
     const bool name_enabled =
         ! busy || (! editing && qr && form->qr.phase == ProviderQrPhase::Loading);
     const bool password         = credentials && form->password;
-    auto       password_options = mat::TextFieldOptions { .enabled = enabled };
-    const bool secure           = configure_secure_input(password_options);
 
     Vec<cx::Element> rows;
     if (! form->type.is_empty() && width > 0) rows.push(provider_form_heading(*form, width, theme));
     if (form->name) {
         if (editing)
             rows.push(provider_section_title(l10n::provider::basic_information().as_str(), width, theme));
-        rows.push(
-            admin_input(*form->name, l10n::provider::provider_name(), { .enabled = name_enabled }));
+        rows.push(admin_input({ .model   = form->name->clone(),
+                                .label   = l10n::provider::provider_name(),
+                                .enabled = name_enabled }));
     }
     if (form->auth || ! form->methods.is_empty()) {
         const auto title = l10n::provider::authentication();
@@ -646,21 +693,19 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                               : auth_selector(form, dispatch, enabled, width));
     }
     if (form->server)
-        rows.push(admin_input(*form->server, l10n::provider::server_url(), { .enabled = ! busy }));
+        rows.push(admin_input({ .model   = form->server->clone(),
+                                .label   = l10n::provider::server_url(),
+                                .enabled = ! busy }));
     if (qr) rows.push(qr_auth(form, dispatch, enabled, editing, width, theme));
     if (credentials && form->identity)
-        rows.push(admin_input(*form->identity, auth_label(*form->auth), { .enabled = enabled }));
-    if (password) {
-        // Never bind a password model to a field without secure input support.
-        if (secure)
-            rows.push(admin_input(
-                *form->password, l10n::provider::password(), rstd::move(password_options)));
-        else
-            rows.push(admin_text(l10n::provider::secure_password_unavailable().as_str(),
-                                 theme,
-                                 mat::TypographyRole::BodyMedium,
-                                 true));
-    }
+        rows.push(admin_input({ .model   = form->identity->clone(),
+                                .label   = auth_label(*form->auth),
+                                .enabled = enabled }));
+    if (password)
+        rows.push(admin_input({ .model   = form->password->clone(),
+                                .label   = l10n::provider::password(),
+                                .enabled = enabled,
+                                .input   = { .secure = true } }));
 
     auto colors             = mat::list_item_colors(theme, true);
     colors.normal.container = colors.disabled.container = theme.colors.surface_container;
@@ -677,11 +722,11 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
             fields.push(settings_field(form,
                                        i,
                                        dispatch,
-                                       { .enabled = enabled,
-                                         .segment = mat::list_item_segment(i - first, end - first),
-                                         .colors  = Some(mat::ListItemColors(colors)) },
+                                       enabled,
+                                       mat::list_item_segment(i - first, end - first),
+                                       colors,
                                        control_width,
-                                       theme)
+                                       theme.colors.error)
                             .key(key));
         }
         auto section = cx::column(rstd::move(fields)).gap(mat::list_item_segment_gap());
@@ -710,7 +755,7 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                          dispatch,
                          Save,
                          mat::ButtonVariant::Filled,
-                         enabled && (! password || secure))
+                         enabled)
                 .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
     }
     auto column = cx::column(rstd::move(rows));
@@ -755,7 +800,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
     const auto       size       = viewport.size;
     const auto       inset      = min(Scalar(16), size.width / 8);
     const auto       width      = size.width - 2 * inset;
-    const auto       theme      = cx::require(mat::current_theme());
+    const auto       theme      = mat::current_theme();
     const bool       fit_height = viewport.fit_height;
     Vec<cx::Element> rows;
     if (route != ProviderAdminRoute::Add && ! snapshot->error.is_empty())
@@ -862,17 +907,14 @@ struct WelcomeContentLayout {
 };
 } // namespace
 
-auto provider_admin_page(Rc<const ProviderAdminSnapshot> snapshot,
-                                ProviderStatusSnapshot providers, AdminDispatch dispatch,
-                                cx::Action<void(SettingsRoute)> open_category)
+[[vui::compose]]
+auto provider_admin_page(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatusSnapshot providers,
+                         AdminDispatch dispatch, cx::Action<void(SettingsRoute)> open_category)
     -> SettingsPanelPage {
     return { admin_title(snapshot->route),
-             cx::ContentFor<SettingsPanelViewport> {
-                 [snapshot, providers, dispatch, open_category] [[vui::compose]] (
-                     SettingsPanelViewport viewport) {
-                     return provider_admin_body(
-                         snapshot, providers, viewport, dispatch, open_category);
-                 } },
+             [snapshot, providers, dispatch, open_category](SettingsPanelViewport viewport) {
+                 return provider_admin_body(snapshot, providers, viewport, dispatch, open_category);
+             },
              provider_admin_actions(*snapshot, dispatch) };
 }
 
@@ -881,7 +923,7 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
                            mat::ClickAction                       open_settings) -> cx::Element {
     if (viewport.width <= 0 || viewport.height <= 0) return {};
 
-    const auto       theme  = cx::require(mat::current_theme());
+    const auto       theme  = mat::current_theme();
     const bool       active = snapshot && snapshot->onboarding;
     const auto       route  = active ? snapshot->route : ProviderAdminRoute::Closed;
     const bool       setup  = route == ProviderAdminRoute::Setup;
@@ -900,20 +942,19 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
 
     Vec<cx::Element> page;
     if (setup) {
-        mat::TopAppBarSlots slots;
-        slots.title = admin_title(route);
-        slots.navigation =
-            Some(mat::ButtonSlot { [dispatch,
-                                    can_back = snapshot->can_navigate && snapshot->path &&
-                                               snapshot->path->len() > usize(1)] [[vui::compose]] (
-                                       const mat::ButtonContentScope&) {
-                return admin_icon_button(l10n::provider::back(),
-                                         icons::arrow_back(),
-                                         admin_click(dispatch, { Back }),
-                                         can_back);
-            } });
-        page.push(mat::top_app_bar(rstd::move(slots),
-                                   { .container_color = Some(Color(theme.colors.surface)) }));
+        const bool can_back =
+            snapshot->can_navigate && snapshot->path && snapshot->path->len() > usize(1);
+        page.push(mat::top_app_bar({
+            .title   = admin_title(route),
+            .options = { .container_color = Some(Color(theme.colors.surface)) },
+            .navigation =
+                [dispatch, can_back] {
+                    return admin_icon_button(l10n::provider::back(),
+                                             icons::arrow_back(),
+                                             admin_click(dispatch, { Back }),
+                                             can_back);
+                },
+        }));
     }
 
     Vec<cx::Element> layers;
@@ -1006,18 +1047,18 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
                    .build());
 }
 
+[[vui::compose]]
 auto startup_settings_page(cx::Action<void(SettingsRoute)> open_category,
-                                  const Option<mat::ClickAction>& manage, bool backend_available)
+                           const Option<mat::ClickAction>& manage, bool backend_available)
     -> SettingsPanelPage {
     return { settings_title(SettingsRoute::Main),
-             cx::ContentFor<SettingsPanelViewport> {
-                 [open_category, manage = manage.clone(), backend_available] [[vui::compose]] (
-                     SettingsPanelViewport viewport) {
-                     return settings_scroll(SettingsRoute::Main,
-                                            settings_main(open_category, manage, backend_available),
-                                            viewport.size,
-                                            viewport.fit_height)
-                         .reference(viewport.scroll);
-                 } } };
+             [open_category, manage = manage.clone(), backend_available](
+                 SettingsPanelViewport viewport) {
+                 return settings_scroll(SettingsRoute::Main,
+                                        settings_main(open_category, manage, backend_available),
+                                        viewport.size,
+                                        viewport.fit_height)
+                     .reference(viewport.scroll);
+             } };
 }
 } // namespace qcm::vui_ui

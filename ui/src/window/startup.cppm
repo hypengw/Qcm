@@ -49,7 +49,7 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
     constexpr Scalar margin = 16;
     const auto       width  = size.width - 2 * min(margin, size.width / 8);
     const auto       height = max(Scalar(0), size.height - 2 * (margin + 48));
-    const auto       theme  = cx::require(mat::current_theme());
+    const auto       theme  = mat::current_theme();
     Vec<cx::Element> layers;
     if (height > 0) {
         auto format      = theme.typography.get(mat::TypographyRole::LabelLarge).format();
@@ -67,11 +67,11 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
                            .build()),
             { .role = SemanticsRole::Text, .label = String::make(message) }) });
         if (retry)
-            rows.push(mat::button({ .label   = l10n::window::retry(),
-                                    .leading = Some(mat::button_icon_slot(icons::refresh())) },
-                                  *retry,
-                                  { .variant = mat::ButtonVariant::Text })
-                          .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+            rows.push(mat::button({ .label = l10n::window::retry(),
+                                    .on_click = *retry,
+                                    .variant = mat::ButtonVariant::Text,
+                                    .leading = mat::button_icon_slot(icons::refresh()) })
+                          .align_x(Alignment::Center));
         layers.push(
             cx::scroll_view(
                 cx::column(rstd::move(rows)).style(NodeStyleBuilder {}.width(width).gap(8).build()),
@@ -85,11 +85,12 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
     }
 
     const auto settings_label = l10n::settings::settings();
-    auto settings = mat::tooltip_box(
-        mat::icon_button(settings_label.clone(), mat::button_icon_slot(icons::settings()), open_settings),
-        mat::TooltipContent { [label = settings_label.clone()](const mat::TooltipScope&) {
-            return mat::plain_tooltip(label.clone());
-        } });
+    auto settings = mat::tooltip_box({
+        .anchor = mat::icon_button({ .label = settings_label.clone(),
+                                     .on_click = open_settings,
+                                     .content = mat::button_icon_slot(icons::settings()) }),
+        .content = [label = settings_label.clone()] { return mat::plain_tooltip({ .label = label.clone() }); },
+    });
     layers.push(cx::Stack { rstd::move(settings) }.style(NodeStyleBuilder {}
                                                              .horizontal(Alignment::Start)
                                                              .vertical(Alignment::End)

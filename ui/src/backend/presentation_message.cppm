@@ -3,6 +3,7 @@ import :memory;
 import :l10n.window;
 import :l10n.playback;
 import rstd;
+import vui.compose;
 
 using namespace rstd::prelude;
 
@@ -45,6 +46,7 @@ struct ClientMessage {
     }
 };
 
+[[vui::compose]]
 auto present_message(const ClientMessage& message) -> String {
     namespace text = l10n::window;
     using enum ClientMessageKind;

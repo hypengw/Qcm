@@ -157,38 +157,40 @@ auto play_surface(ref<str> title, Scalar side, bool small, mat::ClickAction play
                                                 .build())
                                      .behavior(PlayScrim {});
     const auto       placement = small ? Alignment::End : Alignment::Center;
-    auto             button    = mat::icon_button(
-        l10n::playback::play_item(title),
-        mat::ButtonSlot { [small](const mat::ButtonContentScope& scope) {
-            return mat::symbol(icons::play_arrow(), small ? 20 : 30, scope.color).unwrap();
-        } },
-        play,
-        { .variant = mat::IconButtonVariant::Filled,
-          .size    = small ? mat::ButtonSize::ExtraSmall : mat::ButtonSize::Small,
-          .shape   = small ? mat::IconButtonShape::Square : mat::IconButtonShape::Round });
-    auto control =
-        cx::Stack {
-            mat::tooltip_box(rstd::move(button),
-                             mat::TooltipContent { [] [[vui::compose]] (const mat::TooltipScope&) {
-                                 return mat::plain_tooltip(l10n::playback::play());
-                             } })
-        }.style(NodeStyleBuilder {}
-                    .horizontal(placement)
-                    .vertical(placement)
-                    .padding(small ? 8 : 0)
-                    .hit_self(false)
-                    .build());
+    auto             button    = mat::icon_button({
+        .label    = l10n::playback::play_item(title),
+        .on_click = rstd::move(play),
+        .variant  = mat::IconButtonVariant::Filled,
+        .size     = small ? mat::ButtonSize::ExtraSmall : mat::ButtonSize::Small,
+        .shape    = small ? mat::IconButtonShape::Square : mat::IconButtonShape::Round,
+        .content =
+            [small](const mat::ButtonContentScope& scope) {
+                return mat::symbol(icons::play_arrow(), small ? 20 : 30, scope.color).unwrap();
+            },
+    });
+    auto             control =
+        cx::Stack { mat::tooltip_box({
+                        .anchor = rstd::move(button),
+                        .content =
+                            [] {
+                                return mat::plain_tooltip({ .label = l10n::playback::play() });
+                            },
+                    }) }
+            .align_x(placement)
+            .align_y(placement)
+            .padding(small ? 8 : 0)
+            .hit_self(false);
     return cx::fragment({ rstd::move(scrim), rstd::move(control) });
 }
 
 [[vui::compose]]
 auto play_overlay(cx::Element content, cx::Element idle, Scalar side, bool always,
                   cx::State<bool> hover, cx::State<bool> focus) -> cx::Element {
-    const bool reveal = always || cx::read(hover.value()).value() || cx::read(focus.value()).value();
+    const bool reveal   = always || hover.get() || focus.get();
     const auto retained = cx::state(false);
-    const bool visible = reveal || cx::read(retained.value()).value();
+    const bool visible  = reveal || retained.get();
     const auto surface = cx::node();
-    cx::effect({ cx::Key { Serial(reveal) }, cx::Key { Serial(always) } },
+    cx::effect({ reveal, always },
                [surface, retained, reveal, always](cx::CommittedContext& context) {
                    return bind_card_fade(context, surface, retained, reveal, always);
                });
@@ -230,17 +232,15 @@ export auto media_grid_caption(ref<str> title, ref<str> subtitle, Scalar side,
         auto label =
             cx::with_semantics(cx::text(text).format(format).color(color),
                                { .role = SemanticsRole::Text, .label = String::make(text) })
-                .style(NodeStyleBuilder {}
-                           .horizontal(Alignment::Stretch)
-                           .vertical(Alignment::Center)
-                           .hit_test_visible(false)
-                           .build());
+                .align_x(Alignment::Stretch)
+                .align_y(Alignment::Center)
+                .hit_test_visible(false);
         return cx::Stack { rstd::move(label) }.style(row_style);
     };
-    return cx::Column { row(title, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
-                        row(subtitle,
-                            mat::TypographyRole::BodySmall,
-                            theme.colors.on_surface.modulate({ .6f, .6f, .6f, .6f })) }
+    return cx::Column {
+        row(title, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
+        row(subtitle, mat::TypographyRole::BodySmall, theme.colors.on_surface.opacity(.6f))
+    }
         .style(NodeStyleBuilder {}
                    .width(rstd::cmp::max(Scalar(0), side - 2 * inset))
                    .height(2 * line_height + gap + bottom)
@@ -275,10 +275,9 @@ auto card_play_overlay(cx::Element card, Scalar side, ref<str> title, Option<mat
     for (usize i {}; i < foreground.len(); ++i) layers.push(rstd::move(foreground[i]));
     auto result =
         cx::Stack { rstd::move(card),
-                    cx::stack(rstd::move(layers))
-                        .style(
-                            NodeStyleBuilder {}.width(side).height(side).hit_self(false).build()) }
-            .style(NodeStyleBuilder {}.width(side).hit_self(false).build())
+                    cx::stack(rstd::move(layers)).width(side).height(side).hit_self(false) }
+            .width(side)
+            .hit_self(false)
             .reference(target);
     if (! watch) return result;
     return cx::on_focus_changed(rstd::move(result),

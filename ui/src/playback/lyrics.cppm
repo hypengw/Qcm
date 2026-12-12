@@ -8,11 +8,11 @@ using namespace vui;
 using namespace vui::compose;
 using rstd::rc::Rc;
 
-namespace cx  = vui::compose;
+namespace cx = vui::compose;
 
 export namespace qcm::vui_ui
 {
-struct LyricLine {
+struct [[pmacro::derive("rstd::Clone")]] LyricLine {
     vui::Serial id;
     vui::Scalar seconds;
     SmallStr    text;
@@ -39,10 +39,7 @@ struct LyricsFeedback {
     Rc<const LyricsError>        error;
     Rc<const cx::Action<void()>> retry;
 };
-} // namespace qcm::vui_ui
 
-export namespace qcm::vui_ui
-{
 [[vui::compose]]
 auto lyrics_pane(LyricsData lyrics, vui::compose::Key entry, Scalar position, Size size,
                  bool visible, Option<Action<void(Scalar)>> seek, LyricsFeedback feedback = {},

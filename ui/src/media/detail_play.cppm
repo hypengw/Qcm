@@ -55,19 +55,18 @@ auto detail_play_button(ref<str> label, mat::ClickAction play, cx::LazyState scr
                    }));
                });
 
-    const auto page_margins = cx::read(page_context).value().value.margins();
-    auto button = mat::floating_action_button(
-        String::make(label),
-        mat::ButtonSlot { [](const mat::ButtonContentScope& scope) {
-            return mat::symbol(icons::play_arrow(), scope.icon_size, scope.color).unwrap();
-        } },
-        play);
-    return cx::Stack { mat::animate_floating_action_button(
-                           cx::read(visible.value()).value(),
-                           rstd::move(button),
-                           { .hidden_scale  = .5,
-                             .hidden_offset = { 16, 16 },
-                             .duration_ns   = Some(Serial(200'000'000)) }) }
+    const auto page_margins = cx::read(page_context).value.margins();
+    return cx::Stack { mat::animate_floating_action_button({
+                           .visible = visible.get(),
+                           .button  = mat::floating_action_button({
+                               .label    = String::make(label),
+                               .on_click = rstd::move(play),
+                               .content  = mat::button_icon_slot(icons::play_arrow()),
+                           }),
+                           .options = { .hidden_scale  = .5,
+                                        .hidden_offset = { 16, 16 },
+                                        .duration_ns   = Some(Serial(200'000'000)) },
+                       }) }
         .style(NodeStyleBuilder {}
                    .horizontal(Alignment::End)
                    .vertical(Alignment::End)

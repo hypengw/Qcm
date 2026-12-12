@@ -27,6 +27,7 @@ using namespace vui;
 constexpr Scalar list_margin  = 12;
 constexpr Scalar card_padding = 12;
 
+[[vui::compose]]
 auto issue_label(const ProviderSyncIssue& issue) -> String {
     using Issue = ProviderSyncIssueKind;
     switch (issue.kind) {
@@ -87,51 +88,57 @@ struct SyncCountsSurface {
 auto sync_counts(ProviderStatusSnapshot providers, Index index, Scalar width) -> cx::Element {
     const auto syncing = (*providers)[usize(index)].syncing;
     return mat::list_item_expansion(
-               syncing,
-               cx::Content { [providers, index, width] [[vui::compose]] {
-                   const auto& provider = (*providers)[usize(index)];
-                   const auto  theme    = cx::require(mat::current_theme());
-                   const auto  counts =
-                       l10n::provider::sync_counts(i64(provider.albums.to_primitive()),
-                                                   i64(provider.artists.to_primitive()),
-                                                   i64(provider.songs.to_primitive()));
-                   const auto  inset    = min(card_padding, width / 4);
-                   return cx::Stack { status_text(counts.as_str(),
-                                                  theme,
-                                                  mat::TypographyRole::LabelMedium,
-                                                  theme.colors.on_primary,
-                                                  width - 2 * inset,
-                                                  Alignment::Center) }
-                       .style(NodeStyleBuilder {}
-                                  .width(width)
-                                  .padding(min(Scalar(4), inset))
-                                  .hit_self(false)
-                                  .build())
-                       .behavior(SyncCountsSurface { theme.colors.primary });
-               } },
-               mat::ListItemExpansionOptions { .alignment   = Alignment::Start,
-                                               .duration_ns = Some(Serial(300'000'000)) })
+               {
+                   .expanded    = syncing,
+                   .alignment   = Alignment::Start,
+                   .duration_ns = Some(Serial(300'000'000)),
+                   .content =
+                       [providers, index, width] {
+                           const auto& provider = (*providers)[usize(index)];
+                           const auto  theme    = mat::current_theme();
+                           const auto  counts =
+                               l10n::provider::sync_counts(i64(provider.albums.to_primitive()),
+                                                           i64(provider.artists.to_primitive()),
+                                                           i64(provider.songs.to_primitive()));
+                           const auto inset = min(card_padding, width / 4);
+                           return cx::Stack { status_text(counts.as_str(),
+                                                          theme,
+                                                          mat::TypographyRole::LabelMedium,
+                                                          theme.colors.on_primary,
+                                                          width - 2 * inset,
+                                                          Alignment::Center) }
+                               .style(NodeStyleBuilder {}
+                                          .width(width)
+                                          .padding(min(Scalar(4), inset))
+                                          .hit_self(false)
+                                          .build())
+                               .behavior(SyncCountsSurface { theme.colors.primary });
+                       },
+               })
         .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
 }
 
 [[vui::compose]]
 auto sync_button(i64 id, bool busy, Scalar width, cx::Action<void(i64)> sync) -> cx::Element {
-    mat::ButtonSlots slots { .label = busy ? l10n::provider::syncing() : l10n::provider::sync() };
+    mat::OptionalButtonSlot progress;
     if (busy)
-        slots.content =
-            Some(mat::ButtonSlot { [] [[vui::compose]] (const mat::ButtonContentScope&) {
-                return mat::circular_progress_indicator(
-                    { .extent    = Some(Scalar(16)),
-                      .thickness = Some(Scalar(2)),
-                      .label     = l10n::provider::syncing_provider() });
-            } });
-    return mat::button(rstd::move(slots),
-                       mat::ClickAction { [sync, id] {
-                           sync(id);
-                       } },
-                       { .variant = mat::ButtonVariant::Outlined,
-                         .enabled = ! busy,
-                         .size    = Some(mat::ButtonSize::ExtraSmall) })
+        progress = [] {
+            return mat::circular_progress_indicator(
+                { .extent    = Some(Scalar(16)),
+                  .thickness = Some(Scalar(2)),
+                  .label     = l10n::provider::syncing_provider() });
+        };
+    return mat::button({
+                           .label = busy ? l10n::provider::syncing() : l10n::provider::sync(),
+                           .on_click =
+                               [sync, id] {
+                                   sync(id);
+                               },
+                           .enabled = ! busy,
+                           .variant = mat::ButtonVariant::Outlined,
+                           .size    = Some(mat::ButtonSize::ExtraSmall),
+                           .content = rstd::move(progress),
+                       })
         .style(NodeStyleBuilder {}
                    .width(width)
                    .horizontal(Alignment::End)
@@ -149,12 +156,14 @@ auto library_chips(ProviderStatusSnapshot providers, Index index, Scalar width,
         const auto key   = cx::Key { Serial(library.id.to_primitive()) };
         auto       group = cx::group(key);
         chips.push(
-            mat::filter_chip(
-                { .label = library.name.clone() },
-                library.active,
-                mat::ClickAction { [toggle_library, id = library.id, active = ! library.active] {
-                    toggle_library(id, active);
-                } })
+            mat::filter_chip({
+                                 .label    = library.name.clone(),
+                                 .selected = library.active,
+                                 .on_click =
+                                     [toggle_library, id = library.id, active = ! library.active] {
+                                         toggle_library(id, active);
+                                     },
+                             })
                 .key(key));
     }
     return chip_flow(rstd::move(chips), width);
@@ -170,7 +179,7 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
     constexpr Scalar max_button_width = 72;
 
     const auto& provider           = (*providers)[usize(index)];
-    const auto  theme              = cx::require(mat::current_theme());
+    const auto  theme              = mat::current_theme();
     const auto  inner              = max(Scalar(0), width - 2 * card_padding);
     const auto  button_width       = min(inner, max_button_width);
     const auto  inline_title_width = logo_extent + header_gap + min_name_width;
@@ -250,32 +259,31 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
 auto provider_list(ProviderStatusSnapshot providers, ProviderKinds kinds, Size size,
                    cx::LazyState scroll, cx::Action<void(i64)> sync,
                    cx::Action<void(i64, bool)> toggle_library) -> cx::Element {
-    cx::LazyContent content;
-    if (providers && ! providers->is_empty()) {
+    auto       content  = cx::lazy_content([&](cx::LazyListScope& list) {
+        if (! providers || providers->is_empty()) return;
         const auto width = max(Scalar(0), size.width - 2 * list_margin);
-        cx::require(content.items(
-            Index(providers->len().to_primitive()),
-            [providers, kinds, width, sync, toggle_library] [[vui::compose]] (Index i) {
-                return provider_card(providers, kinds, i, width, sync, toggle_library);
-            },
-            [providers](Index i) {
-                const auto id = (*providers)[usize(i)].id;
-                return cx::LazyItemInfo {
-                    .key          = Some(cx::Key { Serial(id.to_primitive()) }),
-                    .content_type = Some(cx::Key { "provider-card"_str }),
-                };
-            }));
-    }
+        list.items(Index(providers->len().to_primitive()),
+                   { .key =
+                         [providers](Index i) {
+                             return cx::Key { Serial((*providers)[usize(i)].id.to_primitive()) };
+                         },
+                     .content_type =
+                         [](Index) {
+                             return cx::Key { "provider-card"_str };
+                         } },
+                   [providers, kinds, width, sync, toggle_library](Index i) {
+                       return provider_card(providers, kinds, i, width, sync, toggle_library);
+                   });
+    });
     const auto viewport = cx::node();
-    auto       list     =
-        cx::lazy_column(rstd::move(content),
-                        { .padding          = { list_margin, 8, list_margin, 8 },
-                          .spacing          = 8,
-                          .estimated_extent = 120 },
-                        rstd::move(scroll))
-            .style(NodeStyleBuilder {}.width(size.width).height(size.height).build())
-            .key(cx::Key { "provider-sync-list"_str })
-            .reference(viewport);
+    auto       list = cx::lazy_column({ .state            = rstd::move(scroll),
+                                        .padding          = { list_margin, 8, list_margin, 8 },
+                                        .spacing          = 8,
+                                        .estimated_extent = 120 },
+                                      rstd::move(content))
+                          .style(NodeStyleBuilder {}.width(size.width).height(size.height).build())
+                          .key(cx::Key { "provider-sync-list"_str })
+                          .reference(viewport);
     return page_scrollbar(rstd::move(list), viewport);
 }
 
@@ -300,10 +308,9 @@ export [[vui::compose]]
 auto provider_sync_popup(ProviderStatusSnapshot providers, ProviderKinds kinds, vui::Size viewport,
                          mat::ClickAction close, cx::Action<void(i64)> sync,
                          cx::Action<void(i64, bool)> toggle_library) -> cx::Element {
-    const auto scroll = *cx::require(cx::remember<cx::LazyState>([] {
-                                         return cx::LazyState {};
-                                     }).get());
-    const auto layout = cx::read(scroll.layout_info_value().unwrap()).value();
+    const auto scroll = cx::remember_lazy_state();
+    const auto held = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
+    const auto& layout = held.value();
     const auto pane   = provider_pane(viewport, providers ? providers->len() : usize(), layout);
     auto       list   = provider_list(rstd::move(providers),
                                       rstd::move(kinds),

@@ -361,7 +361,7 @@ auto playback_transition(Size size, Rect closed, bool open, bool lyrics_page, cx
                          cx::Content player, cx::Action<void(bool)> change, cx::Action<void()> back)
     -> cx::Element {
     const auto progress  = cx::state(Scalar(open));
-    const auto value     = cx::read(progress.value()).value();
+    const auto value     = progress.get();
     const bool at_open   = open && value == 1;
     const bool at_closed = ! open && value == 0;
     const bool show_mini = value < .5;
@@ -370,10 +370,10 @@ auto playback_transition(Size size, Rect closed, bool open, bool lyrics_page, cx
 
     Vec<cx::Element> children;
     if (value > 0 || open) {
-        children.push(
-            cx::native(LayoutKind::Leaf)
-                .key(cx::Key { "playback-input-blocker"_str })
-                .style(NodeStyleBuilder {}.width(size.width).height(size.height).build()));
+        children.push(cx::native(LayoutKind::Leaf)
+                          .key(cx::Key { "playback-input-blocker"_str })
+                          .width(size.width)
+                          .height(size.height));
         auto page = cx::focus_requester(
             cx::focus_properties(player.compose(cx::Key { "player"_str }),
                                  { .group = true, .retain_on_pointer_press_inside = true }),

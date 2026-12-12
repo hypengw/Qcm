@@ -180,16 +180,15 @@ export [[vui::compose]]
 auto with_backdrop_transition(const MediaKey& source, vui::Serial epoch, BackdropSample sample,
                               cx::ContentFor<const BackdropFrame&> render) -> cx::Element {
     const auto  scope    = cx::EffectKeys { cx::Key { epoch } };
-    const auto  memory   = cx::remember<BackdropHistory>(scope, [] {
+    const auto  memory   = cx::remember_ref<BackdropHistory>(scope, [] {
         return BackdropHistory {};
     });
     const auto& previous = *cx::require(memory.get());
     const auto  linear   = cx::state(vui::Scalar(0));
-    auto        motion =
-        *cx::require(cx::remember<rstd::rc::Rc<BackdropMotion>>(scope, [linear] {
-                         return rstd::rc::make_rc<BackdropMotion>(BackdropMotion { linear });
-                     }).get());
-    const auto  progress = cx::read(linear.value()).value();
+    auto motion = cx::remember(scope, [linear] {
+        return rstd::rc::make_rc<BackdropMotion>(BackdropMotion { linear });
+    });
+    const auto  progress = linear.get();
     auto        update   = advance_backdrop(previous, source, rstd::move(sample), progress >= 1);
     const auto& history  = update ? *update : previous;
     const bool  starts   = update && update->incoming;

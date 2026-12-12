@@ -16,17 +16,6 @@ using rstd::rc::Rc;
 namespace cx  = vui::compose;
 namespace mat = vui::material3;
 
-namespace qcm::vui_ui
-{
-namespace
-{
-struct SongRowWatch {
-    Option<BackendEntities::SongObservation> observation;
-};
-
-} // namespace
-} // namespace qcm::vui_ui
-
 export namespace qcm::vui_ui
 {
 using CurrentSong = vui::state::Value<i64>;
@@ -45,17 +34,21 @@ struct SongRowModel {
     }
 };
 
-[[vui::compose]]
-auto with_song_row(i64 id, const MediaActionsHandle& actions,
-                   cx::ContentFor<const SongRowModel&> render) -> cx::Element {
-    if (! actions || ! actions->song_rows || id <= i64())
-        return render.compose(cx::Key { "song-row"_str }, SongRowModel {});
+} // namespace qcm::vui_ui
 
-    const auto access   = actions->song_rows;
-    auto       group    = cx::group(cx::Key { vui::Serial(id.to_primitive()) });
-    auto       watch    = *cx::require(cx::remember<Rc<SongRowWatch>>([] {
-                                  return make_rc<SongRowWatch>();
-                                       }).get());
+namespace qcm::vui_ui
+{
+namespace
+{
+struct SongRowWatch {
+    Option<BackendEntities::SongObservation> observation;
+};
+
+[[vui::compose]]
+auto song_row_model(i64 id, const SongRowHandle& access) -> SongRowModel {
+    auto       watch    = cx::remember([] {
+        return make_rc<SongRowWatch>();
+    });
     const auto attached = cx::state(false);
     // Observing allocates a graph cell; do it only after the row is committed.
     cx::effect({}, [access, id, watch, attached](cx::CommittedContext&) mutable {
@@ -68,19 +61,63 @@ auto with_song_row(i64 id, const MediaActionsHandle& actions,
             (void)attached.set(false);
         });
     });
-    auto facts =
-        cx::read(attached.value()).value() && watch->observation
-            ? BackendEntities::SongObservation::facts(cx::read(watch->observation->value()).value())
-            : access->read(id);
-    const auto         activity = cx::read(access->activity).value();
-    const SongRowModel model { .id       = id,
-                               .tags     = rstd::move(facts.tags),
-                               .duration = facts.duration,
-                               .favorite = facts.favorite,
-                               .pending  = activity.writing && activity.song == id,
-                               .enabled  = facts.favorite.is_some() && ! activity.writing,
-                               .can_play = facts.can_play };
-    return render.compose(cx::Key { "song-row"_str }, model);
+    auto       facts    = attached.get() && watch->observation
+                              ? BackendEntities::SongObservation::facts(
+                                    cx::snapshot(watch->observation->value()).value())
+                              : access->read(id);
+    const auto activity = cx::read(access->activity);
+    return { .id       = id,
+             .tags     = rstd::move(facts.tags),
+             .duration = facts.duration,
+             .favorite = facts.favorite,
+             .pending  = activity.writing && activity.song == id,
+             .enabled  = facts.favorite.is_some() && ! activity.writing,
+             .can_play = facts.can_play };
+}
+
+[[vui::compose]]
+auto song_favorite_button(const SongRowModel& model, const SongRowAccess& actions) -> cx::Element {
+    const bool selected = model.favorite && *model.favorite;
+    auto       label =
+        selected ? l10n::playback::remove_from_favorites() : l10n::playback::add_to_favorites();
+    auto button = mat::icon_toggle_button({
+        .label   = label.clone(),
+        .checked = selected,
+        .on_change =
+            [id = model.id, write = actions.set_favorite](bool value) {
+                write(id, value);
+            },
+        .enabled = model.enabled,
+        .content =
+            [selected, pending = model.pending](const mat::ButtonContentScope& style) {
+                if (pending)
+                    return mat::circular_progress_indicator(
+                        { .extent = Some(vui::Scalar(18)),
+                          .label  = l10n::playback::updating_favorite() });
+                return mat::symbol(
+                           icons::favorite(), style.icon_size, style.color, selected ? 1 : 0)
+                    .unwrap();
+            },
+    });
+    return mat::tooltip_box({
+        .anchor = rstd::move(button),
+        .content =
+            [label = rstd::move(label)] {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
+    });
+}
+} // namespace
+} // namespace qcm::vui_ui
+
+export namespace qcm::vui_ui
+{
+[[vui::compose]]
+auto with_song_row(i64 id, const MediaActionsHandle& actions,
+                   cx::ContentFor<const SongRowModel&> render) -> cx::Element {
+    if (! actions || ! actions->song_rows || id <= i64()) return render(SongRowModel {});
+    auto group = cx::group(cx::Key { vui::Serial(id.to_primitive()) });
+    return render(song_row_model(id, actions->song_rows));
 }
 
 auto song_row_support_slot(ref<str> subtitle, const SongRowModel& model)
@@ -88,7 +125,7 @@ auto song_row_support_slot(ref<str> subtitle, const SongRowModel& model)
     if (! model.tags || model.tags->is_empty()) return None();
     return Some(mat::ListItemSlot {
         [text = String::make(subtitle), tags = model.tags](const mat::ListItemScope& scope) {
-            const auto theme = cx::require(mat::current_theme());
+            const auto theme = mat::current_theme();
             return song_row_tags(text.as_str(), tags->as_slice(), scope, theme);
         } });
 }
@@ -104,44 +141,13 @@ auto song_row_trailing(const SongRowModel& model, const MediaActionsHandle& acti
         const auto duration = song_duration_text(model.duration);
         const auto label    = duration.is_empty() ? fallback_duration : duration.as_str();
         if (! label.is_empty())
-            controls.push(cx::text(label)
-                              .format(scope.text_style.view())
-                              .color(scope.color)
-                              .style(NodeStyleBuilder {}
-                                         .vertical(Alignment::Center)
-                                         .hit_test_visible(false)
-                                         .build())
+            controls.push(scope.text(label)
+                              .align_y(Alignment::Center)
+                              .hit_test_visible(false)
                               .key(cx::Key { "duration"_str }));
-        if (actions && actions->song_rows) {
-            const bool selected = model.favorite && *model.favorite;
-            auto       favorite_label = selected ? l10n::playback::remove_from_favorites()
-                                                 : l10n::playback::add_to_favorites();
-            auto       button         = mat::icon_toggle_button(
-                favorite_label.clone(),
-                mat::ButtonSlot { [selected, pending = model.pending] [[vui::compose]] (
-                                      const mat::ButtonContentScope& style) {
-                    if (pending)
-                        return mat::circular_progress_indicator(
-                            { .extent = Some(Scalar(18)),
-                              .label  = l10n::playback::updating_favorite() });
-                    return mat::symbol(
-                               icons::favorite(), style.icon_size, style.color, selected ? 1 : 0)
-                        .unwrap();
-                } },
-                selected,
-                cx::Action<void(bool)> {
-                    [id = model.id, write = actions->song_rows->set_favorite](bool value) {
-                        write(id, value);
-                    } },
-                { .enabled = model.enabled });
+        if (actions && actions->song_rows)
             controls.push(
-                mat::tooltip_box(rstd::move(button),
-                                 mat::TooltipContent { [label = rstd::move(favorite_label)](
-                                                           const mat::TooltipScope&) {
-                                     return mat::plain_tooltip(label.clone());
-                                 } })
-                    .key(cx::Key { "favorite"_str }));
-        }
+                song_favorite_button(model, *actions->song_rows).key(cx::Key { "favorite"_str }));
     }
     if (actions)
         controls.push(media_actions_button(*actions, key, title, rstd::move(source))
@@ -169,12 +175,11 @@ auto song_row_marker(vui::Index number, bool current, const mat::Theme& theme,
     format.alignment           = TextAlignment::Center;
     format.max_lines           = 1;
     format.overflow            = TextOverflow::Ellipsis;
-    return mat::ListItemSlot { [number,
-                                current,
-                                width,
-                                primary = theme.colors.primary,
-                                text_style =
-                                    TextFormatValue(format)](const mat::ListItemScope& scope) {
+    return [number,
+            current,
+            width,
+            primary    = theme.colors.primary,
+            text_style = TextFormatValue(format)](const mat::ListItemScope& scope) {
         Vec<cx::Element> children;
         if (current) {
             children.push(mat::symbol(icons::equalizer(), icon_size, primary).unwrap());
@@ -182,16 +187,15 @@ auto song_row_marker(vui::Index number, bool current, const mat::Theme& theme,
             const auto label = rstd::format("{}", number);
             children.push(cx::text(label.as_str())
                               .format(text_style.view())
-                              .color(scope.color.modulate({ .6f, .6f, .6f, .6f }))
-                              .style(NodeStyleBuilder {}
-                                         .horizontal(Alignment::Stretch)
-                                         .vertical(Alignment::Center)
-                                         .hit_test_visible(false)
-                                         .build()));
+                              .color(scope.color.opacity(.6f))
+                              .align_x(Alignment::Stretch)
+                              .align_y(Alignment::Center)
+                              .hit_test_visible(false));
         }
         return cx::stack(rstd::move(children))
-            .style(
-                NodeStyleBuilder {}.width(width).height(icon_size).hit_test_visible(false).build());
-    } };
+            .width(width)
+            .height(icon_size)
+            .hit_test_visible(false);
+    };
 }
 } // namespace qcm::vui_ui

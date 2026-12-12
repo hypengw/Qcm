@@ -149,16 +149,11 @@ void open_project_link(ProjectLink) {}
 [[vui::compose]]
 auto project_link(ProjectLink link, String label, mat::ButtonSlot icon) -> cx::Element {
     auto             entry = cx::group(cx::Key { Serial(link) });
-    mat::ClickAction activate { [link] {
-        open_project_link(link);
-    } };
-    auto             item = mat::navigation_drawer_item(rstd::move(label),
-                                                        false,
-                                                        rstd::move(activate),
-                                                        { .icon    = Some(rstd::move(icon)),
-                                                          .badge   = Some(link_icon<launch_icon>()),
-                                                          .enabled = can_open_links });
-    return item;
+    return mat::navigation_drawer_item({
+        .label = rstd::move(label),
+        .on_click = [link] { open_project_link(link); },
+        .options = { .icon = rstd::move(icon), .badge = link_icon<launch_icon>(), .enabled = can_open_links },
+    });
 }
 
 auto space(Scalar height) -> cx::Element {
@@ -173,7 +168,7 @@ auto about_text(ref<str> value, const mat::Theme& theme, mat::TypographyRole rol
     format.wrap      = TextWrap::WordOrCharacter;
     return cx::text(value)
         .format(format)
-        .color(theme.colors.on_surface.modulate({ opacity, opacity, opacity, opacity }))
+        .color(theme.colors.on_surface.opacity(opacity))
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }
 } // namespace
@@ -186,7 +181,7 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
     const auto body       = page_popup_content(pane);
     const auto bottom     = rstd::cmp::min(page_popup_corner_radius(size), body.height);
     const bool fit_height = page_popup_corner_radius(size) > 0;
-    const auto theme      = cx::require(mat::current_theme());
+    const auto theme      = mat::current_theme();
     const auto scroll     = cx::node();
 
     using Role = mat::TypographyRole;
@@ -229,7 +224,7 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
                         .style(style.build())
                         .reference(scroll);
     auto page =
-        cx::Column { mat::interactive_scrollbar(rstd::move(viewport), scroll), space(bottom) };
+        cx::Column { mat::interactive_scrollbar({ .viewport = rstd::move(viewport), .scroll = scroll }), space(bottom) };
     return page_popup(size,
                       pane,
                       window_text::about(),

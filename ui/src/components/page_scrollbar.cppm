@@ -12,7 +12,7 @@ export namespace qcm::vui_ui
 [[vui::compose]]
 auto page_scrollbar(cx::Element viewport, cx::NodeRef scroll, bool flickable_geometry = false)
     -> cx::Element {
-    auto style             = mat::interactive_scrollbar_style(cx::require(mat::current_theme()));
+    auto style             = mat::interactive_scrollbar_style(mat::current_theme());
     style.fade_delay_ns    = 2'450'000'000;
     style.cross_axis_inset = 0;
     style.idle_thickness   = 2;
@@ -20,7 +20,8 @@ auto page_scrollbar(cx::Element viewport, cx::NodeRef scroll, bool flickable_geo
         style.main_axis_inset     = 1;
         style.thumb_cross_padding = Some(vui::Scalar(1));
     }
-    return mat::interactive_scrollbar(
-        rstd::move(viewport), rstd::move(scroll), { .style = Some(style) });
+    return mat::interactive_scrollbar({ .viewport = rstd::move(viewport),
+                                        .scroll   = rstd::move(scroll),
+                                        .options  = { .style = Some(style) } });
 }
 } // namespace qcm::vui_ui

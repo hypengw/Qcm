@@ -29,10 +29,28 @@ const CompositionLocal<StableValue<LyricPresentation>> lyric_presentation { Stab
     LyricPresentation {} } };
 using LyricSeek = Option<Action<void(Scalar)>>;
 
-struct CommittedLyric {
-    LyricsData data; // Prevents reuse of the address used as the key.
-    Index      index;
+using SeekAction = Action<void(Scalar)>;
+
+struct LyricsState {
+    LazyState         scroll;
+    Remembered<Index> committed;
+    Index             count;
+    bool              timed;
 };
+
+[[vui::compose]]
+auto remember_lyrics_state(const LyricsData& lyrics) -> LyricsState {
+    const auto length = lyrics ? lyrics->len() : usize();
+    require(length <= usize(~Index {}), "Lyrics exceed the lazy list item limit"_str);
+    const auto count = Index(length.to_primitive());
+    return { remember_lazy_state(),
+             remember_ref<Index>({ by_identity(lyrics) },
+                                 [count] {
+                                     return count;
+                                 }),
+             count,
+             count != 0 && (*lyrics)[usize()].timed };
+}
 
 auto current_lyric(const LyricLines& lyrics, Index count, Scalar seconds) -> Index {
     if (! finite(seconds)) return count;
@@ -50,48 +68,68 @@ auto current_lyric(const LyricLines& lyrics, Index count, Scalar seconds) -> Ind
 }
 
 [[vui::compose]]
-auto lyric_row(LyricsData lyrics, Index index, const Action<void(Scalar)>& seek) -> Element {
-    const auto  presentation = read(lyric_presentation).value().value;
-    const auto  theme        = require(mat::current_theme());
-    const auto& line         = (*lyrics.get())[usize(index)];
-    const bool  current      = line.timed && presentation.current == index;
-    const float opacity      = current ? 1.f : .8f;
-    const auto  ink   = theme.colors.on_surface.modulate({ opacity, opacity, opacity, opacity });
-    auto        style = theme.typography.get(mat::TypographyRole::TitleLarge);
-    style.weight      = 600;
-    style.tracking    = 0;
-    auto colors       = mat::list_item_colors(theme);
+auto current_lyric_index(const LyricsState& state, const LyricsData& lyrics, Scalar position,
+                         bool playback_busy) -> Index {
+    if (! state.timed) return state.count;
+    const auto previous = *require(state.committed.get());
+    if (playback_busy) return previous;
+    const auto current = current_lyric(*lyrics, state.count, position);
+    if (current != previous) {
+        on_commit([committed = state.committed, current]() -> ComposeResult<empty> {
+            auto slot = committed.get();
+            if (slot.is_err()) return Err(slot.unwrap_err());
+            *slot.unwrap() = current;
+            return Ok(empty {});
+        });
+    }
+    return current;
+}
+
+auto lyric_colors(const mat::Theme& theme) -> mat::ListItemColors {
+    auto colors                   = mat::list_item_colors(theme);
     colors.normal.container       = colors.selected.container =
         colors.disabled.container = { 0, 0, 0, 0 };
-    mat::ListItemSlots slots {
-        .headline = String::make(line.text.as_str()),
-        .headline_content =
-            Some(mat::ListItemSlot { [lyrics, index, style, ink](const mat::ListItemScope&) {
-                auto format      = style.format();
-                format.max_lines = 0;
-                format.wrap      = TextWrap::WordOrCharacter;
-                format.alignment = TextAlignment::Center;
-                return text((*lyrics.get())[usize(index)].text.as_str())
-                    .format(format)
-                    .color(ink)
-                    .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
-            } }),
-        .state_description = current ? l10n::playback::current_lyric() : String {},
-    };
-    mat::ListItemOptions options { .enabled = ! line.timed || presentation.seekable,
-                                   .padding = Some(Insets { 16, 8, 16, 8 }),
-                                   .colors  = Some(colors),
-                                   .variant = mat::ListItemVariant::Baseline };
-    if (! line.timed) return mat::list_item(rstd::move(slots), rstd::move(options));
-    return mat::list_item(rstd::move(slots),
-                          mat::ClickAction { [seek, seconds = line.seconds] {
-                              seek(seconds);
-                          } },
-                          rstd::move(options));
+    return colors;
 }
 
 [[vui::compose]]
-auto lyric_status(const mat::Theme& theme, const LyricsFeedback& feedback) -> Element {
+auto lyric_text(ref<str> label, bool current) -> Element {
+    const auto theme = mat::current_theme();
+    auto       style = theme.typography.get(mat::TypographyRole::TitleLarge);
+    style.weight     = 600;
+    style.tracking   = 0;
+    auto format      = style.format();
+    format.max_lines = 0;
+    format.wrap      = TextWrap::WordOrCharacter;
+    format.alignment = TextAlignment::Center;
+    return text(label)
+        .format(format)
+        .color(theme.colors.on_surface.opacity(current ? 1.f : .8f))
+        .align_x(Alignment::Stretch);
+}
+
+[[vui::compose]]
+auto lyric_row(const LyricLine& line, Index index, const SeekAction& seek) -> Element {
+    const auto presentation = read(lyric_presentation).value;
+    const bool current      = line.timed && presentation.current == index;
+    return mat::list_item({
+        .headline          = String::make(line.text.as_str()),
+        .state_description = current ? l10n::playback::current_lyric() : String {},
+        .on_click          = action_if(line.timed, [seek, at = line.seconds] { seek(at); }),
+        .enabled           = ! line.timed || presentation.seekable,
+        .padding           = Some(Insets { 16, 8, 16, 8 }),
+        .colors            = Some(lyric_colors(mat::current_theme())),
+        .variant           = mat::ListItemVariant::Baseline,
+        .content =
+            [current](const mat::ListItemScope& scope) {
+                return lyric_text(scope.headline(), current);
+            },
+    });
+}
+
+[[vui::compose]]
+auto lyric_status(const LyricsFeedback& feedback) -> Element {
+    const auto theme = mat::current_theme();
     const auto   center = NodeStyleBuilder {}.horizontal(Alignment::Center).build();
     Vec<Element> items;
     if (feedback.loading) {
@@ -100,24 +138,24 @@ auto lyric_status(const mat::Theme& theme, const LyricsFeedback& feedback) -> El
                 { .extent = Some(Scalar(32)), .label = l10n::playback::loading_lyrics() }) }
                        .style(center));
     } else {
-        auto       label  = ! feedback.error ? l10n::playback::no_lyrics_available()
-                            : ! feedback.error->detail.is_empty()
-                                ? String::make(feedback.error->detail.as_str())
-                            : feedback.error->kind == LyricsErrorKind::Unsupported
-                                ? l10n::playback::lyrics_not_supported()
-                                : l10n::playback::could_not_load_lyrics();
-        auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-        format.alignment  = TextAlignment::Center;
-        auto status       = text(label.as_str())
-                                .format(format)
-                                .color(theme.colors.on_surface_variant)
-                                .style(center);
+        auto label       = ! feedback.error ? l10n::playback::no_lyrics_available()
+                           : ! feedback.error->detail.is_empty()
+                               ? String::make(feedback.error->detail.as_str())
+                           : feedback.error->kind == LyricsErrorKind::Unsupported
+                               ? l10n::playback::lyrics_not_supported()
+                               : l10n::playback::could_not_load_lyrics();
+        auto format      = theme.typography.get(mat::TypographyRole::BodyMedium).format();
+        format.alignment = TextAlignment::Center;
+        auto status      = text(label.as_str())
+                               .format(format)
+                               .color(theme.colors.on_surface_variant)
+                               .style(center);
         items.push(with_semantics(rstd::move(status),
                                   { .role = SemanticsRole::Text, .label = rstd::move(label) }));
         if (feedback.error && feedback.retry)
-            items.push(mat::button(l10n::playback::retry(),
-                                   *feedback.retry,
-                                   { .variant = mat::ButtonVariant::Text })
+            items.push(mat::button({ .label    = l10n::playback::retry(),
+                                     .on_click = *feedback.retry,
+                                     .variant  = mat::ButtonVariant::Text })
                            .style(center));
     }
     return cx::Stack { column(rstd::move(items))
@@ -135,137 +173,101 @@ struct LyricFollowGeometry {
 };
 
 [[vui::compose]]
-auto follow_lyrics(Element list, LyricsData lyrics, cx::Key data_key, NodeRef viewport,
-                   LazyState scroll, Size size, Index target) -> Element {
+auto lyric_follow_effect(const LyricsData& lyrics, NodeRef viewport, LazyState scroll, Size size,
+                         Index target) -> void {
     const auto scrolling = cx::state(false);
-    auto       aligned   = *require(remember<Rc<LyricFollowGeometry>>([] {
-                                return make_store_rc<LyricFollowGeometry>();
-                                    }).get());
-    effect({}, [viewport, scrolling](CommittedContext& context) -> ComposeResult<EffectLease> {
-        auto id = context.resolve(viewport);
-        if (id.is_err()) return Err(id.unwrap_err());
-        auto binding = ScrollView::on_user_scroll_activity(
-            context.session().document(), id.unwrap(), [scrolling](bool active) {
-                (void)scrolling.set(active);
-            });
-        if (binding.is_err())
-            return Err(ComposeError(ComposeStage::Effect, Some(binding.unwrap_err())));
-        return Ok(EffectLease([binding = binding.unwrap()]() mutable {
-            binding.disconnect();
-        }));
+    auto       aligned   = remember([] {
+        return make_store_rc<LyricFollowGeometry>();
     });
-
-    if (cx::read(scrolling.value()).value()) return list;
-    effect(EffectKeys { data_key,
-                        cx::Key { Serial(target) },
-                        cx::Key { __builtin_bit_cast(Serial, size.width) },
-                        cx::Key { __builtin_bit_cast(Serial, size.height) } },
-           [aligned, lyrics, scroll, size, target, scrolling](
-               CommittedContext&) mutable -> ComposeResult<EffectLease> {
-               const auto live = vui::state::read(scrolling.value());
-               if (! live || live->value()) return Ok(EffectLease {});
-               const bool immediate =
-                   aligned->data.get() != lyrics.get() || aligned->viewport != size;
-               constexpr auto center = LazyScrollAlignment::Center;
-               auto result = immediate
-                                 ? scroll.request_scroll_to_item(target, 0, center)
-                                 : scroll.animate_scroll_to_item(target, 0, 250'000'000, center);
-               if (result.is_err())
-                   return Err(ComposeError(ComposeStage::Effect, Some(result.unwrap_err())));
-               *aligned.get() = { lyrics, size };
-               return Ok(EffectLease {});
+    effect({ viewport },
+           [viewport, scrolling](CommittedContext& context) -> ComposeResult<EffectLease> {
+               auto id = context.resolve(viewport);
+               if (id.is_err()) return Err(id.unwrap_err());
+               auto binding = ScrollView::on_user_scroll_activity(
+                   context.session().document(), id.unwrap(), [scrolling](bool active) {
+                       (void)scrolling.set(active);
+                   });
+               if (binding.is_err())
+                   return Err(ComposeError(ComposeStage::Effect, Some(binding.unwrap_err())));
+               return Ok(EffectLease([binding = binding.unwrap()]() mutable {
+                   binding.disconnect();
+               }));
            });
-    return list;
+
+    if (scrolling.get()) return;
+    on_change({ by_identity(lyrics), target, size },
+              [aligned, lyrics, scroll, size, target, scrolling]() mutable -> ComposeResult<empty> {
+                  auto live = vui::state::read(scrolling.value());
+                  if (live.is_err()) return Err(cx::state_error(live.unwrap_err()));
+                  if (live->value()) return Ok(empty {});
+                  const bool immediate =
+                      aligned->data.get() != lyrics.get() || aligned->viewport != size;
+                  constexpr auto center = LazyScrollAlignment::Center;
+                  auto result = immediate
+                                    ? scroll.request_scroll_to_item(target, 0, center)
+                                    : scroll.animate_scroll_to_item(target, 0, 250'000'000, center);
+                  if (result.is_err())
+                      return Err(ComposeError(ComposeStage::Effect, Some(result.unwrap_err())));
+                  *aligned.get() = { lyrics, size };
+                  return Ok(empty {});
+              });
+}
+
+[[vui::compose]]
+auto lyric_list(const LyricsData& lyrics, const LyricsState& state, NodeRef viewport, Size size,
+                const SeekAction& seek) -> Element {
+    auto rows = remember_lazy_content({ by_identity(lyrics), seek }, [&](LazyListScope& list) {
+        list.items(lyrics,
+                   { .key =
+                         [](const LyricLine& line) {
+                             return cx::Key { line.id };
+                         } },
+                   [seek](Index index, const LyricLine& line) {
+                       return lyric_row(line, index, seek);
+                   });
+    });
+    const auto padding = state.timed ? size.height / 2 : Scalar(12);
+    return lazy_column({ .state            = state.scroll,
+                         .padding          = { 0, padding, 0, padding },
+                         .spacing          = 4,
+                         .estimated_extent = 56 },
+                       rstd::move(rows))
+        .reference(viewport)
+        .width(size.width)
+        .height(size.height);
 }
 } // namespace
-} // namespace qcm::vui_ui
 
-namespace qcm::vui_ui
-{
-auto lyrics_pane(LyricsData lyrics, vui::compose::Key entry, Scalar position, Size size,
-                 bool visible, LyricSeek seek, LyricsFeedback feedback,
-                 bool playback_busy) -> Element {
-    auto track_scope = group(entry);
-    auto scroll      = *require(remember<LazyState>([] {
-                               return LazyState {};
-                                }).get());
-
-    const auto length = lyrics ? lyrics->len() : usize();
-    require(length <= usize(~Index {}), "Lyrics exceed the lazy list item limit"_str);
-    const auto count     = Index(length.to_primitive());
-    const auto data_key  = cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(lyrics.get())) };
-    const auto committed = cx::remember<CommittedLyric>(EffectKeys { data_key }, [lyrics, count] {
-        return CommittedLyric { lyrics, count };
-    });
+auto lyrics_pane(LyricsData lyrics, cx::Key entry, Scalar position, Size size, bool visible,
+                 LyricSeek seek, LyricsFeedback feedback, bool playback_busy) -> Element {
+    auto       track_scope = group(rstd::move(entry));
+    const auto state       = remember_lyrics_state(lyrics);
     if (! visible) return cx::Stack {};
 
-    const auto theme       = require(mat::current_theme());
-    const bool has_lyrics  = count != 0 && ! feedback.loading && ! feedback.error;
-    const bool has_timed   = has_lyrics && (*lyrics)[usize()].timed;
-    const auto list_height = rstd::cmp::max(Scalar(0), size.height);
+    size.height = rstd::cmp::max(Scalar(0), size.height);
+    if (state.count == 0 || feedback.loading || feedback.error)
+        return cx::Stack {
+            lyric_status(feedback).width(size.width).height(size.height)
+        };
+    if (size.width <= 0 || size.height <= 0) return cx::Stack {};
 
-    Element list;
-    if (has_lyrics && size.width > 0 && list_height > 0) {
-        auto current = count;
-        if (has_timed) {
-            const auto previous = require(committed.get())->index;
-            current = playback_busy ? previous : current_lyric(*lyrics.get(), count, position);
-            if (current != previous) {
-                cx::on_commit(
-                    [committed, current](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-                        auto slot = committed.get();
-                        if (slot.is_err()) return Err(slot.unwrap_err());
-                        slot.unwrap()->index = current;
-                        return Ok(empty {});
-                    });
-            }
-        }
-        const bool seekable = seek.is_some();
-        const auto activate =
-            remember_action(Action<void(Scalar)> { [seek = rstd::move(seek)](Scalar seconds) {
-                if (seek) (*seek)(seconds);
-            } });
-        // Keep the lazy provider stable as playback advances, including while browsing manually.
-        const auto items =
-            *require(remember<LazyContent>(EffectKeys { data_key }, [lyrics, count, activate] {
-                         LazyContent rows;
-                         require(rows.items(
-                             count,
-                             [lyrics, activate] [[vui::compose]] (Index index) {
-                                 return lyric_row(lyrics, index, activate);
-                             },
-                             [lyrics](Index index) {
-                                 return LazyItemInfo { .key = Some(vui::compose::Key {
-                                                           (*lyrics.get())[usize(index)].id }) };
-                             }));
-                         return rows;
-                     }).get());
+    const auto current  = current_lyric_index(state, lyrics, position, playback_busy);
+    const auto viewport = node();
+    if (state.timed)
+        lyric_follow_effect(
+            lyrics, viewport, state.scroll, size, current == state.count ? Index(0) : current);
 
-        const auto       viewport   = node();
-        constexpr Scalar row_extent = 56;
-        const auto       padding    = has_timed ? list_height / 2 : Scalar(12);
-        auto column = lazy_column(items,
-                                  { .padding          = { 0, padding, 0, padding },
-                                    .spacing          = 4,
-                                    .estimated_extent = row_extent },
-                                  scroll)
-                          .style(NodeStyleBuilder {}.width(size.width).height(list_height).build())
-                          .reference(viewport);
-        list        = provide({ lyric_presentation.provides(
-                                  StableValue { LyricPresentation { current, seekable } }) },
-                              page_scrollbar(rstd::move(column), viewport));
-        if (has_timed)
-            list = follow_lyrics(rstd::move(list),
-                                 lyrics,
-                                 data_key,
-                                 viewport,
-                                 scroll,
-                                 { size.width, list_height },
-                                 current == count ? Index(0) : current);
-    } else if (! has_lyrics) {
-        list = lyric_status(theme, feedback);
-    }
-    return cx::Stack { rstd::move(list).style(
-        NodeStyleBuilder {}.width(size.width).height(list_height).build()) };
+    const auto presentation = LyricPresentation { current, seek.is_some() };
+    const auto activate     = remember_action([seek = rstd::move(seek)](Scalar seconds) {
+        if (seek) (*seek)(seconds);
+    });
+    return cx::Stack { provide({ lyric_presentation.provides(StableValue { presentation }) },
+                               [lyrics, state, viewport, size, activate] {
+                                   return page_scrollbar(
+                                       lyric_list(lyrics, state, viewport, size, activate),
+                                       viewport);
+                               })
+                           .width(size.width)
+                           .height(size.height) };
 }
 } // namespace qcm::vui_ui

@@ -146,41 +146,30 @@ struct PlaybackPictureHost {
 };
 } // namespace
 
-export auto playback_presence_progress(PlaybackBarMode mode) -> vui::Scalar {
-    // Value helpers share the caller's composition scope.
-    auto* scope = cx::compiler::current();
-    cx::require(scope != nullptr, "playback presence requires active composition"_str);
+export [[vui::compose]]
+auto playback_presence_progress(PlaybackBarMode mode) -> vui::Scalar {
     const auto target = Scalar(mode == PlaybackBarMode::Available);
-    const auto progress =
-        cx::require(scope->state(scope->slot(cx::Key { "presence-progress"_str }), target));
-    auto       memory = cx::require(scope->remember<Rc<PlaybackPresenceMotion>>(
-        scope->slot(cx::Key { "presence-motion"_str }),
-        [progress, target] -> cx::ComposeResult<Rc<PlaybackPresenceMotion>> {
-            return Ok(make_rc<PlaybackPresenceMotion>(
-                PlaybackPresenceMotion { .progress = progress, .from = target, .target = target }));
-        }));
-    auto       motion = cx::require(memory.get())->clone();
-    const auto value  = cx::require(scope->read(progress.value())).value();
-
+    const auto progress = cx::state(target);
+    auto       motion   = cx::remember([progress, target] {
+        return make_rc<PlaybackPresenceMotion>(
+            PlaybackPresenceMotion { .progress = progress, .from = target, .target = target });
+    });
+    const auto value    = progress.get();
     if (mode != PlaybackBarMode::Waiting && target != motion->target) {
-        scope->on_commit([motion, value, target](cx::CommittedContext& context) mutable {
+        cx::on_commit([motion, value, target](cx::CommittedContext& context) mutable {
             return motion.get()->retarget(context.session().motion(), value, target);
         });
     }
-    cx::require(scope->effect(
-        scope->slot(cx::Key { "presence-driver"_str }),
-        {},
-        [motion](cx::CommittedContext& context) mutable -> cx::ComposeResult<cx::EffectLease> {
-            auto bound = context.session().motion().bind(motion.downgrade());
-            if (bound.is_err()) return Ok(cx::EffectLease {});
-            auto registration    = bound.unwrap();
-            motion.get()->driver = Some(MotionId(registration.id));
-            return Ok(
-                cx::EffectLease([motion, binding = rstd::move(registration.binding)]() mutable {
-                    motion.get()->driver = None();
-                    binding.disconnect();
-                }));
-        }));
+    cx::effect({}, [motion](cx::CommittedContext& context) mutable {
+        auto bound = context.session().motion().bind(motion.downgrade());
+        if (bound.is_err()) return cx::EffectLease {};
+        auto registration    = bound.unwrap();
+        motion.get()->driver = Some(MotionId(registration.id));
+        return cx::EffectLease([motion, binding = rstd::move(registration.binding)]() mutable {
+            motion.get()->driver = None();
+            binding.disconnect();
+        });
+    });
     return value;
 }
 

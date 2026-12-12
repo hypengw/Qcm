@@ -250,14 +250,13 @@ void restore_focus(cx::CommittedContext& context, rstd::rc::Rc<ScreenFocus> focu
 
 struct Destination {
     Page     page;
-    String (*label)();
     mat::VectorIcon (*icon)();
 };
 
 constexpr Destination destinations[] {
-    { Page::Home, l10n::window::home, icons::home },
-    { Page::Library, l10n::window::library, icons::album },
-    { Page::Search, l10n::window::search, icons::search },
+    { Page::Home, icons::home },
+    { Page::Library, icons::album },
+    { Page::Search, icons::search },
 };
 
 auto icon_slot(mat::VectorIcon icon) -> mat::ButtonSlot {
@@ -266,23 +265,35 @@ auto icon_slot(mat::VectorIcon icon) -> mat::ButtonSlot {
     } };
 }
 
+[[vui::compose]]
 auto page_label(Page page) -> String {
-    for (const auto& destination : destinations)
-        if (destination.page == page) return destination.label();
+    switch (page) {
+    case Page::Home: return l10n::window::home();
+    case Page::Library: return l10n::window::library();
+    case Page::Search: return l10n::window::search();
+    }
     return "Qcm"_Str;
 }
 
 [[vui::compose]]
 auto utility_buttons(OpenUtility open, bool column) -> cx::Element {
     auto buttons = cx::elements({
-        mat::icon_button(
-            l10n::window::provider_sync(), icon_slot(icons::sync()), mat::ClickAction { [open] {
-                open(UtilityPage::Sync);
-            } }),
-        mat::icon_button(
-            l10n::settings::settings(), icon_slot(icons::settings()), mat::ClickAction { [open] {
-                open(UtilityPage::Settings);
-            } }),
+        mat::icon_button({
+            .label = l10n::window::provider_sync(),
+            .on_click =
+                [open] {
+                    open(UtilityPage::Sync);
+                },
+            .content = icon_slot(icons::sync()),
+        }),
+        mat::icon_button({
+            .label = l10n::settings::settings(),
+            .on_click =
+                [open] {
+                    open(UtilityPage::Settings);
+                },
+            .content = icon_slot(icons::settings()),
+        }),
     });
     return column ? cx::column(rstd::move(buttons)) : cx::row(rstd::move(buttons));
 }
@@ -298,24 +309,30 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
         auto       activate = mat::ClickAction { [route, target] {
             (void)route.set({ .page = target });
         } };
-        auto       label    = destination.label();
+        auto       label    = page_label(target);
         auto icon  = icon_slot(destination.icon());
         if (compact) {
-            items.push(
-                mat::navigation_bar_item(
-                    rstd::move(label), rstd::move(icon), target == page, rstd::move(activate))
-                    .key(key));
+            items.push(mat::navigation_bar_item({
+                                                    .label    = rstd::move(label),
+                                                    .selected = target == page,
+                                                    .on_click = rstd::move(activate),
+                                                    .icon     = rstd::move(icon),
+                                                })
+                           .key(key));
         } else {
-            items.push(
-                mat::navigation_rail_item(
-                    rstd::move(label), rstd::move(icon), target == page, rstd::move(activate))
-                    .key(key));
+            items.push(mat::navigation_rail_item({
+                                                     .label    = rstd::move(label),
+                                                     .selected = target == page,
+                                                     .on_click = rstd::move(activate),
+                                                     .icon     = rstd::move(icon),
+                                                 })
+                           .key(key));
         }
     }
-    if (compact) return mat::navigation_bar(rstd::move(items));
+    if (compact) return mat::navigation_bar({ .items = rstd::move(items) });
     const auto width = mat::navigation_rail_width();
     return cx::Stack {
-        mat::navigation_rail(rstd::move(items)),
+        mat::navigation_rail({ .items = rstd::move(items) }),
         utility_buttons(open, true)
             .style(vui::NodeStyleBuilder {}
                        .horizontal(vui::Alignment::Center)
@@ -341,11 +358,9 @@ auto theme_for(const Preferences& prefs) -> mat::Theme {
 auto album_pane(preview::LibraryData library, const MediaKey& album, cx::LazyState scroll,
                 cx::State<preview::Playback> player, MediaActionsHandle media, bool compact)
     -> cx::Element {
-    auto detail = cx::remember<AlbumDetailData>(
-        cx::EffectKeys { cx::Key { album.id.as_str() } }, [library, album] {
-            return preview::detail(*library->album(album.id.as_str()));
-        });
-    auto data = *cx::require(detail.get());
+    auto data = cx::remember(cx::EffectKeys { cx::Key { album.id.as_str() } }, [library, album] {
+        return preview::detail(*library->album(album.id.as_str()));
+    });
     auto page = album_detail(data,
                              scroll,
                              Some(ActivateAlbumTrack { [data, player](AlbumTrackSelection track) {
@@ -430,15 +445,15 @@ auto playback_actions(cx::State<preview::Playback> state, preview::LibraryData l
     return actions;
 }
 
-auto media_write_error(preview::MediaWriteError error) -> String {
-    return error == preview::MediaWriteError::AlreadyInPlaylist
-               ? l10n::playback::already_in_playlist()
-               : l10n::playback::could_not_save_change();
+auto media_write_error(preview::MediaWriteError error, l10n::playback::Messages messages)
+    -> String {
+    return error == preview::MediaWriteError::AlreadyInPlaylist ? messages.already_in_playlist()
+                                                                : messages.could_not_save_change();
 }
 
 auto media_snapshot(const preview::Library& library, const preview::Playback& playback,
-                    const preview::MediaWrites& writes, const MediaKey& key, const MediaKey* source)
-    -> Option<MediaActionsSnapshot> {
+                    const preview::MediaWrites& writes, const MediaKey& key, const MediaKey* source,
+                    l10n::playback::Messages messages) -> Option<MediaActionsSnapshot> {
     String label;
     if (key.kind == MediaKind::Album) {
         const auto* album = library.album(key.id.as_str());
@@ -500,15 +515,17 @@ auto media_snapshot(const preview::Library& library, const preview::Playback& pl
         break;
     case preview::MediaWriteStatus::Failed:
         option.state   = MediaActionState::Failed;
-        option.message = media_write_error(writes.error);
+        option.message = media_write_error(writes.error, messages);
         break;
     }
     return Some(rstd::move(snapshot));
 }
 
 auto dispatch_media(preview::LibraryData library, cx::State<preview::Playback> player,
-                    preview::MediaWriterHandle writer) -> DispatchMediaAction {
-    return DispatchMediaAction { [library, player, writer](MediaActionCommand command) mutable {
+                    preview::MediaWriterHandle writer, l10n::playback::Messages messages)
+    -> DispatchMediaAction {
+    return DispatchMediaAction { [library, player, writer, messages](
+                                     MediaActionCommand command) mutable {
         const auto writes = vui::state::read(writer->value());
         if (! writes) return;
         const auto* source = command.source ? &*command.source : nullptr;
@@ -527,11 +544,12 @@ auto dispatch_media(preview::LibraryData library, cx::State<preview::Playback> p
                 { rstd::move(command.subject), rstd::move(command.playlist), rstd::move(tracks) },
                 Some(cx::Action<void(preview::MediaWriteError)> {
                     [success = rstd::move(command.on_success),
-                     failure = rstd::move(command.on_error)](preview::MediaWriteError error) {
+                     failure = rstd::move(command.on_error),
+                     messages](preview::MediaWriteError error) {
                         if (error == preview::MediaWriteError::None) {
                             if (success) (*success)();
                         } else if (failure) {
-                            (*failure)(media_write_error(error));
+                            (*failure)(media_write_error(error, messages));
                         }
                     } }));
             break;
@@ -594,50 +612,52 @@ auto library_rows(const preview::Library& data, LibraryCategory current,
 [[vui::compose]]
 auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageState state,
                   ActivateMedia activate, MediaFocusTarget focus) -> cx::Element {
-    const auto         current = cx::read(state.category.value()).value();
-    constexpr String (*labels[])() { l10n::window::albums,
-                                     l10n::window::playlists,
-                                     l10n::window::album_artists,
-                                     l10n::window::artists };
+    const auto        current = state.category.get();
+    String            labels[] { l10n::window::albums(),
+                                 l10n::window::playlists(),
+                                 l10n::window::album_artists(),
+                                 l10n::window::artists() };
     Vec<mat::TabItem> tabs;
     for (vui::Index i = 0; i < 4; ++i) {
         const auto next = LibraryCategory(i);
         tabs.push({ .key       = cx::Key { vui::Serial(i) },
-                    .label     = labels[i](),
-                    .activated = mat::ClickAction { [category = state.category, next] {
+                    .label     = rstd::move(labels[i]),
+                    .activated = [category = state.category, next] {
                         (void)category.set(next);
-                    } } });
+                    } });
     }
     constexpr vui::Scalar tab_height     = 48;
     constexpr vui::Scalar toolbar_height = 48;
-    auto strip = viewport.width < 480
-                     ? mat::secondary_scrollable_tab_row(vui::Index(current),
-                                                         rstd::move(tabs),
-                                                         { .edge_padding = 8, .min_tab_width = 80 })
-                     : mat::secondary_tab_row(vui::Index(current), rstd::move(tabs));
+    auto strip = viewport.width < 480 ? mat::secondary_scrollable_tab_row({
+                                            .selected_index = vui::Index(current),
+                                            .items          = rstd::move(tabs),
+                                            .options = { .edge_padding = 8, .min_tab_width = 80 },
+                                        })
+                                      : mat::secondary_tab_row({
+                                            .selected_index = vui::Index(current),
+                                            .items          = rstd::move(tabs),
+                                        });
     const auto height =
         rstd::cmp::max(vui::Scalar(0), viewport.height - tab_height - toolbar_height);
     const auto  slot            = unsigned(current);
-    const auto  settings        = cx::read(state.filters.value());
+    const auto  settings        = cx::snapshot(state.filters);
     const auto& tab             = settings.value().values[slot];
     const auto& criteria        = tab.criteria;
     auto        selected_scroll = tab.scroll;
-    auto        projected =
-        cx::remember<LibraryRows>(cx::EffectKeys { cx::Key { vui::Serial(current) },
-                                                   cx::Key { vui::Serial(criteria.sort) },
-                                                   cx::Key { vui::Serial(criteria.ascending) },
-                                                   cx::Key { criteria.filter.as_str() } },
-                                  [data, current, criteria] {
-                                      return library_rows(*data.get(), current, criteria);
-                                  });
-    auto        rows = *cx::require(projected.get());
+    auto        rows = cx::remember(cx::EffectKeys { cx::Key { vui::Serial(current) },
+                                                     cx::Key { vui::Serial(criteria.sort) },
+                                                     cx::Key { vui::Serial(criteria.ascending) },
+                                                     cx::Key { criteria.filter.as_str() } },
+                                    [data, current, criteria] {
+                                 return library_rows(*data.get(), current, criteria);
+                                    });
     cx::Element content;
     if (current == LibraryCategory::Albums) {
         AlbumLibraryOptions options;
-        options.mode   = cx::read(state.mode.value()).value();
+        options.mode   = state.mode.get();
         options.focus  = focus;
-        options.footer = criteria.filter.is_empty() ? cx::read(state.append.status).value()
-                                                    : AlbumLibraryFooter::None;
+        options.footer =
+            criteria.filter.is_empty() ? cx::read(state.append.status) : AlbumLibraryFooter::None;
         options.retry  = state.append.retry;
         content =
             album_library(rows.albums,
@@ -657,19 +677,16 @@ auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageStat
         cx::Key { rstd::format("library-{}-{}", slot, tab.revision).as_str() });
     return library_tools(
         criteria,
-        ChangeLibraryCriteria { [filters = state.filters, slot](LibraryCriteria next) {
+        [filters = state.filters, slot](LibraryCriteria next) {
             (void)filters.update([&](LibraryFilters values) {
                 auto& tab = values.values[slot];
                 if (tab.criteria != next) tab = { rstd::move(next), {}, tab.revision + 1 };
                 return values;
             });
-        } },
+        },
         viewport.width,
-        cx::ContentFor<cx::Element> { [strip   = rstd::move(strip),
-                                       content = rstd::move(content),
-                                       viewport,
-                                       height] [[vui::compose]] (
-                                          cx::Element toolbar) -> cx::Element {
+        [strip = rstd::move(strip), content = rstd::move(content), viewport, height](
+            cx::Element toolbar) {
             return cx::Column {
                 cx::Element(strip).style(
                     vui::NodeStyleBuilder {}.width(viewport.width).height(tab_height).build()),
@@ -678,12 +695,12 @@ auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageStat
                 cx::Element(content).style(
                     vui::NodeStyleBuilder {}.width(viewport.width).height(height).build())
             };
-        } });
+        });
 }
 
 [[vui::compose]]
 auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
-    const auto engagement = cx::read(utilities.engagement->value()).value();
+    const auto engagement = cx::read(utilities.engagement->value());
     if (engagement.comments) {
         auto close = mat::ClickAction { [state = utilities.engagement]() mutable {
             state.get()->close();
@@ -703,9 +720,9 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
                                            page_popup_content(pane)))
             .key(cx::Key { "comments-popup"_str });
     }
-    const auto page = cx::read(utilities.page.value()).value();
+    const auto page = utilities.page.get();
     if (page == UtilityPage::Closed) return {};
-    const auto settings = cx::read(utilities.settings.value()).value();
+    const auto settings = utilities.settings.get();
     const auto snapshot = settings.preview.snapshot();
     auto       close    = mat::ClickAction { [utilities] {
         (void)utilities.settings.update(dismiss_settings);
@@ -768,7 +785,7 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
             .key(cx::Key { "settings-popup"_str });
     }
     if (is_settings_category(settings.route)) {
-        const auto prefs = cx::read(utilities.preferences.value()).value();
+        const auto prefs   = utilities.preferences.get();
         auto       apply = PreferencesActions { [utilities](PreferencesCommand command) {
             const auto page  = vui::state::read(utilities.page.value());
             const auto route = vui::state::read(utilities.settings.value());
@@ -812,14 +829,14 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
            rstd::rc::Rc<ScreenFocus> focus, const preview::MediaEdits& edits,
            MediaActionsHandle media, UtilityPages utilities, OpenMediaComments open_comments)
     -> cx::Element {
-    const auto theme          = cx::require(mat::current_theme());
+    const auto theme          = mat::current_theme();
     const auto dark           = prefs.theme_mode == ThemeMode::Dark;
     const auto compact        = size.width < 680;
     const auto width          = content_width(size.width);
     const auto app_bar_height = mat::top_app_bar_collapsed_height();
-    const auto route          = cx::read(navigation_state.value()).value();
+    const auto route          = navigation_state.get();
     const auto page           = route.page;
-    const auto playback       = cx::read(player.value()).value();
+    const auto playback       = player.get();
     const auto lyrics_only =
         playback.expanded && playback.lyrics_open && width < lyrics_split_width;
     const auto* active        = route.active();
@@ -836,7 +853,7 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
     CollectionData collection;
     if (active && active->origin.key.kind != MediaKind::Album)
         collection = edits.collection(*library.get(), active->origin.key);
-    mat::TopAppBarSlots bar;
+    mat::TopAppBarArgs bar;
     bar.title = page_label(page);
     if (detail) {
         if (playback.expanded)
@@ -845,47 +862,47 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
             bar.title = String::make(collection->heading.title.as_str());
         else if (auto* album = library->album(active->origin.key.id.as_str()))
             bar.title = String::make(album->title.as_str());
-        bar.navigation = Some(mat::ButtonSlot {
-            [navigation_state, player, width, back = focus->back] [[vui::compose]] (
-                const mat::ButtonContentScope&) {
-                return cx::focus_requester(
-                    mat::icon_button(l10n::window::back(),
-                                     icon_slot(icons::arrow_back()),
-                                     mat::ClickAction { [navigation_state, player, width] {
-                                         (void)go_back(navigation_state, player, width);
-                                     } }),
-                    back);
-            } });
+        bar.navigation = [navigation_state, player, width, back = focus->back] {
+            return cx::focus_requester(mat::icon_button({
+                                           .label = l10n::window::back(),
+                                           .on_click =
+                                               [navigation_state, player, width] {
+                                                   (void)go_back(navigation_state, player, width);
+                                               },
+                                           .content = icon_slot(icons::arrow_back()),
+                                       }),
+                                       back);
+        };
     }
     auto album_actions = ! playback.expanded && active &&
                                  (active->origin.key.kind == MediaKind::Album ||
                                   active->origin.key.kind == MediaKind::Playlist)
                              ? Some(MediaKey(active->origin.key))
                              : None<MediaKey>();
-    bar.actions        = Some(mat::ButtonSlot { [dark,
-                                                 preferences   = utilities.preferences,
-                                                 album_actions = rstd::move(album_actions),
-                                                 media,
-                                                 compact,
-                                                 open_utility,
-                                                 title = bar.title.clone()] [[vui::compose]] (
-                                                    const mat::ButtonContentScope&) {
+    bar.actions        = [dark,
+                          preferences   = utilities.preferences,
+                          album_actions = rstd::move(album_actions),
+                          media,
+                          compact,
+                          open_utility,
+                          title = bar.title.clone()] {
         Vec<cx::Element> actions;
         if (compact && ! album_actions) actions.push(utility_buttons(open_utility, false));
         if (album_actions)
             actions.push(media_actions_button(*media.get(), *album_actions, title.as_str()));
-        actions.push(mat::icon_button(dark ? l10n::window::light_theme()
-                                           : l10n::window::dark_theme(),
-                                      icon_slot(dark ? icons::light_mode() : icons::dark_mode()),
-                                      mat::ClickAction { [dark, preferences] {
-                                          (void)preferences.update([dark](Preferences value) {
-                                              value.theme_mode =
-                                                  dark ? ThemeMode::Light : ThemeMode::Dark;
-                                              return value;
-                                          });
-                                      } }));
+        actions.push(mat::icon_button({
+            .label = dark ? l10n::window::light_theme() : l10n::window::dark_theme(),
+            .on_click =
+                [dark, preferences] {
+                    (void)preferences.update([dark](Preferences value) {
+                        value.theme_mode = dark ? ThemeMode::Light : ThemeMode::Dark;
+                        return value;
+                    });
+                },
+            .content = icon_slot(dark ? icons::light_mode() : icons::dark_mode()),
+        }));
         return cx::row(rstd::move(actions));
-    } });
+    };
     PlaybackViewOptions play_options;
     play_options.width       = width;
     play_options.height      = content_height;
@@ -894,12 +911,10 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
     play_options.lyrics_only = lyrics_only;
     const auto song = playback.current.track ? playback.current.track->song_id : i64();
     if (playback.expanded)
-        play_options.lyrics = *cx::require(
-            cx::remember<LyricsData>(cx::EffectKeys { cx::Key { vui::Serial(song.to_primitive()) } },
-                                     [song] {
-                                         return preview::lyrics(song);
-                                     })
-                .get());
+        play_options.lyrics =
+            cx::remember({ cx::Key { vui::Serial(song.to_primitive()) } }, [song] {
+                return preview::lyrics(song);
+            });
     if (playback.expanded && song > i64()) {
         play_options.detail_actions =
             rstd::rc::make_rc<cx::Content>([track = playback.current.track,
@@ -908,13 +923,15 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
                                             restore = focus->comments] [[vui::compose]] ()
                                                -> cx::Element {
                 const MediaKey key { MediaKind::Song, track->song_id };
-                auto           comment =
-                    mat::icon_button(l10n::window::comments(),
-                                     icon_slot(icons::comment()),
-                                     mat::ClickAction { [key, track, open_comments, restore] {
-                                         (void)restore.request_focus();
-                                         open_comments(key, String::make(track->title.as_str()), restore);
-                                     } });
+                auto           comment = mat::icon_button({
+                    .label = l10n::window::comments(),
+                    .on_click =
+                        [key, track, open_comments, restore] {
+                            (void)restore.request_focus();
+                            open_comments(key, String::make(track->title.as_str()), restore);
+                        },
+                    .content = icon_slot(icons::comment()),
+                });
                 return cx::Row { cx::focus_requester(rstd::move(comment), restore),
                                  media_actions_button(*media.get(), key, track->title.as_str()) }
                     .style(vui::NodeStyleBuilder {}.horizontal(vui::Alignment::Center).build());
@@ -963,7 +980,7 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
     else if (page == Page::Library)
         content = library_pane(library, viewport, library_page, activate, media_focus);
     else if (page == Page::Search) {
-        const auto submitted = cx::read(search.submitted.value()).value();
+        const auto submitted = search.submitted.get();
         content              = search_page(
             { library->albums, library->songs, library->artists },
             search.edit,
@@ -1012,9 +1029,7 @@ auto shell(vui::Size size, const Preferences& prefs, cx::State<Route> navigation
     if (! compact) window_row.push(rstd::move(nav).key(cx::Key { "navigation-rail"_str }));
     window_row.push(rstd::move(pane).key(cx::Key { "main-pane"_str }));
     auto             layout       = cx::row(rstd::move(window_row));
-    auto             queue_scroll = *cx::require(cx::remember<cx::LazyState>([] {
-                                         return cx::LazyState {};
-                                                 }).get());
+    auto             queue_scroll = cx::remember_lazy_state();
     Vec<cx::Element> overlays;
     overlays.push(utility_popup(size, utilities));
     if (playback.queue_open) {
@@ -1067,49 +1082,41 @@ auto screen(vui::host::WindowCaption* title_bar, vui::state::Value<vui::Size> vi
             preview::LibraryData library, preview::MediaWriterHandle writer,
             preview::EngagementHandle engagement, preview::ConnectionHandle connection)
     -> cx::Element {
-    const auto size         = cx::read(viewport).value();
+    const auto size         = cx::read(viewport);
     auto       preferences  = cx::state(Preferences {});
-    const auto prefs        = cx::read(preferences.value()).value();
+    const auto prefs        = preferences.get();
     auto       route        = cx::state(Route {});
     auto       player       = cx::state(preview::playback());
     auto       utility_page = cx::state(UtilityPage::Closed);
     auto       settings     = cx::state(SettingsPane {});
-    const auto phase        = cx::read(connection->value()).value();
+    const auto phase        = cx::read(connection->value());
     auto       category     = cx::state(LibraryCategory::Albums);
     auto       library_mode = cx::state(AlbumLibraryMode::Grid);
     auto       filters      = cx::state(LibraryFilters {});
     auto       submitted    = cx::state(SearchRequest {});
-    auto       query        = cx::require(cx::remember<vui::TextEdit>([] {
-                                 return vui::TextEdit::create(""_str).unwrap();
-                                          }).get())
-                                  ->clone();
-    const auto criteria     = cx::read(submitted.value()).value();
-    auto       results      = *cx::require(
-        cx::remember<cx::LazyState>(cx::EffectKeys { cx::Key { vui::Serial(criteria.category) },
-                                                     cx::Key { criteria.text.as_str() } },
-                                    [] {
-                                        return cx::LazyState {};
-                                    })
-            .get());
-    auto home_scroll = *cx::require(cx::remember<cx::LazyState>([] {
-                                        return cx::LazyState {};
-                                    }).get());
-    auto focus       = *cx::require(cx::remember<rstd::rc::Rc<ScreenFocus>>([] {
-                                  return rstd::rc::make_rc<ScreenFocus>();
-                                    }).get());
-    cx::effect(cx::EffectKeys { cx::Key { vui::Serial(phase) } },
-               [phase, utility_page, settings, player, engagement](cx::CommittedContext&) mutable {
-                   if (phase != ConnectionPhase::Ready) {
-                       (void)utility_page.set(UtilityPage::Closed);
-                       (void)settings.update(dismiss_settings);
-                       (void)player.update([](preview::Playback playback) {
-                           playback.queue_open = false;
-                           return playback;
-                       });
-                       engagement.get()->close();
-                   }
-                   return cx::EffectLease {};
-               });
+    auto       query        = cx::remember([] {
+        return vui::TextEdit::create(""_str).unwrap();
+    });
+    const auto criteria     = submitted.get();
+    auto       results      = cx::remember(
+        { cx::Key { vui::Serial(criteria.category) }, cx::Key { criteria.text.as_str() } }, [] {
+            return cx::LazyState {};
+        });
+    auto home_scroll = cx::remember_lazy_state();
+    auto focus       = cx::remember([] {
+        return rstd::rc::make_rc<ScreenFocus>();
+    });
+    cx::on_change({ cx::Key { vui::Serial(phase) } },
+                  [phase, utility_page, settings, player, engagement]() mutable {
+                      if (phase == ConnectionPhase::Ready) return;
+                      (void)utility_page.set(UtilityPage::Closed);
+                      (void)settings.update(dismiss_settings);
+                      (void)player.update([](preview::Playback playback) {
+                          playback.queue_open = false;
+                          return playback;
+                      });
+                      engagement.get()->close();
+                  });
     cx::effect({}, [route, player, viewport, connection](cx::CommittedContext& committed) {
         auto& input = committed.session().input();
         input.set_navigation([route, player, viewport, connection](vui::EventRouter&      router,
@@ -1143,56 +1150,56 @@ auto screen(vui::host::WindowCaption* title_bar, vui::state::Value<vui::Size> vi
          search = SearchViewport { rstd::move(query), submitted, results },
          focus] [[vui::compose]] () -> cx::Element {
             if (phase != ConnectionPhase::Ready) {
-                auto offline =
-                    connection_page(phase,
-                                    size,
-                                    mat::ClickAction { [connection]() mutable {
-                                        connection.get()->retry();
-                                    } },
-                                    mat::ClickAction { [page = utilities.page] {
-                                        (void)page.set(UtilityPage::Settings);
-                                    } })
-                        .style(vui::NodeStyleBuilder {}
-                                   .width(size.width)
-                                   .height(size.height)
-                                   .background(cx::require(mat::current_theme()).colors.surface)
-                                   .build());
+                auto offline = connection_page(phase,
+                                               size,
+                                               mat::ClickAction { [connection]() mutable {
+                                                   connection.get()->retry();
+                                               } },
+                                               mat::ClickAction { [page = utilities.page] {
+                                                   (void)page.set(UtilityPage::Settings);
+                                               } })
+                                   .style(vui::NodeStyleBuilder {}
+                                              .width(size.width)
+                                              .height(size.height)
+                                              .background(mat::current_theme().colors.surface)
+                                              .build());
                 return cx::window_popup_host(rstd::move(offline), { utility_popup(size, utilities) });
             }
-            const auto writes        = cx::read(writer->value()).value();
-            const auto playback      = cx::read(player.value()).value();
-            const auto page          = cx::read(route.value()).value();
+            const auto writes        = cx::read(writer->value());
+            const auto playback      = player.get();
+            const auto page          = route.get();
             auto       open_comments = OpenMediaComments {
                 [engagement = utilities.engagement](
                     MediaKey key, String title, cx::FocusRequester focus) mutable {
                     engagement.get()->open(rstd::move(key), rstd::move(title), rstd::move(focus));
                 }
             };
+            const auto messages = l10n::playback::messages();
             return media_actions_host(
-                ReadMediaActions { [library, writes, playback, page](const MediaKey& key) {
+                [library, writes, playback, page, messages](const MediaKey& key) {
                     const auto* active = page.active();
                     return media_snapshot(*library.get(),
                                           playback,
                                           writes,
                                           key,
-                                          active ? &active->origin.key : nullptr);
-                } },
-                dispatch_media(library, player, writer),
+                                          active ? &active->origin.key : nullptr,
+                                          messages);
+                },
+                dispatch_media(library, player, writer, messages),
                 open_comments,
                 library->playlists,
-                cx::ContentFor<MediaActionsHandle> { [size,
-                                                      prefs,
-                                                      route,
-                                                      library,
-                                                      player,
-                                                      library_page,
-                                                      home_scroll,
-                                                      search,
-                                                      focus,
-                                                      utilities,
-                                                      open_comments,
-                                                      edits = writes.edits] [[vui::compose]] (
-                                                         MediaActionsHandle media) -> cx::Element {
+                [size,
+                 prefs,
+                 route,
+                 library,
+                 player,
+                 library_page,
+                 home_scroll,
+                 search,
+                 focus,
+                 utilities,
+                 open_comments,
+                 edits = writes.edits](MediaActionsHandle media) {
                     return shell(size,
                                  prefs,
                                  route,
@@ -1206,13 +1213,15 @@ auto screen(vui::host::WindowCaption* title_bar, vui::state::Value<vui::Size> vi
                                  rstd::move(media),
                                  utilities,
                                  open_comments);
-                } });
+                });
         } };
-    auto content = mat::with_theme(
-        theme_for(prefs),
-        cx::Content { [title_bar, size, body = rstd::move(body)] [[vui::compose]] {
-            return window_frame(title_bar, size, body.compose(cx::Key { "preview-body"_str }));
-        } });
+    auto content = mat::with_theme({
+        .theme = theme_for(prefs),
+        .content =
+            [title_bar, size, body = rstd::move(body)] {
+                return window_frame(title_bar, size, body.compose(cx::Key { "preview-body"_str }));
+            },
+    });
     return cx::with_locale(ui_locale(prefs.language), rstd::move(content));
 }
 } // namespace qcm::vui_ui

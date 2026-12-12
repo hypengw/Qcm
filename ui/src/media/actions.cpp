@@ -105,6 +105,7 @@ auto copy_key(const Option<MediaKey>& key) -> Option<MediaKey> {
     return key ? Some(MediaKey(*key)) : None<MediaKey>();
 }
 
+[[vui::compose]]
 auto disabled_feedback(const MediaActionOption& option) -> String {
     using Reason = MediaActionDisabledReason;
     if (! option.disabled_detail.is_empty()) return option.disabled_detail.clone();
@@ -123,6 +124,7 @@ auto disabled_feedback(const MediaActionOption& option) -> String {
     rstd::unreachable();
 }
 
+[[vui::compose]]
 auto feedback(const MediaActionOption& option) -> String {
     if (option.state != MediaActionState::Idle) {
         if (! option.message.is_empty()) return option.message.clone();
@@ -254,20 +256,20 @@ auto menu_item(String label, const MediaActionOption& option, mat::ClickAction c
                Option<cx::NodeRef> reference = {}) -> cx::Element {
     const bool show_progress = pending_in_leading && option.state == MediaActionState::Pending;
     auto       message       = show_progress ? String {} : feedback(option);
-    auto leading = show_progress ? mat::ButtonSlot { [] [[vui::compose]] (
-                                                         const mat::ButtonContentScope& scope) {
+    auto leading = show_progress ? mat::ButtonSlot { [](const mat::ButtonContentScope& scope) {
         return mat::circular_progress_indicator({ .extent = Some(Scalar(scope.icon_size)),
                                                   .label  = l10n::playback::action_in_progress() });
     } }
                                  : mat::button_icon_slot(icon);
-    return mat::dropdown_menu_item(
-        { .label           = rstd::move(label),
-          .leading         = Some(rstd::move(leading)),
-          .supporting_text = message.is_empty() ? None<String>() : Some(rstd::move(message)) },
-        click,
-        { .enabled   = available(option),
-          .position  = { index, count },
-          .reference = rstd::move(reference) });
+    return mat::dropdown_menu_item({
+        .label           = rstd::move(label),
+        .on_click        = click,
+        .enabled         = available(option),
+        .position        = { index, count },
+        .reference       = rstd::move(reference),
+        .supporting_text = message.is_empty() ? None<String>() : Some(rstd::move(message)),
+        .leading         = rstd::move(leading),
+    });
 }
 
 [[vui::compose]]
@@ -275,33 +277,35 @@ auto command_item(String label, const MediaActionOption& option, MediaActionKind
                   PopupState popup, ActionPopup active, ReadMediaActions read,
                   DispatchMediaAction dispatch, Index index, Index count,
                   Option<cx::NodeRef> reference = {}) -> cx::Element {
-    return menu_item(rstd::move(label),
-                     option,
-                     mat::ClickAction { [popup, active, read, dispatch, kind] {
-                         submit_action(popup, active, read, dispatch, kind);
-                     } },
-                     index,
-                     count,
-                     action_icon(kind),
-                     kind == MediaActionKind::Play,
-                     rstd::move(reference));
+    return menu_item(
+        rstd::move(label),
+        option,
+        [popup, active, read, dispatch, kind] {
+            submit_action(popup, active, read, dispatch, kind);
+        },
+        index,
+        count,
+        action_icon(kind),
+        kind == MediaActionKind::Play,
+        rstd::move(reference));
 }
 
 [[vui::compose]]
 auto comments_item(const MediaActionOption& option, PopupState popup, ActionPopup active,
                    ReadMediaActions read, OpenMediaComments open, Index index, Index count)
     -> cx::Element {
-    return menu_item(l10n::playback::comments(),
-                     option,
-                     mat::ClickAction { [popup, active, read, open] {
-                         const auto latest = read_active_snapshot(popup, active, read);
-                         if (latest && available(latest->comments) &&
-                             transition(popup, active, PopupPane::Closed))
-                             open(latest->subject, latest->label.clone(), active.origin->focus);
-                     } },
-                     index,
-                     count,
-                     icons::comment())
+    return menu_item(
+               l10n::playback::comments(),
+               option,
+               [popup, active, read, open] {
+                   const auto latest = read_active_snapshot(popup, active, read);
+                   if (latest && available(latest->comments) &&
+                       transition(popup, active, PopupPane::Closed))
+                       open(latest->subject, latest->label.clone(), active.origin->focus);
+               },
+               index,
+               count,
+               icons::comment())
         .key(cx::Key { "comments"_str });
 }
 
@@ -356,73 +360,75 @@ auto media_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Ac
     }
     if (snapshot.collection.visible) {
         const bool collected = ! snapshot.collected;
-        items.push(menu_item(collected ? l10n::playback::add_to_favorites()
-                                       : l10n::playback::remove_from_favorites(),
-                             snapshot.collection,
-                             mat::ClickAction { [popup, active, read, dispatch, collected] {
-                                 submit_action(popup,
-                                               active,
-                                               read,
-                                               dispatch,
-                                               MediaActionKind::SetCollected,
-                                               {},
-                                               collected);
-                             } },
-                             index++,
-                             count,
-                             action_icon(MediaActionKind::SetCollected),
-                             true)
+        items.push(menu_item(
+                       collected ? l10n::playback::add_to_favorites()
+                                 : l10n::playback::remove_from_favorites(),
+                       snapshot.collection,
+                       [popup, active, read, dispatch, collected] {
+                           submit_action(popup,
+                                         active,
+                                         read,
+                                         dispatch,
+                                         MediaActionKind::SetCollected,
+                                         {},
+                                         collected);
+                       },
+                       index++,
+                       count,
+                       action_icon(MediaActionKind::SetCollected),
+                       true)
                        .key(cx::Key { "set-collected"_str }));
     }
     if (snapshot.add_to_playlist.visible) {
-        items.push(
-            menu_item(l10n::playback::add_to_mix(),
-                      snapshot.add_to_playlist,
-                      mat::ClickAction { [popup, active, read, load = load_editable_mixes.clone()] {
-                          if (active.origin->anchor.id().is_err()) return;
-                          const auto& subject = active.origin->subject;
-                          const auto  latest  = read(subject);
-                          if (latest && latest->subject == subject &&
-                              available(latest->add_to_playlist) &&
-                              transition(popup, active, PopupPane::Playlist) && load)
-                              (*load)();
-                      } },
-                      index++,
-                      count,
-                      action_icon(MediaActionKind::AddToPlaylist))
-                .key(cx::Key { "add-to-playlist"_str }));
+        items.push(menu_item(
+                       l10n::playback::add_to_mix(),
+                       snapshot.add_to_playlist,
+                       [popup, active, read, load = load_editable_mixes.clone()] {
+                           if (active.origin->anchor.id().is_err()) return;
+                           const auto& subject = active.origin->subject;
+                           const auto  latest  = read(subject);
+                           if (latest && latest->subject == subject &&
+                               available(latest->add_to_playlist) &&
+                               transition(popup, active, PopupPane::Playlist) && load)
+                               (*load)();
+                       },
+                       index++,
+                       count,
+                       action_icon(MediaActionKind::AddToPlaylist))
+                       .key(cx::Key { "add-to-playlist"_str }));
     }
     const MediaActionOption navigation { .visible = true, .enabled = true };
     if (show_album) {
-        items.push(menu_item(l10n::playback::go_to_album(),
-                             navigation,
-                             mat::ClickAction { [popup, active, read, open = related->open_album] {
-                                 const auto latest = read_active_snapshot(popup, active, read);
-                                 if (! latest) return;
-                                 const auto target = related_album_target(*latest, *active.origin);
-                                 if (target && transition(popup, active, PopupPane::Closed))
-                                     open({ *target });
-                             } },
-                             index++,
-                             count,
-                             icons::album())
+        items.push(menu_item(
+                       l10n::playback::go_to_album(),
+                       navigation,
+                       [popup, active, read, open = related->open_album] {
+                           const auto latest = read_active_snapshot(popup, active, read);
+                           if (! latest) return;
+                           const auto target = related_album_target(*latest, *active.origin);
+                           if (target && transition(popup, active, PopupPane::Closed))
+                               open({ *target });
+                       },
+                       index++,
+                       count,
+                       icons::album())
                        .key(cx::Key { "go-to-album"_str }));
     }
     if (show_artists) {
-        items.push(
-            menu_item(l10n::playback::go_to_artist(),
-                      navigation,
-                      mat::ClickAction { [popup, active, read, open = related->open_artists] {
-                          const auto latest = read_active_snapshot(popup, active, read);
-                          if (latest && has_related_artists(*latest) &&
-                              transition(popup, active, PopupPane::Closed))
-                              open(latest->related_artists,
-                                   Some(cx::FocusRequester(active.origin->focus)));
-                      } },
-                      index++,
-                      count,
-                      icons::person())
-                .key(cx::Key { "go-to-artist"_str }));
+        items.push(menu_item(
+                       l10n::playback::go_to_artist(),
+                       navigation,
+                       [popup, active, read, open = related->open_artists] {
+                           const auto latest = read_active_snapshot(popup, active, read);
+                           if (latest && has_related_artists(*latest) &&
+                               transition(popup, active, PopupPane::Closed))
+                               open(latest->related_artists,
+                                    Some(cx::FocusRequester(active.origin->focus)));
+                       },
+                       index++,
+                       count,
+                       icons::person())
+                       .key(cx::Key { "go-to-artist"_str }));
     }
     if (song && show_comments)
         items.push(
@@ -442,61 +448,59 @@ auto media_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Ac
     Option<usize> copy_index;
     if (show_copy) {
         copy_index = Some(usize(items.len()));
-        items.push(mat::dropdown_menu_input(
-                       mat::dropdown_menu_item(
-                           { .label    = l10n::playback::copy(),
-                             .leading  = Some(mat::button_icon_slot(icons::content_copy())),
-                             .trailing = Some(mat::button_icon_slot(icons::chevron_right())) },
-                           copy.activate,
-                           { .position        = { index++, count },
-                             .reference       = Some(cx::NodeRef(copy.anchor)),
-                             .focus_requester = Some(cx::FocusRequester(copy.focus)) }),
-                       { .hover          = Some(mat::ClickAction(copy.hover)),
-                         .navigate       = Some(mat::ClickAction(copy.activate)),
-                         .navigation_key = vui::Key::Right,
-                         .hover_delay_ns = 225'000'000 })
-                       .key(cx::Key { "copy"_str }));
+        items.push(
+            mat::dropdown_menu_input(mat::dropdown_menu_item({
+                                         .label           = l10n::playback::copy(),
+                                         .on_click        = copy.activate,
+                                         .position        = { index++, count },
+                                         .reference       = Some(cx::NodeRef(copy.anchor)),
+                                         .focus_requester = Some(cx::FocusRequester(copy.focus)),
+                                         .leading  = mat::button_icon_slot(icons::content_copy()),
+                                         .trailing = mat::button_icon_slot(icons::chevron_right()),
+                                     }),
+                                     { .hover          = copy.hover,
+                                       .navigate       = copy.activate,
+                                       .navigation_key = vui::Key::Right,
+                                       .hover_delay_ns = 225'000'000 })
+                .key(cx::Key { "copy"_str }));
     }
     if (! song && show_comments)
         items.push(comments_item(snapshot.comments, popup, active, read, *comments, index, count));
     if (copy_index)
         for (usize i {}; i < items.len(); ++i)
             if (i != *copy_index)
-                items[i] = mat::dropdown_menu_input(
-                    rstd::move(items[i]),
-                    { .hover = Some(mat::ClickAction(copy.leave_for_sibling)) });
-    return mat::dropdown_menu_group(rstd::move(items));
+                items[i] = mat::dropdown_menu_input(rstd::move(items[i]),
+                                                    { .hover = copy.leave_for_sibling });
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
 }
 
 struct CopyChoice {
-    String (*label)();
     ref<str>          key;
     MediaActionOption MediaActionsSnapshot::* option;
     MediaActionKind                           command;
 };
 
 constexpr CopyChoice copy_choices[] {
-    { l10n::playback::copy_title,
-      "copy-title"_str,
-      &MediaActionsSnapshot::copy_title,
-      MediaActionKind::CopyTitle },
-    { l10n::playback::copy_artists,
-      "copy-artists"_str,
-      &MediaActionsSnapshot::copy_artists,
-      MediaActionKind::CopyArtists },
-    { l10n::playback::copy_album,
-      "copy-album"_str,
-      &MediaActionsSnapshot::copy_album,
-      MediaActionKind::CopyAlbum },
-    { l10n::playback::copy_song_information,
-      "copy-song-information"_str,
+    { "copy-title"_str, &MediaActionsSnapshot::copy_title, MediaActionKind::CopyTitle },
+    { "copy-artists"_str, &MediaActionsSnapshot::copy_artists, MediaActionKind::CopyArtists },
+    { "copy-album"_str, &MediaActionsSnapshot::copy_album, MediaActionKind::CopyAlbum },
+    { "copy-song-information"_str,
       &MediaActionsSnapshot::copy_song_information,
       MediaActionKind::CopySongInformation },
-    { l10n::playback::copy_link,
-      "copy-link"_str,
-      &MediaActionsSnapshot::copy_link,
-      MediaActionKind::CopyLink },
+    { "copy-link"_str, &MediaActionsSnapshot::copy_link, MediaActionKind::CopyLink },
 };
+
+[[vui::compose]]
+auto copy_label(MediaActionKind kind) -> String {
+    switch (kind) {
+    case MediaActionKind::CopyTitle: return l10n::playback::copy_title();
+    case MediaActionKind::CopyArtists: return l10n::playback::copy_artists();
+    case MediaActionKind::CopyAlbum: return l10n::playback::copy_album();
+    case MediaActionKind::CopySongInformation: return l10n::playback::copy_song_information();
+    case MediaActionKind::CopyLink: return l10n::playback::copy_link();
+    default: rstd::unreachable();
+    }
+}
 
 [[vui::compose]]
 auto copy_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPopup active,
@@ -511,7 +515,7 @@ auto copy_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Act
         const auto& option = snapshot.*choice.option;
         if (! option.visible) continue;
         const bool bind_focus = initial && ! focus_bound && available(option);
-        items.push(command_item(choice.label(),
+        items.push(command_item(copy_label(choice.command),
                                 option,
                                 choice.command,
                                 popup,
@@ -525,8 +529,8 @@ auto copy_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Act
         focus_bound |= bind_focus;
     }
     return mat::dropdown_menu_input(
-        mat::dropdown_menu_group(rstd::move(items)),
-        { .navigate = Some(rstd::move(back)), .navigation_key = vui::Key::Left });
+        mat::dropdown_menu_group({ .items = rstd::move(items) }),
+        { .navigate = rstd::move(back), .navigation_key = vui::Key::Left });
 }
 
 struct CopyMenuState {
@@ -544,7 +548,7 @@ auto media_menu(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPo
     auto group =
         cx::group(cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(active.origin.get())) });
     const auto state  = cx::state(CopyMenuState {});
-    const auto open   = cx::read(state.value()).value();
+    const auto open   = state.get();
     const auto anchor = has_copy(snapshot) ? cx::node() : cx::NodeRef {};
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
     const auto show   = [popup, active, read, state, focus](bool request_focus) {
@@ -559,18 +563,18 @@ auto media_menu(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPo
         (void)state.set({});
         (void)focus.request_focus_when_ready();
     } };
-    const CopyTrigger copy {
+    const CopyTrigger      copy {
         anchor,
         focus,
-        mat::ClickAction { [show] {
+        [show] {
             show(false);
-        } },
-        mat::ClickAction { [show] {
+        },
+        [show] {
             show(true);
-        } },
-        mat::ClickAction { [state] {
+        },
+        [state] {
             (void)state.set({});
-        } },
+        },
     };
     Vec<cx::Element> overlays;
     if (has_copy(snapshot)) {
@@ -582,64 +586,71 @@ auto media_menu(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPo
                     initial      = Some(cx::node(cx::Key { Serial(choice.command) }));
                     break;
                 }
-        overlays.push(
-            mat::dropdown_menu(open.expanded,
-                               anchor,
-                               cx::Content { [snapshot = snapshot.clone(),
-                                              popup,
-                                              active,
-                                              read,
-                                              dispatch,
-                                              initial = initial.clone(),
-                                              hide] [[vui::compose]] () {
-                                   return copy_menu_items(
-                                       snapshot, popup, active, read, dispatch, initial, hide);
-                               } },
-                               cx::Action<void(PopupCloseReason)> { [state](PopupCloseReason) {
-                                   (void)state.set({});
-                               } },
-                               { .escape        = EscapePolicy::Ignore,
-                                 .submenu       = true,
-                                 .initial_focus = rstd::move(initial) })
-                .key(cx::Key { "copy-submenu"_str }));
+        overlays.push(mat::dropdown_menu(
+                          {
+                              .expanded = open.expanded,
+                              .anchor   = anchor,
+                              .on_dismiss_request =
+                                  [state](PopupCloseReason) {
+                                      (void)state.set({});
+                                  },
+                              .options = { .escape        = EscapePolicy::Ignore,
+                                           .submenu       = true,
+                                           .initial_focus = initial.clone() },
+                              .content =
+                                  [snapshot = snapshot.clone(),
+                                   popup,
+                                   active,
+                                   read,
+                                   dispatch,
+                                   initial = rstd::move(initial),
+                                   hide] {
+                                      return copy_menu_items(
+                                          snapshot, popup, active, read, dispatch, initial, hide);
+                                  },
+                          })
+                          .key(cx::Key { "copy-submenu"_str }));
     } else if (open.expanded) {
         cx::on_commit([state](cx::CommittedContext&) {
             return state.set({});
         });
     }
-    return mat::dropdown_menu_with_overlays(
-        true,
-        active.origin->anchor,
-        cx::Content { [snapshot = snapshot.clone(),
-                       popup,
-                       active,
-                       read,
-                       dispatch,
-                       comments            = comments.clone(),
-                       load_editable_mixes = load_editable_mixes.clone(),
-                       related             = related.clone(),
-                       copy] [[vui::compose]] () {
-            return media_menu_items(snapshot,
-                                    popup,
-                                    active,
-                                    read,
-                                    dispatch,
-                                    comments,
-                                    load_editable_mixes,
-                                    related,
-                                    copy);
-        } },
-        rstd::move(overlays),
-        cx::Action<void(PopupCloseReason)> { [popup, active, state, hide](PopupCloseReason reason) {
-            const auto live = vui::state::read(state.value());
-            if (reason == PopupCloseReason::Escape && live && live->value().expanded)
-                hide();
-            else
-                (void)transition(popup, active, PopupPane::Closed);
-        } },
-        { .anchor_position = active.origin->placement == MediaMenuPlacement::Above
-                                 ? mat::MenuAnchorPosition::Above
-                                 : mat::MenuAnchorPosition::Below });
+    return mat::dropdown_menu({
+        .expanded = true,
+        .anchor   = active.origin->anchor,
+        .on_dismiss_request =
+            [popup, active, state, hide](PopupCloseReason reason) {
+                const auto live = vui::state::read(state.value());
+                if (reason == PopupCloseReason::Escape && live && live->value().expanded)
+                    hide();
+                else
+                    (void)transition(popup, active, PopupPane::Closed);
+            },
+        .options  = { .anchor_position = active.origin->placement == MediaMenuPlacement::Above
+                                             ? mat::MenuAnchorPosition::Above
+                                             : mat::MenuAnchorPosition::Below },
+        .overlays = rstd::move(overlays),
+        .content =
+            [snapshot = snapshot.clone(),
+             popup,
+             active,
+             read,
+             dispatch,
+             comments            = comments.clone(),
+             load_editable_mixes = load_editable_mixes.clone(),
+             related             = related.clone(),
+             copy] {
+                return media_menu_items(snapshot,
+                                        popup,
+                                        active,
+                                        read,
+                                        dispatch,
+                                        comments,
+                                        load_editable_mixes,
+                                        related,
+                                        copy);
+            },
+    });
 }
 
 auto dialog_text(ref<str> text, const mat::DialogContentStyle& style) -> cx::Element {
@@ -654,20 +665,25 @@ auto playlist_management_button(String label, mat::VectorIcon icon, bool enabled
                                 cx::Action<Option<MediaKey>()> read_subject,
                                 cx::Action<void(const MediaKey&)> open) -> cx::Element {
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button(label.clone(),
-                                         mat::button_icon_slot(icon),
-                                         mat::ClickAction { [read_subject, open, focus] {
-                                       const auto subject = read_subject();
-                                       if (! subject) return;
-                                       (void)focus.request_focus();
-                                       open(*subject);
-                                         } },
-                                         { .enabled = enabled });
-    return mat::tooltip_box(
-        cx::focus_requester(rstd::move(button), focus),
-        mat::TooltipContent { [label = rstd::move(label)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(label.clone());
-        } });
+    auto       button = mat::icon_button({
+        .label = label.clone(),
+        .on_click =
+            [read_subject, open, focus] {
+                const auto subject = read_subject();
+                if (! subject) return;
+                (void)focus.request_focus();
+                open(*subject);
+            },
+        .enabled = enabled,
+        .content = mat::button_icon_slot(icon),
+    });
+    return mat::tooltip_box({
+        .anchor = cx::focus_requester(rstd::move(button), focus),
+        .content =
+            [label = rstd::move(label)] {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
+    });
 }
 
 struct PlaylistWriteFeedback {
@@ -683,13 +699,8 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                      ActionPopup active, ReadMediaActions read, DispatchMediaAction dispatch,
                      const Option<MediaPlaylistSource>& source) -> cx::Element {
     const auto& option = snapshot.add_to_playlist;
-    auto close = mat::button(l10n::playback::cancel(),
-                             mat::ClickAction { [popup, active] {
-                                 (void)transition(popup, active, PopupPane::RestoreFocus);
-                             } },
-                             { .variant = mat::ButtonVariant::Text });
     const auto feedback_state = cx::state(PlaylistWriteFeedback {});
-    const auto error          = cx::read(feedback_state.value()).value().error;
+    const auto                             error          = feedback_state.get().error;
     const bool enabled        = available(option);
     const bool pending        = option.state == MediaActionState::Pending;
     rstd::rc::Rc<const cx::RemountContent> header;
@@ -700,8 +711,8 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                 if (! latest || ! available(latest->add_to_playlist)) return None();
                 return Some(rstd::move(latest->subject));
             } };
-        auto content = cx::RemountContent {
-            [management = *source->management, enabled, read_subject] [[vui::compose]] () {
+        auto content =
+            cx::RemountContent { [management = *source->management, enabled, read_subject] {
                 return cx::Row { playlist_management_button(l10n::playback::create_mix(),
                                                              icons::add(),
                                                              enabled,
@@ -740,18 +751,29 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                               (void)feedback_state.set({ share_store_text(message.as_str()) });
                           } }));
         } };
-    return mat::alert_dialog(
-        { .confirm = rstd::move(close),
-          .title =
-              Some(mat::DialogSlot { [] [[vui::compose]] (const mat::DialogContentStyle& style) {
-                  return dialog_text(l10n::playback::add_to_mix().as_str(), style);
-              } }),
-          .body = Some(mat::DialogSlot {
-              [choices, header, choose, load] [[vui::compose]] (const mat::DialogContentStyle& style) {
-                  return mix_choice_list(choices, choose, load, style, header);
-              } }) },
-        request_dismiss(popup, active, PopupPane::RestoreFocus),
-        { .width = Some(Scalar(360)) });
+    return mat::alert_dialog({
+        .on_dismiss_request = request_dismiss(popup, active, PopupPane::RestoreFocus),
+        .options            = { .width = Some(Scalar(360)) },
+        .title =
+            [](const mat::DialogContentStyle& style) {
+                return dialog_text(l10n::playback::add_to_mix().as_str(), style);
+            },
+        .content =
+            [choices, header, choose, load](const mat::DialogContentStyle& style) {
+                return mix_choice_list(choices, choose, load, style, header);
+            },
+        .confirm_button =
+            [popup, active] {
+                return mat::button({
+                    .label = l10n::playback::cancel(),
+                    .on_click =
+                        [popup, active] {
+                            (void)transition(popup, active, PopupPane::RestoreFocus);
+                        },
+                    .variant = mat::ButtonVariant::Text,
+                });
+            },
+    });
 }
 } // namespace
 
@@ -762,11 +784,10 @@ auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
                         const Option<RelatedMediaNavigation>& related,
                         SongRowHandle song_rows) -> cx::Element {
     const auto  popup   = cx::state(ActionPopup {});
-    const auto  current = cx::read(popup.value()).value();
-    const auto& mount   = *cx::require(
-        cx::remember<MediaActionsHandle>([popup, song_rows] {
-            return rstd::rc::make_rc<MediaActionsMount>(make_mount(popup, song_rows)).to_const();
-        }).get());
+    const auto  current = popup.get();
+    const auto  mount   = cx::remember([popup, song_rows] {
+        return rstd::rc::make_rc<MediaActionsMount>(make_mount(popup, song_rows)).to_const();
+    });
 
     Vec<cx::Element> overlays;
     if (current.origin) {
@@ -817,17 +838,22 @@ auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
 auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label)
     -> cx::Element {
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button =
-        mat::icon_button(l10n::playback::comments(),
-                         mat::button_icon_slot(icons::comment()),
-                         mat::ClickAction { [open, subject, title = String::make(label), focus] {
-                             (void)focus.request_focus();
-                             open(subject, title.clone(), focus);
-                         } });
-    return mat::tooltip_box(cx::focus_requester(rstd::move(button), focus),
-                            mat::TooltipContent { [] [[vui::compose]] (const mat::TooltipScope&) {
-                                return mat::plain_tooltip(l10n::playback::comments());
-                            } });
+    auto       button = mat::icon_button({
+        .label = l10n::playback::comments(),
+        .on_click =
+            [open, subject, title = String::make(label), focus] {
+                (void)focus.request_focus();
+                open(subject, title.clone(), focus);
+            },
+        .content = mat::button_icon_slot(icons::comment()),
+    });
+    return mat::tooltip_box({
+        .anchor = cx::focus_requester(rstd::move(button), focus),
+        .content =
+            [] {
+                return mat::plain_tooltip({ .label = l10n::playback::comments() });
+            },
+    });
 }
 
 auto media_actions_button(MediaActionsMount mount, const MediaKey& subject, ref<str> label,
@@ -837,15 +863,20 @@ auto media_actions_button(MediaActionsMount mount, const MediaKey& subject, ref<
         cx::Key { rstd::format("{}:{}", unsigned(subject.kind), subject.id.as_str()).as_str() });
     const auto anchor = cx::node();
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button(
-        l10n::playback::more_actions_for(label),
-        mat::button_icon_slot(icons::more_vert()),
-        mat::ClickAction { [mount, subject, source = rstd::move(source), anchor, focus, placement] {
-            mount.open(subject, copy_key(source), anchor, focus, placement);
-        } });
-    return mat::tooltip_box(cx::focus_requester(rstd::move(button).reference(anchor), focus),
-                            mat::TooltipContent { [] [[vui::compose]] (const mat::TooltipScope&) {
-                                return mat::plain_tooltip(l10n::playback::more_actions());
-                            } });
+    auto       button = mat::icon_button({
+        .label = l10n::playback::more_actions_for(label),
+        .on_click =
+            [mount, subject, source = rstd::move(source), anchor, focus, placement] {
+                mount.open(subject, copy_key(source), anchor, focus, placement);
+            },
+        .content = mat::button_icon_slot(icons::more_vert()),
+    });
+    return mat::tooltip_box({
+        .anchor = cx::focus_requester(rstd::move(button).reference(anchor), focus),
+        .content =
+            [] {
+                return mat::plain_tooltip({ .label = l10n::playback::more_actions() });
+            },
+    });
 }
 } // namespace qcm::vui_ui

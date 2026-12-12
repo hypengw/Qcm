@@ -46,7 +46,7 @@ auto radio_row(RadioKind kind, RadioCards radio, ActivateRadio activate, bool sh
     const bool personal = kind == RadioKind::Personal;
     const bool enabled  = personal || radio.similar_available;
     const bool active   = radio.active && *radio.active == kind;
-    mat::ListItemSlots slots {
+    mat::SelectableListItemArgs args {
         .headline   = personal ? l10n::browse::personal_radio() : l10n::browse::similar_radio(),
         .supporting = active    ? l10n::browse::active()
                       : enabled ? l10n::browse::play_radio()
@@ -54,31 +54,31 @@ auto radio_row(RadioKind kind, RadioCards radio, ActivateRadio activate, bool sh
         .state_description = ! enabled ? l10n::browse::no_current_song()
                              : active  ? l10n::browse::active()
                                        : String(),
+        .selected          = active,
+        .on_click =
+            [kind, activate] {
+                activate(kind);
+            },
+        .enabled = enabled,
+        .segment = mat::list_item_segment(personal ? 0 : 1, 2),
     };
-    mat::ListItemOptions options { .enabled = enabled,
-                                   .segment = mat::list_item_segment(personal ? 0 : 1, 2) };
     if (show_icon) {
-        const auto theme = cx::require(mat::current_theme());
-        slots.leading    = Some(mat::ListItemSlot {
+        const auto theme = mat::current_theme();
+        args.leading =
             [background = theme.colors.surface_container_highest](const mat::ListItemScope& scope) {
                 return radio_art(scope, background);
-            } });
+            };
     } else {
-        options.padding = Some(Insets { 8, 8, 8, 8 });
+        args.padding = Some(Insets { 8, 8, 8, 8 });
     }
-    return mat::selectable_list_item(rstd::move(slots),
-                                     active,
-                                     mat::ClickAction { [kind, activate] {
-                                         activate(kind);
-                                     } },
-                                     options);
+    return mat::selectable_list_item(rstd::move(args));
 }
 } // namespace
 
 export [[vui::compose]]
 auto radio_section(RadioCards radio, ActivateRadio activate, vui::Scalar width, vui::Scalar margin)
     -> cx::Element {
-    const auto theme         = cx::require(mat::current_theme());
+    const auto theme         = mat::current_theme();
     const auto inner_width   = width - 2 * margin;
     const bool show_icon     = inner_width >= 224;
     auto       format        = theme.typography.get(mat::TypographyRole::TitleLarge).format();

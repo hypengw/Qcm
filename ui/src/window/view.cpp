@@ -63,8 +63,8 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::time::Instant;
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx          = vui::compose;
+namespace mat         = vui::material3;
 namespace window_text = qcm::vui_ui::l10n::window;
 
 namespace qcm::vui_ui
@@ -128,6 +128,7 @@ auto home_radio(const HomeRecommendations& feed, i64 id) -> const HomeRadioState
     return nullptr;
 }
 
+[[vui::compose]]
 auto present_optional_message(const Rc<const ClientMessage>& message) -> Rc<const String> {
     return message ? make_rc<String>(present_message(*message)).to_const() : Rc<const String> {};
 }
@@ -139,10 +140,10 @@ struct ClipboardBridge {
     rstd::collections::HashSet<vui::Serial> pending;
 
     void report(bool ok) const {
-        (void)notices.show({ .message_content = Some(cx::Action<String()> { [ok] {
-                                 return ok ? window_text::copied_to_clipboard()
-                                           : window_text::clipboard_unavailable();
-                             } }) });
+        (void)notices.show({ .message_content = [ok](const cx::LocaleContext& locale) {
+            const auto messages = window_text::messages(locale.message_locale.as_str());
+            return ok ? messages.copied_to_clipboard() : messages.clipboard_unavailable();
+        } });
     }
 
     void observe(slice<vui::InputEvent> events) {
@@ -301,6 +302,7 @@ struct DetailViewports {
 
 using SelectMainTab = cx::Action<void(MainTab)>;
 
+[[vui::compose]]
 auto main_tab_title(MainTab tab) -> String {
     switch (tab) {
     case MainTab::Home: return window_text::home();
@@ -446,29 +448,33 @@ auto playback_actions(BackendStore* store, cx::State<PlayerPopup> popup,
 auto playing_favorite_button(BackendStore* store, i64 id, PlayingFavorite favorite) -> cx::Element {
     auto label =
         favorite.selected ? window_text::remove_from_favorites() : window_text::add_to_favorites();
-    auto tooltip = label.clone();
-    return mat::tooltip_box(
-        mat::icon_toggle_button(
-            rstd::move(label),
-            mat::ButtonSlot { [favorite] [[vui::compose]] (const mat::ButtonContentScope& scope) {
-                if (favorite.pending)
-                    return mat::circular_progress_indicator(
-                        { .extent = Some(vui::Scalar(18)),
-                          .label  = window_text::updating_favorite() });
-                return mat::symbol(icons::favorite(),
-                                   scope.icon_size,
-                                   scope.color,
-                                   favorite.selected ? 1 : 0)
-                    .unwrap();
-            } },
-            favorite.selected,
-            cx::Action<void(bool)> { [store, id](bool) {
-                store->toggle_playing_favorite(id);
-            } },
-            { .enabled = favorite.enabled && ! favorite.pending }),
-        mat::TooltipContent { [tooltip = rstd::move(tooltip)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(tooltip.clone());
-        } });
+    return mat::tooltip_box({
+        .anchor = mat::icon_toggle_button({
+            .label   = label.clone(),
+            .checked = favorite.selected,
+            .on_change =
+                [store, id](bool) {
+                    store->toggle_playing_favorite(id);
+                },
+            .enabled = favorite.enabled && ! favorite.pending,
+            .content =
+                [favorite](const mat::ButtonContentScope& scope) {
+                    if (favorite.pending)
+                        return mat::circular_progress_indicator(
+                            { .extent = Some(vui::Scalar(18)),
+                              .label  = window_text::updating_favorite() });
+                    return mat::symbol(icons::favorite(),
+                                       scope.icon_size,
+                                       scope.color,
+                                       favorite.selected ? 1 : 0)
+                        .unwrap();
+                },
+        }),
+        .content =
+            [label = rstd::move(label)](const mat::TooltipScope&) {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
+    });
 }
 
 auto playing_favorite_slot(BackendStore* store, const PlayingMedia& media)
@@ -484,7 +490,7 @@ auto playing_favorite_slot(BackendStore* store, const PlayingMedia& media)
 [[vui::compose]]
 auto centered_status(ref<str> text, bool busy, Option<Connect> retry = {}) -> cx::Element {
     using namespace vui;
-    const auto       theme    = cx::require(mat::current_theme());
+    const auto       theme    = mat::current_theme();
     const auto       centered = NodeStyleBuilder {}.horizontal(Alignment::Center).build();
     Vec<cx::Element> children;
     children.push(cx::text(text)
@@ -496,7 +502,9 @@ auto centered_status(ref<str> text, bool busy, Option<Connect> retry = {}) -> cx
                                       { .extent = Some(Scalar(32)), .label = String::make(text) }) }
                           .style(centered));
     }
-    if (retry) children.push(mat::button(window_text::retry(), *retry).style(centered));
+    if (retry)
+        children.push(
+            mat::button({ .label = window_text::retry(), .on_click = *retry }).style(centered));
     return cx::Stack { cx::column(rstd::move(children))
                            .style(NodeStyleBuilder {}
                                       .padding(16)
@@ -511,15 +519,15 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
                Connect open_settings, WindowHomeViewport* home, LibraryViewport* library,
                SearchViewport* search, DetailViewports* details, Rc<DetailViewport> detail_viewport,
                MediaFocusTarget focus, MainTab tab, bool compact, Connect open_filter,
-               vui::Size size, MediaActionsHandle media,
-               OpenMediaComments comments, OpenHomeRadioMenu radio_menu,
-               OpenDescription description, MediaRelationActions relations) -> cx::Element {
+               vui::Size size, MediaActionsHandle media, OpenMediaComments comments,
+               OpenHomeRadioMenu radio_menu, OpenDescription description,
+               MediaRelationActions relations) -> cx::Element {
     switch (snapshot.phase) {
     case BackendPhase::Connecting:
     case BackendPhase::Loading: return startup_loading(size);
     case BackendPhase::Welcome:
         return provider_welcome_page(
-            cx::read(store->provider_admin_value()).value(),
+            cx::read(store->provider_admin_value()),
             size,
             cx::Action<void(ProviderAdminCommand)> { [store](ProviderAdminCommand command) {
                 store->provider_admin_command(command);
@@ -554,7 +562,7 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
         const auto detail        = snapshot.detail;
         const auto detail_scroll = detail_viewport->scroll;
         const auto favorite      = store->album_favorite(detail->album.id.as_str());
-        const auto queue         = cx::read(store->queue_value()).value();
+        const auto queue         = cx::read(store->queue_value());
         auto       page          = album_detail(
             detail,
             detail_scroll,
@@ -578,7 +586,7 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
             Some(vui::Size(size)),
             detail_viewport->album,
             current_song);
-        auto       layers = cx::elements({ rstd::move(page).key(cx::Key { "album-tracks"_str }) });
+        auto layers = cx::elements({ rstd::move(page).key(cx::Key { "album-tracks"_str }) });
         if (snapshot.can_play_album)
             layers.push(detail_play_button(window_text::play_album().as_str(),
                                            Connect { [store, detail] {
@@ -598,7 +606,7 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
                                        } }));
             return centered_status(window_text::loading_artist().as_str(), true);
         }
-        const auto       display = cx::read(store->artist_display_value()).value();
+        const auto       display = cx::read(store->artist_display_value());
         RetryAlbumAppend retry;
         if (artist->append == AlbumLibraryFooter::Error)
             retry = rstd::rc::make_rc<Connect>([store] {
@@ -680,7 +688,7 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
                     collect->reset_home();
                     return cx::EffectLease {};
                 });
-            const auto feed = cx::read(store->home_feed_value()).value();
+            const auto feed = cx::read(store->home_feed_value());
             return live_home_page(
                 snapshot.home,
                 *feed,
@@ -702,7 +710,7 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
                 focus);
         }
         if (tab == MainTab::Search) {
-            const auto page = cx::read(store->search_value()).value();
+            const auto page = cx::read(store->search_value());
             return live_search_page(
                 { .rows      = page->rows,
                   .loading   = page->loading,
@@ -783,13 +791,12 @@ auto page_body(BackendStore* store, const BackendSnapshot& snapshot, Connect con
 auto content(BackendStore* store, Connect connect, Connect open_settings, vui::Size size,
              WindowHomeViewport* home, LibraryViewport* library, SearchViewport* search,
              DetailViewports* details, MainTab tab, bool compact, Connect open_drawer,
-             Connect open_filter, vui::Scalar surface_radius,
-             MediaActionsHandle media,
+             Connect open_filter, vui::Scalar surface_radius, MediaActionsHandle media,
              OpenMediaComments comments, OpenHomeRadioMenu radio_menu, OpenDescription description,
              MediaRelationActions relations) -> cx::Element {
     using namespace vui;
-    const auto snapshot        = cx::read(store->value()).value();
-    const auto theme           = cx::require(mat::current_theme());
+    const auto snapshot        = cx::read(store->value());
+    const auto theme           = mat::current_theme();
     const auto detail_viewport = details->for_page(snapshot->detail_page, snapshot->route);
     const auto returned        = details->restoring(snapshot->detail_page, tab);
     if (returned)
@@ -799,44 +806,49 @@ auto content(BackendStore* store, Connect connect, Connect open_settings, vui::S
                 return Ok(empty {});
             });
     Vec<cx::Element> children;
-    const bool       ready   = snapshot->phase == BackendPhase::Ready;
-    const bool       detail  = ready && snapshot->route != PageRoute::Root;
-    const bool       library_page  = ready && ! detail && tab == MainTab::Library;
-    const bool       artist  = snapshot->route == PageRoute::Artist;
-    const bool       mix     = snapshot->route == PageRoute::Mix;
+    const bool       ready        = snapshot->phase == BackendPhase::Ready;
+    const bool       detail       = ready && snapshot->route != PageRoute::Root;
+    const bool       library_page = ready && ! detail && tab == MainTab::Library;
+    const bool       artist       = snapshot->route == PageRoute::Artist;
+    const bool       mix          = snapshot->route == PageRoute::Mix;
     const auto header_height = compact && ready ? mat::top_app_bar_collapsed_height() : Scalar(0);
     bool       scrolled      = false;
     if (header_height && detail && detail_viewport) {
-        const auto availability = cx::require(detail_viewport->scroll.scroll_availability_value(), cx::state_error);
-        scrolled = cx::read(availability).value().can_scroll_backward;
+        const auto availability =
+            cx::require(detail_viewport->scroll.scroll_availability_value(), cx::state_error);
+        scrolled = cx::read(availability).can_scroll_backward;
     }
     if (header_height) {
-        mat::TopAppBarSlots bar;
-        bar.title      = detail ? (artist ? window_text::artist()
-                                   : mix  ? window_text::mix()
-                                          : window_text::album())
-                                : main_tab_title(tab);
-        bar.navigation = Some(mat::ButtonSlot {
-            [store, details, open_drawer, detail](const mat::ButtonContentScope&) {
-                if (detail)
-                    return mat::icon_button(window_text::back(),
-                                            main_icon(icons::arrow_back),
-                                            Connect { [store, details] {
-                                                details->back(*store);
-                                            } });
-                return mat::icon_button(window_text::menu(), main_icon(icons::menu), open_drawer);
-            } });
-        children.push(mat::top_app_bar(rstd::move(bar),
-                                       {
-                                           .alignment = detail ? mat::TopAppBarAlignment::Start
-                                                               : mat::TopAppBarAlignment::Center,
-                                           .collapsed_height = Some(Scalar(header_height)),
-                                           .overlap_fraction = scrolled ? Scalar(1) : Scalar(0),
-                                           .container_color  = Some(Color(theme.colors.surface)),
-                                           .scrolled_container_color =
-                                               Some(Color(theme.colors.surface_container)),
-                                       })
-                          .key(cx::Key { "page-top-bar"_str }));
+        children.push(
+            mat::top_app_bar(
+                {
+                    .title   = detail ? (artist ? window_text::artist()
+                                         : mix  ? window_text::mix()
+                                                : window_text::album())
+                                      : main_tab_title(tab),
+                    .options = { .alignment        = detail ? mat::TopAppBarAlignment::Start
+                                                            : mat::TopAppBarAlignment::Center,
+                                 .collapsed_height = Some(Scalar(header_height)),
+                                 .overlap_fraction = scrolled ? Scalar(1) : Scalar(0),
+                                 .container_color  = Some(Color(theme.colors.surface)),
+                                 .scrolled_container_color =
+                                     Some(Color(theme.colors.surface_container)) },
+                    .navigation =
+                        [store, details, open_drawer, detail](const mat::ButtonContentScope&) {
+                            return mat::icon_button({
+                                .label = detail ? window_text::back() : window_text::menu(),
+                                .on_click =
+                                    [store, details, open_drawer, detail] {
+                                        if (detail)
+                                            details->back(*store);
+                                        else
+                                            open_drawer();
+                                    },
+                                .content = main_icon(detail ? icons::arrow_back : icons::menu),
+                            });
+                        },
+                })
+                .key(cx::Key { "page-top-bar"_str }));
     }
     const Size body_size { size.width, rstd::cmp::max(Scalar(0), size.height - header_height) };
     children.push(
@@ -876,9 +888,9 @@ auto content(BackendStore* store, Connect connect, Connect open_settings, vui::S
 auto player_bar(BackendStore* store, const PlaybackActions& actions, vui::Scalar width,
                 bool compact, Rc<const PlaybackVolumePopup> volume, MediaActionsHandle media,
                 const MediaRelationActions& relations) -> cx::Element {
-    const auto player = cx::read(store->player_value()).value();
+    const auto player = cx::read(store->player_value());
     const auto track  = player->track;
-    const auto info   = cx::read(store->playing_media_value()).value();
+    const auto info   = cx::read(store->playing_media_value());
 
     PlaybackViewOptions options { .width                  = width,
                                   .icons                  = playback_icons,
@@ -918,24 +930,19 @@ auto player_bar(BackendStore* store, const PlaybackActions& actions, vui::Scalar
 [[vui::compose]]
 auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size size,
                  mat::ClickAction close) -> cx::Element {
-    const auto queue      = cx::read(store->queue_value()).value();
-    const auto feed       = cx::read(store->home_feed_value()).value();
-    const auto radio      = home_radio(*feed, store->active_home_radio_id());
-    const auto radius     = page_popup_corner_radius(size);
-    auto       scroll     = *cx::require(cx::remember<cx::LazyState>([] {
-                                   return cx::LazyState {};
-                                         }).get());
-    const auto layout     = cx::read(scroll.layout_info_value().unwrap()).value();
-    const bool scrolled   = layout.can_scroll_backward;
-    const bool has_fields = radio && home_radio_has_options(*radio);
-    cx::effect(cx::EffectKeys { cx::Key { vui::Serial(has_fields) } },
-               [scroll, has_fields, scrolled](cx::CommittedContext&) {
-                   if (has_fields && ! scrolled) {
-                       auto target = scroll;
-                       (void)target.request_scroll_to_item(0);
-                   }
-                   return cx::EffectLease {};
-               });
+    const auto queue  = cx::read(store->queue_value());
+    const auto feed   = cx::read(store->home_feed_value());
+    const auto radio  = home_radio(*feed, store->active_home_radio_id());
+    const auto radius = page_popup_corner_radius(size);
+    auto       scroll = cx::remember_lazy_state();
+    const auto layout_snapshot =
+        cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
+    const auto& layout     = layout_snapshot.value();
+    const bool  scrolled   = layout.can_scroll_backward;
+    const bool  has_fields = radio && home_radio_has_options(*radio);
+    cx::on_change({ has_fields }, [scroll, has_fields, scrolled]() mutable {
+        if (has_fields && ! scrolled) (void)scroll.request_scroll_to_item(0);
+    });
     auto pane = page_popup_size(size, 400, size.height);
     if (radius > 0) {
         auto header = has_fields ? None<vui::Scalar>() : Some(vui::Scalar(0));
@@ -949,8 +956,8 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
     const auto       inner = page_popup_content(pane);
     QueueViewOptions options { inner.width, inner.height, scroll, playback_icons, radius };
     if (has_fields) {
-        auto content = cx::RemountContent {
-            [store, feed, radio, width = inner.width] [[vui::compose]] () {
+        auto content =
+            cx::RemountContent { [store, feed, radio, width = inner.width] [[vui::compose]] () {
                 (void)feed;
                 auto group =
                     cx::group(cx::Key { vui::Serial(radio->definition->id.to_primitive()) });
@@ -960,14 +967,16 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
                             id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
                     } });
             } };
-        options.radio_header = rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+        options.radio_header =
+            rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
     }
     const bool restart_available = radio && radio->definition->can_restart;
     const bool restart_busy      = radio && radio->busy;
-    auto       restart_label     = restart_available
-                                       ? Some(String::make(radio->definition->restart_label.as_str()))
-                                       : None<String>();
-    auto title = queue->title.is_empty() ? window_text::queue() : String::make(queue->title.as_str());
+    auto       restart_label = restart_available
+                                   ? Some(String::make(radio->definition->restart_label.as_str()))
+                                   : None<String>();
+    auto       title =
+        queue->title.is_empty() ? window_text::queue() : String::make(queue->title.as_str());
     return page_popup(
         size,
         pane,
@@ -991,14 +1000,15 @@ struct SettingsCategoryVisit {
     auto          operator==(const SettingsCategoryVisit&) const -> bool = default;
 };
 
+[[vui::compose]]
 auto settings_category_page(BackendStore* store, SettingsRoute route) -> SettingsPanelPage {
     return { settings_title(route),
              cx::ContentFor<SettingsPanelViewport> { [store, route] [[vui::compose]] (
                                                          SettingsPanelViewport viewport) {
-                 const auto player  = cx::read(store->playback_settings_value()).value();
-                 const auto storage = cx::read(store->storage_settings_value()).value();
-                 auto preferences = cx::read(store->ui_preferences_value()).value().ui_projection();
-                 preferences.fade_ms         = player.fade_ms;
+                 const auto player      = cx::read(store->playback_settings_value());
+                 const auto storage     = cx::read(store->storage_settings_value());
+                 auto       preferences = cx::read(store->ui_preferences_value()).ui_projection();
+                 preferences.fade_ms    = player.fade_ms;
                  preferences.random_playback = player.random;
                  const auto send = PreferencesActions { [store, route](PreferencesCommand command) {
                      store->apply_settings(route, command);
@@ -1026,8 +1036,8 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
     using rstd::cmp::min;
     constexpr Scalar height  = 120;
     constexpr auto   variant = mat::SliderVariant::Legacy;
-    const auto       theme   = cx::require(mat::current_theme());
-    const auto       player  = cx::read(store->player_value()).value();
+    const auto       theme   = mat::current_theme();
+    const auto       player  = cx::read(store->player_value());
     const bool       enabled = player->connected && player->can_set_volume;
     const auto       focus   = cx::node();
     auto             style   = mat::slider_style(theme, variant);
@@ -1036,17 +1046,20 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
     style.length = height - style.thumb_size;
     auto slider =
         mat::slider(
-            window_text::volume(),
-            player->volume.ratio,
-            mat::ValueAction { [store](Scalar value) {
-                store->set_volume({ value });
-            } },
-            { .input     = { .keyboard_step = .01, .axis = SliderAxis::Vertical, .reversed = true },
-              .style     = Some(style),
-              .reference = Some(cx::NodeRef(focus)),
-              .variant   = variant,
-              .label_visibility = mat::SliderLabelVisibility::Never,
-              .enabled          = enabled })
+            {
+                .label = window_text::volume(),
+                .value = player->volume.ratio,
+                .on_change =
+                    [store](Scalar value) {
+                        store->set_volume({ value });
+                    },
+                .input = { .keyboard_step = .01, .axis = SliderAxis::Vertical, .reversed = true },
+                .style = Some(style),
+                .reference        = Some(cx::NodeRef(focus)),
+                .variant          = variant,
+                .label_visibility = mat::SliderLabelVisibility::Never,
+                .enabled          = enabled,
+            })
             .style(NodeStyleBuilder {}
                        .width(width - 2)
                        .height(height)
@@ -1059,13 +1072,13 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
     if (enabled) popup.initial_focus = Some(cx::NodeRef(focus));
     popup.placement = Some(cx::PopupPlacement {
         anchor, cx::Action<Point(Rect, Rect, Size)> { [](Rect button, Rect window, Size pane) {
-            const auto start         = button.x;
-            const auto end           = start + button.width - pane.width;
-            const auto fits          = [&](Scalar x) {
+            const auto start = button.x;
+            const auto end   = start + button.width - pane.width;
+            const auto fits  = [&](Scalar x) {
                 return x >= window.x && x + pane.width <= window.x + window.width;
             };
             const auto button_bottom = button.y + button.height;
-            const auto above = max(Scalar(0), min(window.height, button.y - window.y));
+            const auto above         = max(Scalar(0), min(window.height, button.y - window.y));
             const auto below =
                 max(Scalar(0), min(window.height, window.y + window.height - button_bottom));
             return Point { ! fits(start) && fits(end) ? end : start,
@@ -1088,12 +1101,14 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
 [[vui::compose]]
 auto rail_header(bool expanded, bool back, Connect command) -> cx::Element {
     using namespace vui;
-    const auto       theme  = cx::require(mat::current_theme());
-    auto             button = mat::icon_button(back ? window_text::back() : window_text::menu(),
-                                               main_icon(back       ? icons::arrow_back
-                                                         : expanded ? icons::menu_open
-                                                                    : icons::menu),
-                                               command);
+    const auto       theme  = mat::current_theme();
+    auto             button = mat::icon_button({
+        .label    = back ? window_text::back() : window_text::menu(),
+        .on_click = command,
+        .content  = main_icon(back       ? icons::arrow_back
+                              : expanded ? icons::menu_open
+                                         : icons::menu),
+    });
     Vec<cx::Element> brand;
     if (auto logo = qcm_logo(32))
         brand.push(rstd::move(*logo));
@@ -1143,8 +1158,19 @@ struct MainNavigation : MainNavigationState {
     Connect       open_providers, open_settings, open_about, dismiss_drawer;
 };
 
-auto main_navigation(BackendStore* store, DetailViewports* details, LibraryViewport* library,
-                     bool entry_page, MainNavigationState state) -> MainNavigation {
+[[vui::compose]]
+auto remember_main_navigation(BackendStore* store, DetailViewports* details,
+                              LibraryViewport* library, bool entry_page) -> MainNavigation {
+    const MainNavigationState state {
+        .tab              = cx::state(MainTab::Home),
+        .drawer           = cx::state(false),
+        .providers_popup  = cx::state(false),
+        .entry_settings   = cx::state(Option<vui::PageId> {}),
+        .about            = cx::state(false),
+        .filter_open      = cx::state(false),
+        .radio_menu       = cx::state(HomeRadioMenuSlot {}),
+        .description_text = cx::state(DescriptionRequest {}),
+    };
     const auto& [tab, drawer, providers, entry_settings, about, filter, radio, description] = state;
     return { state,
              SelectMainTab {
@@ -1188,7 +1214,7 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
                vui::Scalar height, vui::Scalar play_inset, const MainNavigation& nav, Connect menu,
                bool has_caption) -> cx::Element {
     using namespace vui;
-    const auto theme    = cx::require(mat::current_theme());
+    const auto theme    = mat::current_theme();
     const auto width    = expanded ? expanded_rail_width : collapsed_rail_width;
     const bool modal    = presentation == RailPresentation::Modal;
     const bool embedded = presentation == RailPresentation::Embedded;
@@ -1201,40 +1227,47 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
         const auto icon  = tab == MainTab::Home      ? icons::home
                            : tab == MainTab::Library ? icons::library_music
                                                      : icons::search;
-        items.push(mat::wide_navigation_rail_item(main_tab_title(tab),
-                                                  main_icon(icon),
-                                                  current == tab,
-                                                  Connect { [select = nav.select, tab] {
-                                                      select(tab);
-                                                  } },
-                                                  { .icon_position = position })
+        items.push(mat::wide_navigation_rail_item({
+                                                      .label    = main_tab_title(tab),
+                                                      .selected = current == tab,
+                                                      .on_click =
+                                                          [select = nav.select, tab] {
+                                                              select(tab);
+                                                          },
+                                                      .options = { .icon_position = position },
+                                                      .icon    = main_icon(icon),
+                                                  })
                        .key(key));
     }
     Vec<cx::Element> footer;
     if (! has_caption && expanded) {
-        footer.push(mat::wide_navigation_rail_item(window_text::provider(),
-                                                   main_icon(icons::hard_drive),
-                                                   false,
-                                                   nav.open_providers,
-                                                   { .icon_position = position }));
-        footer.push(mat::wide_navigation_rail_item(settings_title(SettingsRoute::Main),
-                                                   main_icon(icons::settings),
-                                                   false,
-                                                   nav.open_settings,
-                                                   { .icon_position = position }));
+        footer.push(mat::wide_navigation_rail_item({
+            .label    = window_text::provider(),
+            .on_click = nav.open_providers,
+            .options  = { .icon_position = position },
+            .icon     = main_icon(icons::hard_drive),
+        }));
+        footer.push(mat::wide_navigation_rail_item({
+            .label    = settings_title(SettingsRoute::Main),
+            .on_click = nav.open_settings,
+            .options  = { .icon_position = position },
+            .icon     = main_icon(icons::settings),
+        }));
     } else if (! has_caption) {
-        footer.push(mat::icon_button(
-            window_text::provider(), main_icon(icons::hard_drive), nav.open_providers));
-        footer.push(
-            mat::icon_button(settings_title(SettingsRoute::Main), main_icon(icons::settings),
-                             nav.open_settings));
+        footer.push(mat::icon_button({ .label    = window_text::provider(),
+                                       .on_click = nav.open_providers,
+                                       .content  = main_icon(icons::hard_drive) }));
+        footer.push(mat::icon_button({ .label    = settings_title(SettingsRoute::Main),
+                                       .on_click = nav.open_settings,
+                                       .content  = main_icon(icons::settings) }));
     }
     if (expanded)
-        footer.push(mat::wide_navigation_rail_item(window_text::about(),
-                                                   main_icon(icons::info),
-                                                   false,
-                                                   nav.open_about,
-                                                   { .icon_position = position }));
+        footer.push(mat::wide_navigation_rail_item({
+            .label    = window_text::about(),
+            .on_click = nav.open_about,
+            .options  = { .icon_position = position },
+            .icon     = main_icon(icons::info),
+        }));
     Option<cx::Element> footer_content;
     if (! footer.is_empty())
         footer_content =
@@ -1246,23 +1279,23 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
                                 .build()));
     auto rail_style = NodeStyleBuilder {}.min_height(height);
     if (! embedded) rail_style.width(width);
-    auto rail =
-        mat::wide_navigation_rail(
-            rstd::move(items),
-            expanded,
-            { .insets                = { 0, 0, 0, play_inset + 12 },
-              .header                = Some(rail_header(expanded, back, menu)),
-              .container_color       = Some(Color(theme.colors.surface_container)),
-              .expanded_width        = Some(Scalar(expanded_rail_width)),
-              .top_padding           = 12,
-              .modal                 = modal,
-              .arrangement           = presentation == RailPresentation::Collapsed
-                                           ? mat::WideNavigationRailArrangement::Center
-                                           : mat::WideNavigationRailArrangement::Top,
-              .footer                = rstd::move(footer_content),
-              .collapsed_arrangement = embedded ? Some(mat::WideNavigationRailArrangement::Center)
-                                                : None<mat::WideNavigationRailArrangement>() })
-            .style(rail_style.build());
+    auto rail     = mat::wide_navigation_rail(
+                        { .items    = rstd::move(items),
+                          .expanded = expanded,
+                          .options  = { .insets          = { 0, 0, 0, play_inset + 12 },
+                                        .header          = Some(rail_header(expanded, back, menu)),
+                                        .container_color = Some(Color(theme.colors.surface_container)),
+                                        .expanded_width  = Some(Scalar(expanded_rail_width)),
+                                        .top_padding     = 12,
+                                        .modal           = modal,
+                                        .arrangement = presentation == RailPresentation::Collapsed
+                                                           ? mat::WideNavigationRailArrangement::Center
+                                                           : mat::WideNavigationRailArrangement::Top,
+                                        .footer      = rstd::move(footer_content),
+                                        .collapsed_arrangement =
+                                            embedded ? Some(mat::WideNavigationRailArrangement::Center)
+                                                     : None<mat::WideNavigationRailArrangement>() } })
+                        .style(rail_style.build());
     auto viewport = NodeStyleBuilder {}
                         .max_width(expanded_rail_width)
                         .height(height)
@@ -1279,7 +1312,7 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
 [[vui::compose]]
 auto main_bottom_bar(MainTab current, SelectMainTab select) -> cx::Element {
     using namespace vui;
-    const auto       theme = cx::require(mat::current_theme());
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> items;
     for (auto tab : { MainTab::Home, MainTab::Library, MainTab::Search }) {
         const auto key      = cx::Key { Serial(tab) };
@@ -1290,107 +1323,38 @@ auto main_bottom_bar(MainTab current, SelectMainTab select) -> cx::Element {
         const auto icon     = tab == MainTab::Home      ? icons::home
                               : tab == MainTab::Library ? icons::library_music
                                                         : icons::search;
-        items.push(
-            mat::navigation_bar_item(
-                rstd::move(title),
-                main_icon(icon, selected ? 1 : 0),
-                selected,
-                Connect { [select, tab] {
-                    select(tab);
-                } },
-                { .label_content =
-                      Some(mat::ButtonSlot { [display = rstd::move(display),
-                                              selected](const mat::ButtonContentScope& scope) {
-                          auto format = scope.text_style.view();
-                          format.bold = selected;
-                          return cx::text(display.as_str()).format(format).color(scope.color);
-                      } }),
-                  .indicator_width = Some(Scalar(64)) })
-                .key(key));
+        items.push(mat::navigation_bar_item(
+                       {
+                           .label    = rstd::move(title),
+                           .selected = selected,
+                           .on_click =
+                               [select, tab] {
+                                   select(tab);
+                               },
+                           .options = { .label_content =
+                                            [display = rstd::move(display),
+                                             selected](const mat::ButtonContentScope& scope) {
+                                                auto format = scope.text_style.view();
+                                                format.bold = selected;
+                                                return cx::text(display.as_str())
+                                                    .format(format)
+                                                    .color(scope.color);
+                                            },
+                                        .indicator_width = Some(Scalar(64)) },
+                           .icon    = main_icon(icon, selected ? 1 : 0),
+                       })
+                       .key(key));
     }
     return mat::navigation_bar(
-        rstd::move(items), { .container_color = Some(vui::Color(theme.colors.surface_container)) });
+        { .items   = rstd::move(items),
+          .options = { .container_color = Some(vui::Color(theme.colors.surface_container)) } });
 }
 
 [[vui::compose]]
-auto main_page(BackendStore* store, Connect connect, Connect quit,
-               vui::state::Value<vui::Size> window_size, WindowHomeViewport* home,
-               LibraryViewport* library, SearchViewport* search, DetailViewports* details,
-               MediaActionsHandle media, OpenMediaComments open_comments, Connect close_comments,
-               vui::state::Value<String> daemon_version, MediaRelationActions relations,
-               PlayingPageState playing, const MainNavigation& nav, vui::host::WindowCaption* title_bar)
-    -> cx::Element {
+auto window_navigation_effect(BackendStore* store, DetailViewports* details,
+                              cx::State<bool> playing_page, Connect back_from_player, Connect quit)
+    -> void {
     using namespace vui;
-    using rstd::cmp::max;
-    const auto size             = cx::read(window_size).value();
-    const auto has_caption      = cx::read(title_bar->value()).value().visible;
-    const auto theme            = cx::require(mat::current_theme());
-    const auto current          = cx::read(nav.tab.value()).value();
-    const auto drawer           = nav.drawer;
-    const auto filter_open      = nav.filter_open;
-    const auto rail_toggled     = cx::state(false);
-    const auto popup            = cx::state(PlayerPopup::Closed);
-    const auto active           = cx::read(popup.value()).value();
-    const auto settings_visit   = cx::state(SettingsCategoryVisit {});
-    const auto entry_settings   = nav.entry_settings;
-    const auto ui_settings      = cx::read(store->ui_preferences_value()).value();
-    const auto providers_popup  = nav.providers_popup;
-    const bool providers_open   = cx::read(providers_popup.value()).value();
-    const auto about            = nav.about;
-    const auto description_text = nav.description_text;
-    const auto description      = cx::read(description_text.value()).value().text;
-    const auto playing_page     = playing.open;
-    const auto lyrics_only      = playing.lyrics_only;
-    const auto radio_menu       = nav.radio_menu;
-    const auto radio_popup      = cx::read(radio_menu.value()).value().origin;
-    const auto open_radio_menu =
-        OpenHomeRadioMenu { [radio_menu](i64 id, cx::NodeRef anchor, cx::FocusRequester focus) {
-            if (anchor.id().is_err()) return;
-            (void)focus.request_focus();
-            (void)radio_menu.set(
-                { make_store_rc<HomeRadioMenuOrigin>(HomeRadioMenuOrigin { id, anchor, focus })
-                      .to_const() });
-        } };
-    const auto actions    = playback_actions(store, popup, playing_page, lyrics_only);
-    const auto error      = cx::read(store->command_error()).value();
-    const bool has_error =
-        error && (error->kind != ClientMessageKind::External || ! error->detail.is_empty());
-    const auto snapshot   = cx::read(store->value()).value();
-    const auto player     = cx::read(store->player_value()).value();
-    const bool ready      = snapshot->phase == BackendPhase::Ready;
-    const bool welcome    = snapshot->phase == BackendPhase::Welcome;
-    const bool entry_page = welcome || snapshot->phase == BackendPhase::Offline;
-    auto       presence   = ready ? player->bar_mode : PlaybackBarMode::Hidden;
-    if (presence == PlaybackBarMode::Hidden && ready) {
-        const auto radio_id = store->active_home_radio_id();
-        if (radio_id > i64()) {
-            const auto feed  = cx::read(store->home_feed_value()).value();
-            const auto radio = home_radio(*feed, radio_id);
-            if (radio && radio->busy) presence = PlaybackBarMode::Waiting;
-        }
-    }
-    const auto presentation  = playback_presence_progress(presence);
-    const bool player_live = ready && player->bar_mode != PlaybackBarMode::Hidden && player->track;
-    const bool player_open   = cx::read(playing_page.value()).value();
-    const bool now_playing   = player_live && player_open;
-    const bool narrow_lyrics = size.width < lyrics_split_width;
-    const bool lyrics_page = now_playing && narrow_lyrics && cx::read(lyrics_only.value()).value();
-    cx::effect(
-        { cx::Key { Serial(presence) } }, [presence, playing_page, actions](cx::CommittedContext&) {
-            const auto open = state::read(playing_page.value());
-            if (presence == PlaybackBarMode::Hidden && open && open->value() && actions.control)
-                (*actions.control)(PlaybackControl::Collapse);
-            return cx::EffectLease {};
-        });
-    const auto back_from_player = Connect { [actions, lyrics_only, window_size] {
-        const auto lyrics = state::read(lyrics_only.value());
-        const auto bounds = state::read(window_size);
-        if (actions.control)
-            (*actions.control)(bounds && bounds->value().width < lyrics_split_width && lyrics &&
-                                       lyrics->value()
-                                   ? PlaybackControl::HideLyrics
-                                   : PlaybackControl::Collapse);
-    } };
     cx::effect(
         {}, [store, details, playing_page, back_from_player, quit](cx::CommittedContext& context) {
             auto& input = context.session().input();
@@ -1416,66 +1380,484 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                 input.set_navigation(TabNavigation {});
             });
         });
-    const bool back     = ready && snapshot->route != PageRoute::Root;
-    const bool compact  = size.width < compact_width;
-    const bool embed    = size.width >= embedded_rail_width;
-    const bool expanded = embed && ! cx::read(rail_toggled.value()).value();
-    const bool has_rail = ready && ! compact;
-    const auto navigation_height =
-        ready && compact && ! back ? mat::navigation_bar_height() : Scalar(0);
-    const auto play_width  = max(Scalar(0), size.width - 2 * play_bar_margin);
-    const auto play_height = play_bar_height(play_width);
-    const auto page_bottom = max(Scalar(0), size.height - navigation_height);
-    const Rect closed_bar { play_bar_margin,
-                            max(Scalar(0), page_bottom - play_bar_margin - play_height),
-                            play_width,
-                            play_height };
-    const auto play_inset = ready ? (page_bottom - closed_bar.y) * presentation : Scalar(0);
-    const auto select          = nav.select;
+}
+
+[[vui::compose]]
+auto backend_phase_effect(BackendStore* store, DetailViewports* details, BackendPhase phase,
+                          const MainNavigation& nav, PlayingPageState playing,
+                          cx::State<PlayerPopup>           popup,
+                          cx::State<SettingsCategoryVisit> settings_visit) -> void {
+    const auto ready = phase == BackendPhase::Ready;
+    cx::on_change({ phase }, [store, details, ready, nav, popup, playing, settings_visit] {
+        const auto visit = vui::state::read(settings_visit.value());
+        if (visit && visit->value().route == SettingsRoute::Network)
+            store->close_network_settings();
+        (void)settings_visit.set({});
+        (void)nav.entry_settings.set(None());
+        if (! ready) {
+            details->returning = {};
+            (void)nav.drawer.set(false);
+            (void)popup.set(PlayerPopup::Closed);
+            (void)playing.open.set(false);
+            (void)playing.lyrics_only.set(false);
+            store->set_lyrics_visible(false);
+            (void)nav.providers_popup.set(false);
+            (void)nav.about.set(false);
+            (void)nav.description_text.set({});
+        }
+    });
+}
+
+[[vui::compose]]
+auto expanded_player(BackendStore* store, vui::Size size, Rc<const PlaybackState> player,
+                     bool lyrics_page, const PlaybackActions& actions, MediaActionsHandle media,
+                     OpenMediaComments open_comments) -> cx::Element {
+    using namespace vui;
+    const auto id         = store->current_song_id();
+    const auto lyrics     = cx::read(store->lyrics_value());
+    const auto info       = cx::read(store->playing_media_value());
+    auto       page_icons = playback_icons;
+    page_icons.collapse   = icons::expand_more;
+    PlaybackViewOptions options { .width       = size.width,
+                                  .icons       = page_icons,
+                                  .height      = size.height,
+                                  .lyrics_icon = icons::lyrics,
+                                  .lyrics_only = lyrics_page };
+    options.transparent_background = true;
+    if (lyrics->song_id == id) {
+        options.lyrics          = lyrics->lines;
+        options.lyrics_feedback = { .loading = lyrics->loading, .error = lyrics->error };
+        if (lyrics->error)
+            options.lyrics_feedback.retry = rstd::rc::make_rc<Connect>([store] {
+                                                store->retry_lyrics();
+                                            }).to_const();
+    }
+    if (info->song_id == id) options.favorite = playing_favorite_slot(store, *info);
+    if (player->track->song_id > i64()) {
+        options.detail_actions =
+            rstd::rc::make_rc<cx::Content>([track = player->track,
+                                            media,
+                                            open_comments] [[vui::compose]] {
+                const MediaKey key { MediaKind::Song, track->song_id };
+                auto comment = media_comments_button(open_comments, key, track->title.as_str());
+                return cx::Row {
+                    rstd::move(comment),
+                    media_actions_button(
+                        *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above)
+                }
+                    .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
+            }).to_const();
+    }
+    const PlaybackPositionSource position { .live = store->playback_position_value() };
+    return playing_background(
+        { MediaKind::Song, player->track->song_id },
+        size,
+        cx::Content { [player, position, actions, options = rstd::move(options)] [[vui::compose]] {
+            return now_playing_page(*player, position, actions, options);
+        } });
+}
+
+[[vui::compose]]
+auto comments_dialog(BackendStore* store, Rc<const CommentNavigationView> comments,
+                     Connect close_comments, vui::Size size, bool compact) -> cx::Element {
+    using namespace vui;
+    const auto theme      = mat::current_theme();
+    const auto pane       = page_popup_size(size, 600, 640);
+    const auto edge       = cx::remember([] {
+        return NavEdgeBack {};
+    });
+    auto       decorators = rstd::rc::make_rc<Vec<cx::PageDecorator>>();
+    decorators.get()->push(nav_edge_back_decorator(edge));
+    const auto body = comments_navigation(
+        comments,
+        { .dismiss     = close_comments,
+          .refresh     = Connect { [store] {
+              store->load_comments(false);
+          } },
+          .more        = Connect { [store] {
+              store->load_comments(true);
+          } },
+          .order       = cx::Action<void(CommentOrder)> { [store](CommentOrder order) {
+              store->sort_comments(order);
+          } },
+          .replies     = cx::Action<bool(PageId, String)> { [store](PageId from, String parent) {
+              return store->open_comment_replies(from, rstd::move(parent));
+          } },
+          .toggle_like = cx::Action<void(String)> { [store](String id) {
+              store->toggle_comment_like(rstd::move(id));
+          } } },
+        CommentPageProjector { [store](PageId id, Serial revision) {
+            return store->project_comment_page(id, revision);
+        } },
+        cx::PopAction { [store](const cx::PopRequest& request) {
+            return store->commit_comment_back(request.from, request.to) ? cx::PopDecision::Accepted
+                                                                        : cx::PopDecision::Rejected;
+        } },
+        size,
+        pane,
+        { .transitions = page_stack_motion(theme.motion.default_spatial, compact),
+          .decorators  = decorators.to_const() });
+    return page_stack_dialog(
+        size,
+        pane,
+        window_text::comments(),
+        nav_edge_back(edge, compact ? pane.width : 0, false, body),
+        cx::Action<void(PopupCloseReason)> { [edge, close_comments](PopupCloseReason reason) {
+            if (reason == PopupCloseReason::Escape) {
+                const auto handled = edge.request_back(cx::BackSource::Keyboard);
+                if (! handled || *handled) return;
+            }
+            close_comments();
+        } });
+}
+
+[[vui::compose]]
+auto window_settings(BackendStore* store, Rc<const ProviderAdminSnapshot> admin,
+                     cx::State<Option<vui::PageId>>   entry_settings,
+                     cx::State<SettingsCategoryVisit> settings_visit, vui::PageId root,
+                     bool entry_popup, bool welcome, vui::Size size, bool compact) -> cx::Element {
+    using namespace vui;
+    const auto theme     = mat::current_theme();
+    const auto owns_root = [store, entry_settings, entry_popup, root](bool at_root) {
+        if (entry_popup) {
+            const auto opened = vui::state::read(entry_settings.value());
+            return opened && opened->value() == Some(PageId(root));
+        }
+        const auto live = vui::state::read(store->provider_admin_value());
+        if (! live) return false;
+        const auto& state = *live->value();
+        return ! state.onboarding && state.can_navigate && state.path && ! state.path->is_empty() &&
+               (*state.path)[usize()].id == root && (! at_root || state.path->len() == usize(1));
+    };
+    const auto leave_category = [store, settings_visit](const SettingsCategoryVisit& visit) {
+        if (settings_visit.set({}).is_err()) return false;
+        if (visit.route == SettingsRoute::Network) store->close_network_settings();
+        store->flush_ui_preferences();
+        return true;
+    };
+    const auto dismiss =
+        Connect { [store, settings_visit, entry_settings, entry_popup, owns_root, leave_category] {
+            const auto visit = vui::state::read(settings_visit.value());
+            if (! visit || ! owns_root(false)) return;
+            if (visit->value().route == SettingsRoute::Network) {
+                const auto network = vui::state::read(store->network_settings_value());
+                if (! network || network->value()->saving) return;
+            }
+            if (! leave_category(visit->value())) return;
+            if (entry_popup)
+                (void)entry_settings.set(None());
+            else
+                store->dismiss_provider_admin();
+        } };
+    const auto open_category = cx::Action<void(SettingsRoute)> {
+        [store, settings_visit, owns_root, root](SettingsRoute route) {
+            const auto current = vui::state::read(settings_visit.value());
+            if (! current || current->value().id.value || ! owns_root(true) ||
+                ! is_settings_category(route))
+                return;
+            if (route == SettingsRoute::Network) {
+                store->open_network_settings();
+                const auto network = vui::state::read(store->network_settings_value());
+                if (! network || ! network->value()->list_id.value) return;
+            } else if (route == SettingsRoute::Storage) {
+                store->load_storage_settings();
+            }
+            (void)settings_visit.set({ route, new_page_id(), root });
+        }
+    };
+
+    const auto providers = cx::read(store->providers_value());
+    const auto pane      = page_popup_size(size, settings_panel_width, size.height);
+    auto       pages     = make_rc<Vec<cx::PageEntry>>();
+    const auto add_page  = [&](PageId id, SettingsPanelPage page) {
+        pages.get()->push(
+            settings_panel_entry(id, size, pane, rstd::move(page), ! pages->is_empty(), dismiss));
+    };
+    if (entry_popup) {
+        Option<Connect> manage;
+        if (welcome)
+            manage = Some(Connect { [store, dismiss, owns_root] {
+                if (! owns_root(true)) return;
+                store->provider_admin_command({ ProviderAdminAction::Back });
+                dismiss();
+            } });
+        add_page(root, startup_settings_page(open_category, manage, welcome));
+    } else {
+        const auto dispatch =
+            cx::Action<void(ProviderAdminCommand)> { [store](ProviderAdminCommand command) {
+                store->provider_admin_command(command);
+            } };
+        auto path = admin->path->as_slice();
+        for (usize i {}; i < path.len(); ++i) {
+            const auto visit = path[i];
+            auto       scope = cx::group(cx::Key { visit.id.value });
+            add_page(
+                visit.id,
+                provider_admin_page(i + usize(1) == path.len() ? admin : admin->ancestor(visit),
+                                    providers,
+                                    dispatch,
+                                    open_category));
+        }
+    }
+
+    const auto                    category = settings_visit.get();
+    Rc<const LiveNetworkSnapshot> network;
+    const bool                    category_open =
+        pages->len() == usize(1) && category.parent == root && category.id.value;
+    if (category_open && category.route == SettingsRoute::Network) {
+        network = cx::read(store->network_settings_value());
+        if (network->list_id.value) {
+            const auto dispatch =
+                cx::Action<void(LiveNetworkCommand)> { [store](LiveNetworkCommand command) {
+                    store->network_settings_command(rstd::move(command));
+                } };
+            if (network->editor_id.value) {
+                add_page(
+                    network->list_id,
+                    live_network_page(network->list_page(), providers, admin->kinds, dispatch));
+                add_page(network->editor_id,
+                         live_network_page(network, providers, admin->kinds, dispatch));
+            } else {
+                add_page(network->list_id,
+                         live_network_page(network, providers, admin->kinds, dispatch));
+            }
+        }
+    } else if (category_open) {
+        add_page(category.id, settings_category_page(store, category.route));
+    }
+
+    const auto count  = pages->len();
+    const auto from   = (*pages)[count - usize(1)].id;
+    const auto to     = count > usize(1) ? (*pages)[count - usize(2)].id : PageId {};
+    const bool locked = (! entry_popup && ! admin->can_navigate) || (network && network->saving);
+    const auto policy = locked     ? cx::BackDisposition::Block
+                        : to.value ? cx::BackDisposition::Pop
+                                   : cx::BackDisposition::Bubble;
+    const auto on_pop = cx::PopAction { [store,
+                                         from,
+                                         to,
+                                         policy,
+                                         admin,
+                                         network,
+                                         category,
+                                         category_open,
+                                         settings_visit,
+                                         owns_root,
+                                         leave_category](const cx::PopRequest& request) {
+        using enum cx::PopDecision;
+        if (policy != cx::BackDisposition::Pop || request.from != from || request.to != to ||
+            ! owns_root(false))
+            return Rejected;
+        const auto live = vui::state::read(settings_visit.value());
+        if (! live || live->value() != category) return Rejected;
+        if (category_open) {
+            if (network) {
+                if (network->editor_id.value)
+                    return store->back_network_settings(LiveNetworkRoute::Network,
+                                                        network->route_visit)
+                               ? Accepted
+                               : Rejected;
+                const auto current = vui::state::read(store->network_settings_value());
+                if (! current || current->value()->route != LiveNetworkRoute::Network ||
+                    current->value()->list_id != from)
+                    return Rejected;
+            }
+            return leave_category(category) ? Accepted : Rejected;
+        }
+        const auto target = (*admin->path)[admin->path->len() - usize(2)].route;
+        return store->back_provider_settings(target, admin->route_visit) ? Accepted : Rejected;
+    } };
+    return settings_panel(size,
+                          pane,
+                          { pages.to_const(), Some(cx::BackDisposition(policy)) },
+                          on_pop,
+                          dismiss,
+                          theme.motion.default_spatial,
+                          compact);
+}
+
+[[vui::compose]]
+auto window_dialogs(BackendStore* store, const Rc<const BackendSnapshot>& snapshot,
+                    const MainNavigation& nav, LibraryViewport* library, vui::Size size,
+                    vui::state::Value<String>        daemon_version,
+                    cx::State<SettingsCategoryVisit> settings_visit, cx::State<PlayerPopup> popup,
+                    const PlaybackActions& actions, Connect close_comments) -> Vec<cx::Element> {
+    using namespace vui;
+    const bool       ready            = snapshot->phase == BackendPhase::Ready;
+    const bool       welcome          = snapshot->phase == BackendPhase::Welcome;
+    const bool       entry_page       = welcome || snapshot->phase == BackendPhase::Offline;
+    const bool       back             = ready && snapshot->route != PageRoute::Root;
+    const bool       compact          = size.width < compact_width;
+    const auto       entry_settings   = nav.entry_settings;
+    const auto       about            = nav.about;
+    const auto       description_text = nav.description_text;
+    const auto       description      = description_text.get().text;
+    const auto       filter_open      = nav.filter_open;
+    Vec<cx::Element> overlays;
+    const auto       admin = cx::read(store->provider_admin_value());
+    if (ready && nav.providers_popup.get()) {
+        const auto close_providers = Connect { [open = nav.providers_popup] {
+            (void)open.set(false);
+        } };
+        const auto providers = cx::read(store->providers_value());
+        overlays.push(
+            provider_sync_popup(providers,
+                                admin->kinds,
+                                size,
+                                close_providers,
+                                cx::Action<void(i64)> { [store](i64 id) {
+                                    store->sync_provider(id);
+                                } },
+                                cx::Action<void(i64, bool)> { [store](i64 id, bool active) {
+                                    store->toggle_library(id, active);
+                                } })
+                .key(cx::Key { "provider-sync"_str }));
+    }
+    if (back && description) {
+        overlays.push(description_popup(description->as_str(), size, Connect { [description_text] {
+                                            (void)description_text.set({});
+                                        } })
+                          .key(cx::Key { "description"_str }));
+    }
+    if (ready && about.get()) {
+        const auto version = cx::read(daemon_version);
+        overlays.push(about_popup(size,
+                                  Connect { [about] {
+                                      (void)about.set(false);
+                                  } },
+                                  version.as_str())
+                          .key(cx::Key { "about"_str }));
+    }
+    const auto entry_id    = entry_settings.get();
+    const bool entry_popup = entry_page && entry_id.is_some();
+    if (entry_popup || (ready && ! admin->onboarding && admin->path && ! admin->path->is_empty())) {
+        const auto root = entry_popup ? *entry_id : (*admin->path)[usize()].id;
+        overlays.push(window_settings(store,
+                                      admin,
+                                      entry_settings,
+                                      settings_visit,
+                                      root,
+                                      entry_popup,
+                                      welcome,
+                                      size,
+                                      compact)
+                          .key(cx::Key { "settings-panel"_str }));
+    }
+    if (ready && popup.get() == PlayerPopup::Queue) {
+        mat::ClickAction close { [popup] {
+            (void)popup.set(PlayerPopup::Closed);
+        } };
+        overlays.push(queue_popup(store, actions, size, close).key(cx::Key { "queue"_str }));
+    }
+    if (ready && ! back && nav.tab.get() == MainTab::Library && filter_open.get()) {
+        const auto& page   = snapshot->library;
+        auto        scroll = library->scroll(page.category);
+        overlays.push(
+            library_filter_dialog(
+                page.category,
+                page.filter,
+                cx::Action<void(LibraryRules)> { [store, filter_open, scroll](LibraryRules rules) {
+                    (void)filter_open.set(false);
+                    if (store->set_library_filter(rstd::move(rules))) {
+                        auto target = scroll;
+                        (void)target.request_scroll_to_item(0);
+                    }
+                } },
+                cx::Action<void(PopupCloseReason)> { [filter_open](PopupCloseReason) {
+                    (void)filter_open.set(false);
+                } },
+                size)
+                .key(cx::Key { "library-filter"_str }));
+    }
+    const auto comments = cx::read(store->comments_value());
+    if (ready && comments && comments->current && comments->pages &&
+        ! comments->pages->is_empty()) {
+        overlays.push(comments_dialog(store, comments, close_comments, size, compact)
+                          .key(cx::Key { "comments"_str }));
+    }
+    return overlays;
+}
+
+struct CommentActions {
+    OpenMediaComments open;
+    Connect           close;
+};
+
+[[vui::compose]]
+auto remember_comment_actions(BackendStore* store) -> CommentActions {
+    const auto focus = cx::remember([] {
+        return rstd::rc::make_rc<cx::FocusRequester>();
+    });
+    const auto open_comments =
+        OpenMediaComments { [store, focus](MediaKey key, String title, cx::FocusRequester trigger) {
+            if (store->open_comments(rstd::move(key), rstd::move(title))) {
+                auto pending   = focus;
+                *pending.get() = rstd::move(trigger);
+            }
+        } };
+    const auto close_comments = Connect { [store, focus] {
+        store->close_comments();
+        (void)focus->request_focus_when_ready();
+        auto pending   = focus;
+        *pending.get() = {};
+    } };
+    return { open_comments, close_comments };
+}
+
+struct WindowContent {
+    BackendStore*                store;
+    ClipboardBridge*             clipboard;
+    mat::SnackbarHostState       notices;
+    Connect                      connect, quit;
+    vui::host::WindowCaption*    title_bar;
+    vui::state::Value<vui::Size> viewport;
+    vui::state::Value<String>    daemon_version;
+    WindowHomeViewport*          home;
+    LibraryViewport*             library;
+    SearchViewport*              search;
+    DetailViewports*             details;
+};
+
+[[vui::compose]]
+auto window_chrome(const WindowContent& window, const MainNavigation& nav,
+                   const Rc<const BackendSnapshot>& snapshot, MediaActionsHandle media,
+                   OpenMediaComments open_comments, MediaRelationActions relations, vui::Size size,
+                   vui::Scalar play_inset, vui::Scalar navigation_height, bool now_playing)
+    -> cx::Element {
+    using namespace vui;
+    const auto store            = window.store;
+    const auto details          = window.details;
+    const auto ready            = snapshot->phase == BackendPhase::Ready;
+    const auto back             = ready && snapshot->route != PageRoute::Root;
+    const auto compact          = size.width < compact_width;
+    const auto has_caption      = cx::read(window.title_bar->value()).visible;
+    const auto current          = nav.tab.get();
+    const auto drawer           = nav.drawer;
+    const auto filter_open      = nav.filter_open;
+    const auto rail_toggled     = cx::state(false);
+    const auto description_text = nav.description_text;
+    const auto radio_menu       = nav.radio_menu;
+    const auto open_radio_menu =
+        OpenHomeRadioMenu { [radio_menu](i64 id, cx::NodeRef anchor, cx::FocusRequester focus) {
+            if (anchor.id().is_err()) return;
+            (void)focus.request_focus();
+            (void)radio_menu.set(
+                { make_store_rc<HomeRadioMenuOrigin>(HomeRadioMenuOrigin { id, anchor, focus })
+                      .to_const() });
+        } };
+    const bool embed       = size.width >= embedded_rail_width;
+    const bool expanded    = embed && ! rail_toggled.get();
+    const bool has_rail    = ready && ! compact;
+    const auto select      = nav.select;
     const auto open_drawer = Connect { [drawer] {
         (void)drawer.set(true);
     } };
-    const auto open_settings   = nav.open_settings;
-    const auto close_providers = Connect { [providers_popup] {
-        (void)providers_popup.set(false);
-    } };
-    cx::effect({ cx::Key { Serial(embed) } }, [embed, drawer, rail_toggled](cx::CommittedContext&) {
+    cx::on_change({ embed }, [embed, drawer, rail_toggled] {
         if (embed) {
             (void)drawer.set(false);
             (void)rail_toggled.set(false);
         }
-        return cx::EffectLease {};
     });
-    cx::effect(cx::EffectKeys { cx::Key { Serial(snapshot->phase) } },
-               [store,
-                details,
-                ready,
-                drawer,
-                popup,
-                playing,
-                providers_popup,
-                settings_visit,
-                entry_settings,
-                about,
-                description_text](cx::CommittedContext&) {
-                   const auto visit = vui::state::read(settings_visit.value());
-                   if (visit && visit->value().route == SettingsRoute::Network)
-                       store->close_network_settings();
-                   (void)settings_visit.set({});
-                   (void)entry_settings.set(None());
-                   if (! ready) {
-                       details->returning = {};
-                       (void)drawer.set(false);
-                       (void)popup.set(PlayerPopup::Closed);
-                       (void)playing.open.set(false);
-                       (void)playing.lyrics_only.set(false);
-                       store->set_lyrics_visible(false);
-                       (void)providers_popup.set(false);
-                       (void)about.set(false);
-                       (void)description_text.set({});
-                   }
-                   return cx::EffectLease {};
-               });
     const auto rail_menu =
         Connect { [store, details, back, embed, expanded, rail_toggled, open_drawer] {
             if (back)
@@ -1486,47 +1868,29 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                 open_drawer();
         } };
 
-    Vec<cx::Element>              layers, content_overlays, overlays;
-    Rc<const PlaybackVolumePopup> volume;
-    if (player_live && ! now_playing && play_bar_is_wide(play_width)) {
-        auto       volume_scope = cx::group(cx::Key { "main-volume"_str });
-        const auto anchor       = cx::node();
-        const auto open         = cx::state(false);
-        volume = make_rc<PlaybackVolumePopup>(PlaybackVolumePopup { anchor, Connect { [open] {
-                                                                        (void)open.set(true);
-                                                                    } } })
-                     .to_const();
-        if (cx::read(open.value()).value())
-            content_overlays.push(volume_popup(store, anchor, Connect { [open] {
-                                           (void)open.set(false);
-                                       } })
-                              .key(cx::Key { "volume"_str }));
-    }
-    const Scalar radius = has_rail ? 16 : 0;
-    const auto   page   = [store,
-                           connect,
-                           open_settings,
-                           home,
-                           library,
-                           search,
-                           details,
-                           current,
-                           compact,
-                           open_drawer,
-                           filter_open,
-                           radius,
-                           media,
-                           open_comments,
-                           open_radio_menu,
-                           description_text,
-                           relations] [[vui::compose]] (Size panel_size) -> cx::Element {
+    Vec<cx::Element> layers;
+    const Scalar     radius = has_rail ? 16 : 0;
+    const auto       page   = [store,
+                               window,
+                               open_settings = nav.open_settings,
+                               details,
+                               current,
+                               compact,
+                               open_drawer,
+                               filter_open,
+                               radius,
+                               media,
+                               open_comments,
+                               open_radio_menu,
+                               description_text,
+                               relations] [[vui::compose]] (Size panel_size) -> cx::Element {
         return content(store,
-                       connect,
+                       window.connect,
                        open_settings,
                        panel_size,
-                       home,
-                       library,
-                       search,
+                       window.home,
+                       window.library,
+                       window.search,
                        details,
                        current,
                        compact,
@@ -1593,53 +1957,6 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                                    .height(size.height)
                                    .hit_self(false)
                                    .build()));
-    auto expanded_player =
-        [store, size, player, lyrics_page, actions, media, open_comments] [[vui::compose]] {
-            const auto id         = store->current_song_id();
-            const auto lyrics     = cx::read(store->lyrics_value()).value();
-            const auto info       = cx::read(store->playing_media_value()).value();
-            auto       page_icons = playback_icons;
-            page_icons.collapse   = icons::expand_more;
-            PlaybackViewOptions options { .width       = size.width,
-                                          .icons       = page_icons,
-                                          .height      = size.height,
-                                          .lyrics_icon = icons::lyrics,
-                                          .lyrics_only = lyrics_page };
-            options.transparent_background = true;
-            if (lyrics->song_id == id) {
-                options.lyrics          = lyrics->lines;
-                options.lyrics_feedback = { .loading = lyrics->loading, .error = lyrics->error };
-                if (lyrics->error)
-                    options.lyrics_feedback.retry = rstd::rc::make_rc<Connect>([store] {
-                                                        store->retry_lyrics();
-                                                    }).to_const();
-            }
-            if (info->song_id == id) options.favorite = playing_favorite_slot(store, *info);
-            if (player->track->song_id > i64()) {
-                options.detail_actions =
-                    rstd::rc::make_rc<cx::Content>([track = player->track,
-                                                    media,
-                                                    open_comments] [[vui::compose]] {
-                        const MediaKey key { MediaKind::Song, track->song_id };
-                        auto           comment =
-                            media_comments_button(open_comments, key, track->title.as_str());
-                        return cx::Row {
-                            rstd::move(comment),
-                            media_actions_button(
-                                *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above)
-                        }
-                            .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-                    }).to_const();
-            }
-            const PlaybackPositionSource position { .live = store->playback_position_value() };
-            return playing_background(
-                { MediaKind::Song, player->track->song_id },
-                size,
-                cx::Content { [player, position, actions, options = rstd::move(options)]
-                              [[vui::compose]] {
-                    return now_playing_page(*player, position, actions, options);
-                } });
-        };
     auto chrome = cx::stack(rstd::move(layers))
                       .key(cx::Key { "main-chrome"_str })
                       .style(NodeStyleBuilder {}
@@ -1648,8 +1965,108 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                                  .enabled(! now_playing)
                                  .hit_test_visible(! now_playing)
                                  .build());
-    layers      = {};
-    layers.push(cx::with_semantics(rstd::move(chrome), { .exclude_subtree = now_playing }));
+    return cx::with_semantics(rstd::move(chrome), { .exclude_subtree = now_playing });
+}
+
+[[vui::compose]]
+auto main_page(const WindowContent& window, const MainNavigation& nav, PlayingPageState playing,
+               MediaActionsHandle media, CommentActions comments, MediaRelationActions relations)
+    -> cx::Element {
+    using namespace vui;
+    using rstd::cmp::max;
+    const auto store          = window.store;
+    const auto details        = window.details;
+    const auto window_size    = window.viewport;
+    const auto title_bar      = window.title_bar;
+    const auto open_comments  = comments.open;
+    const auto size           = cx::read(window_size);
+    const auto has_caption    = cx::read(title_bar->value()).visible;
+    const auto theme          = mat::current_theme();
+    const auto popup          = cx::state(PlayerPopup::Closed);
+    const auto settings_visit = cx::state(SettingsCategoryVisit {});
+    const auto ui_settings    = cx::read(store->ui_preferences_value());
+    const auto playing_page   = playing.open;
+    const auto lyrics_only    = playing.lyrics_only;
+    const auto radio_menu     = nav.radio_menu;
+    const auto radio_popup    = radio_menu.get().origin;
+    const auto actions        = playback_actions(store, popup, playing_page, lyrics_only);
+    const auto error          = cx::read(store->command_error());
+    const bool has_error =
+        error && (error->kind != ClientMessageKind::External || ! error->detail.is_empty());
+    const auto snapshot   = cx::read(store->value());
+    const auto player     = cx::read(store->player_value());
+    const bool ready      = snapshot->phase == BackendPhase::Ready;
+    const bool welcome    = snapshot->phase == BackendPhase::Welcome;
+    const bool entry_page = welcome || snapshot->phase == BackendPhase::Offline;
+    auto       presence   = ready ? player->bar_mode : PlaybackBarMode::Hidden;
+    if (presence == PlaybackBarMode::Hidden && ready) {
+        const auto radio_id = store->active_home_radio_id();
+        if (radio_id > i64()) {
+            const auto feed  = cx::read(store->home_feed_value());
+            const auto radio = home_radio(*feed, radio_id);
+            if (radio && radio->busy) presence = PlaybackBarMode::Waiting;
+        }
+    }
+    const auto presentation = playback_presence_progress(presence);
+    const bool player_live  = ready && player->bar_mode != PlaybackBarMode::Hidden && player->track;
+    const bool player_open  = playing_page.get();
+    const bool now_playing  = player_live && player_open;
+    const bool narrow_lyrics = size.width < lyrics_split_width;
+    const bool lyrics_page   = now_playing && narrow_lyrics && lyrics_only.get();
+    cx::on_change({ presence }, [presence, playing_page, actions] {
+        const auto open = state::read(playing_page.value());
+        if (presence == PlaybackBarMode::Hidden && open && open->value() && actions.control)
+            (*actions.control)(PlaybackControl::Collapse);
+    });
+    const auto back_from_player = cx::remember_action([actions, lyrics_only, window_size] {
+        const auto lyrics = state::read(lyrics_only.value());
+        const auto bounds = state::read(window_size);
+        if (actions.control)
+            (*actions.control)(bounds && bounds->value().width < lyrics_split_width && lyrics &&
+                                       lyrics->value()
+                                   ? PlaybackControl::HideLyrics
+                                   : PlaybackControl::Collapse);
+    });
+    window_navigation_effect(store, details, playing_page, back_from_player, window.quit);
+    const bool back    = ready && snapshot->route != PageRoute::Root;
+    const bool compact = size.width < compact_width;
+    const auto navigation_height =
+        ready && compact && ! back ? mat::navigation_bar_height() : Scalar(0);
+    const auto play_width  = max(Scalar(0), size.width - 2 * play_bar_margin);
+    const auto play_height = play_bar_height(play_width);
+    const auto page_bottom = max(Scalar(0), size.height - navigation_height);
+    const Rect closed_bar { play_bar_margin,
+                            max(Scalar(0), page_bottom - play_bar_margin - play_height),
+                            play_width,
+                            play_height };
+    const auto play_inset = ready ? (page_bottom - closed_bar.y) * presentation : Scalar(0);
+    backend_phase_effect(store, details, snapshot->phase, nav, playing, popup, settings_visit);
+    Vec<cx::Element>              layers, content_overlays;
+    Rc<const PlaybackVolumePopup> volume;
+    if (player_live && ! now_playing && play_bar_is_wide(play_width)) {
+        auto       volume_scope = cx::group(cx::Key { "main-volume"_str });
+        const auto anchor       = cx::node();
+        const auto open         = cx::state(false);
+        volume = make_rc<PlaybackVolumePopup>(PlaybackVolumePopup { anchor, Connect { [open] {
+                                                                        (void)open.set(true);
+                                                                    } } })
+                     .to_const();
+        if (open.get())
+            content_overlays.push(volume_popup(store, anchor, Connect { [open] {
+                                                   (void)open.set(false);
+                                               } })
+                                      .key(cx::Key { "volume"_str }));
+    }
+    layers.push(window_chrome(window,
+                              nav,
+                              snapshot,
+                              media,
+                              open_comments,
+                              relations,
+                              size,
+                              play_inset,
+                              navigation_height,
+                              now_playing));
     if (ready) {
         Option<cx::Element> live;
         if (player_live)
@@ -1679,7 +2096,10 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                                     store, actions, play_width, compact, volume, media, relations);
                             } });
                 } },
-                cx::Content { rstd::move(expanded_player) },
+                [store, size, player, lyrics_page, actions, media, open_comments] {
+                    return expanded_player(
+                        store, size, player, lyrics_page, actions, media, open_comments);
+                },
                 cx::Action<void(bool)> { [actions](bool open) {
                     if (actions.control)
                         (*actions.control)(open ? PlaybackControl::Expand
@@ -1709,229 +2129,8 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                                    .build()));
     }
 
-    const auto admin = cx::read(store->provider_admin_value()).value();
-    if (ready && providers_open) {
-        const auto providers = cx::read(store->providers_value()).value();
-        overlays.push(
-            provider_sync_popup(providers,
-                                admin->kinds,
-                                size,
-                                close_providers,
-                                cx::Action<void(i64)> { [store](i64 id) {
-                                    store->sync_provider(id);
-                                } },
-                                cx::Action<void(i64, bool)> { [store](i64 id, bool active) {
-                                    store->toggle_library(id, active);
-                                } })
-                .key(cx::Key { "provider-sync"_str }));
-    }
-    if (back && description) {
-        overlays.push(description_popup(description->as_str(), size, Connect { [description_text] {
-                                            (void)description_text.set({});
-                                        } })
-                          .key(cx::Key { "description"_str }));
-    }
-    if (ready && cx::read(about.value()).value()) {
-        const auto version = cx::read(daemon_version);
-        overlays.push(about_popup(size,
-                                  Connect { [about] {
-                                      (void)about.set(false);
-                                  } },
-                                  version.value().as_str())
-                          .key(cx::Key { "about"_str }));
-    }
-    const auto entry_id    = cx::read(entry_settings.value()).value();
-    const bool entry_popup = entry_page && entry_id.is_some();
-    if (entry_popup || (ready && ! admin->onboarding && admin->path && ! admin->path->is_empty())) {
-        const auto root      = entry_popup ? *entry_id : (*admin->path)[usize()].id;
-        const auto owns_root = [store, entry_settings, entry_popup, root](bool at_root) {
-            if (entry_popup) {
-                const auto opened = vui::state::read(entry_settings.value());
-                return opened && opened->value() == Some(PageId(root));
-            }
-            const auto live = vui::state::read(store->provider_admin_value());
-            if (! live) return false;
-            const auto& state = *live->value();
-            return ! state.onboarding && state.can_navigate && state.path &&
-                   ! state.path->is_empty() && (*state.path)[usize()].id == root &&
-                   (! at_root || state.path->len() == usize(1));
-        };
-        const auto leave_category = [store, settings_visit](const SettingsCategoryVisit& visit) {
-            if (settings_visit.set({}).is_err()) return false;
-            if (visit.route == SettingsRoute::Network) store->close_network_settings();
-            store->flush_ui_preferences();
-            return true;
-        };
-        const auto dismiss = Connect {
-            [store, settings_visit, entry_settings, entry_popup, owns_root, leave_category] {
-                const auto visit = vui::state::read(settings_visit.value());
-                if (! visit || ! owns_root(false)) return;
-                if (visit->value().route == SettingsRoute::Network) {
-                    const auto network = vui::state::read(store->network_settings_value());
-                    if (! network || network->value()->saving) return;
-                }
-                if (! leave_category(visit->value())) return;
-                if (entry_popup)
-                    (void)entry_settings.set(None());
-                else
-                    store->dismiss_provider_admin();
-            }
-        };
-        const auto open_category = cx::Action<void(SettingsRoute)> {
-            [store, settings_visit, owns_root, root](SettingsRoute route) {
-                const auto current = vui::state::read(settings_visit.value());
-                if (! current || current->value().id.value || ! owns_root(true) ||
-                    ! is_settings_category(route))
-                    return;
-                if (route == SettingsRoute::Network) {
-                    store->open_network_settings();
-                    const auto network = vui::state::read(store->network_settings_value());
-                    if (! network || ! network->value()->list_id.value) return;
-                } else if (route == SettingsRoute::Storage) {
-                    store->load_storage_settings();
-                }
-                (void)settings_visit.set({ route, new_page_id(), root });
-            }
-        };
-
-        const auto providers = cx::read(store->providers_value()).value();
-        const auto pane      = page_popup_size(size, settings_panel_width, size.height);
-        auto       pages     = make_rc<Vec<cx::PageEntry>>();
-        const auto add_page  = [&](PageId id, SettingsPanelPage page) {
-            pages.get()->push(settings_panel_entry(
-                id, size, pane, rstd::move(page), ! pages->is_empty(), dismiss));
-        };
-        if (entry_popup) {
-            Option<Connect> manage;
-            if (welcome)
-                manage = Some(Connect { [store, dismiss, owns_root] {
-                    if (! owns_root(true)) return;
-                    store->provider_admin_command({ ProviderAdminAction::Back });
-                    dismiss();
-                } });
-            add_page(root, startup_settings_page(open_category, manage, welcome));
-        } else {
-            const auto dispatch =
-                cx::Action<void(ProviderAdminCommand)> { [store](ProviderAdminCommand command) {
-                    store->provider_admin_command(command);
-                } };
-            auto path = admin->path->as_slice();
-            for (usize i {}; i < path.len(); ++i) {
-                const auto visit = path[i];
-                add_page(
-                    visit.id,
-                    provider_admin_page(i + usize(1) == path.len() ? admin : admin->ancestor(visit),
-                                        providers,
-                                        dispatch,
-                                        open_category));
-            }
-        }
-
-        const auto                    category = cx::read(settings_visit.value()).value();
-        Rc<const LiveNetworkSnapshot> network;
-        const bool                    category_open =
-            pages->len() == usize(1) && category.parent == root && category.id.value;
-        if (category_open && category.route == SettingsRoute::Network) {
-            network = cx::read(store->network_settings_value()).value();
-            if (network->list_id.value) {
-                const auto dispatch =
-                    cx::Action<void(LiveNetworkCommand)> { [store](LiveNetworkCommand command) {
-                        store->network_settings_command(rstd::move(command));
-                    } };
-                if (network->editor_id.value) {
-                    add_page(
-                        network->list_id,
-                        live_network_page(network->list_page(), providers, admin->kinds, dispatch));
-                    add_page(network->editor_id,
-                             live_network_page(network, providers, admin->kinds, dispatch));
-                } else {
-                    add_page(network->list_id,
-                             live_network_page(network, providers, admin->kinds, dispatch));
-                }
-            }
-        } else if (category_open) {
-            add_page(category.id, settings_category_page(store, category.route));
-        }
-
-        const auto count = pages->len();
-        const auto from  = (*pages)[count - usize(1)].id;
-        const auto to    = count > usize(1) ? (*pages)[count - usize(2)].id : PageId {};
-        const bool locked =
-            (! entry_popup && ! admin->can_navigate) || (network && network->saving);
-        const auto policy = locked     ? cx::BackDisposition::Block
-                            : to.value ? cx::BackDisposition::Pop
-                                       : cx::BackDisposition::Bubble;
-        const auto on_pop = cx::PopAction { [store,
-                                             from,
-                                             to,
-                                             policy,
-                                             admin,
-                                             network,
-                                             category,
-                                             category_open,
-                                             settings_visit,
-                                             owns_root,
-                                             leave_category](const cx::PopRequest& request) {
-            using enum cx::PopDecision;
-            if (policy != cx::BackDisposition::Pop || request.from != from || request.to != to ||
-                ! owns_root(false))
-                return Rejected;
-            const auto live = vui::state::read(settings_visit.value());
-            if (! live || live->value() != category) return Rejected;
-            if (category_open) {
-                if (network) {
-                    if (network->editor_id.value)
-                        return store->back_network_settings(LiveNetworkRoute::Network,
-                                                            network->route_visit)
-                                   ? Accepted
-                                   : Rejected;
-                    const auto current = vui::state::read(store->network_settings_value());
-                    if (! current || current->value()->route != LiveNetworkRoute::Network ||
-                        current->value()->list_id != from)
-                        return Rejected;
-                }
-                return leave_category(category) ? Accepted : Rejected;
-            }
-            const auto target = (*admin->path)[admin->path->len() - usize(2)].route;
-            return store->back_provider_settings(target, admin->route_visit) ? Accepted : Rejected;
-        } };
-        overlays.push(settings_panel(size,
-                                     pane,
-                                     { pages.to_const(), Some(cx::BackDisposition(policy)) },
-                                     on_pop,
-                                     dismiss,
-                                     theme.motion.default_spatial,
-                                     compact)
-                          .key(cx::Key { "settings-panel"_str }));
-    }
-    if (ready && active == PlayerPopup::Queue) {
-        mat::ClickAction close { [popup] {
-            (void)popup.set(PlayerPopup::Closed);
-        } };
-        overlays.push(queue_popup(store, actions, size, close).key(cx::Key { "queue"_str }));
-    }
-    if (ready && ! back && current == MainTab::Library && cx::read(filter_open.value()).value()) {
-        const auto& page   = snapshot->library;
-        auto        scroll = library->scroll(page.category);
-        overlays.push(
-            library_filter_dialog(
-                page.category,
-                page.filter,
-                cx::Action<void(LibraryRules)> { [store, filter_open, scroll](LibraryRules rules) {
-                    (void)filter_open.set(false);
-                    if (store->set_library_filter(rstd::move(rules))) {
-                        auto target = scroll;
-                        (void)target.request_scroll_to_item(0);
-                    }
-                } },
-                cx::Action<void(PopupCloseReason)> { [filter_open](PopupCloseReason) {
-                    (void)filter_open.set(false);
-                } },
-                size)
-                .key(cx::Key { "library-filter"_str }));
-    }
     if (ready && radio_popup) {
-        const auto feed = cx::read(store->home_feed_value()).value();
+        const auto feed = cx::read(store->home_feed_value());
         if (const auto* radio = home_radio(*feed, radio_popup->id)) {
             auto dismiss = Connect { [radio_menu, radio_popup] {
                 (void)radio_menu.set({});
@@ -1953,62 +2152,18 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
                     .key(cx::Key { "radio-options"_str }));
         }
     }
-    const auto comments = cx::read(store->comments_value()).value();
-    if (ready && comments && comments->current && comments->pages &&
-        ! comments->pages->is_empty()) {
-        const auto pane       = page_popup_size(size, 600, 640);
-        const auto edge       = *cx::require(cx::remember<NavEdgeBack>([] {
-                                           return NavEdgeBack {};
-                                             }).get());
-        auto       decorators = rstd::rc::make_rc<Vec<cx::PageDecorator>>();
-        decorators.get()->push(nav_edge_back_decorator(edge));
-        const auto body = comments_navigation(
-            comments,
-            { .dismiss = close_comments,
-              .refresh = Connect { [store] {
-                  store->load_comments(false);
-              } },
-              .more    = Connect { [store] {
-                  store->load_comments(true);
-              } },
-              .order   = cx::Action<void(CommentOrder)> { [store](CommentOrder order) {
-                  store->sort_comments(order);
-              } },
-              .replies = cx::Action<bool(PageId, String)> { [store](PageId from, String parent) {
-                  return store->open_comment_replies(from, rstd::move(parent));
-              } },
-              .toggle_like = cx::Action<void(String)> { [store](String id) {
-                  store->toggle_comment_like(rstd::move(id));
-              } } },
-            CommentPageProjector { [store](PageId id, Serial revision) {
-                return store->project_comment_page(id, revision);
-            } },
-            cx::PopAction { [store](const cx::PopRequest& request) {
-                return store->commit_comment_back(request.from, request.to)
-                           ? cx::PopDecision::Accepted
-                           : cx::PopDecision::Rejected;
-            } },
-            size,
-            pane,
-            { .transitions = page_stack_motion(theme.motion.default_spatial, compact),
-              .decorators  = decorators.to_const() });
-        overlays.push(page_stack_dialog(size,
-                                        pane,
-                                        window_text::comments(),
-                                        nav_edge_back(edge, compact ? pane.width : 0, false, body),
-                                        cx::Action<void(PopupCloseReason)> {
-                                            [edge, close_comments](PopupCloseReason reason) {
-                                                if (reason == PopupCloseReason::Escape) {
-                                                    const auto handled =
-                                                        edge.request_back(cx::BackSource::Keyboard);
-                                                    if (! handled || *handled) return;
-                                                }
-                                                close_comments();
-                                            } })
-                          .key(cx::Key { "comments"_str }));
-    }
-    const auto phase = snapshot->phase;
-    const auto scene = phase == BackendPhase::Connecting ? BackendPhase::Loading : phase;
+    auto       overlays = window_dialogs(store,
+                                         snapshot,
+                                         nav,
+                                         window.library,
+                                         size,
+                                         window.daemon_version,
+                                         settings_visit,
+                                         popup,
+                                         actions,
+                                         comments.close);
+    const auto phase    = snapshot->phase;
+    const auto scene    = phase == BackendPhase::Connecting ? BackendPhase::Loading : phase;
     const auto style =
         NodeStyleBuilder {}
             .width(size.width)
@@ -2029,8 +2184,8 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
         actions_in_caption.push(
             { window_text::provider(), icons::hard_drive(), nav.open_providers });
     if (has_caption && (ready || entry_page))
-        actions_in_caption.push({ settings_title(SettingsRoute::Main), icons::settings(),
-                                  nav.open_settings });
+        actions_in_caption.push(
+            { settings_title(SettingsRoute::Main), icons::settings(), nav.open_settings });
     auto frame = window_frame(title_bar,
                               size,
                               cx::window_popup_host(rstd::move(body), rstd::move(content_overlays)),
@@ -2041,19 +2196,23 @@ auto main_page(BackendStore* store, Connect connect, Connect quit,
 [[vui::compose]]
 auto window_drawer(MainNavigation nav, bool has_caption, vui::Scalar height, cx::NodeRef viewport)
     -> cx::Element {
-    auto sheet = cx::Content { [nav, has_caption, height] [[vui::compose]] {
-        return main_rail(cx::read(nav.tab.value()).value(),
-                         RailPresentation::Modal,
-                         true,
-                         false,
-                         height,
-                         0,
-                         nav,
-                         nav.dismiss_drawer,
-                         has_caption);
-    } };
-    return mat::modal_wide_navigation_rail(
-        rstd::move(sheet), cx::read(nav.drawer.value()).value(), viewport, nav.dismiss_drawer);
+    return mat::modal_wide_navigation_rail({
+        .expanded           = nav.drawer.get(),
+        .viewport           = viewport,
+        .on_dismiss_request = nav.dismiss_drawer,
+        .sheet =
+            [nav, has_caption, height] {
+                return main_rail(nav.tab.get(),
+                                 RailPresentation::Modal,
+                                 true,
+                                 false,
+                                 height,
+                                 0,
+                                 nav,
+                                 nav.dismiss_drawer,
+                                 has_caption);
+            },
+    });
 }
 
 [[vui::compose]]
@@ -2064,7 +2223,7 @@ auto window_notices(const mat::SnackbarHostState& notices, vui::Scalar width, vu
     return cx::Stack {
         cx::Column {
             cx::native(LayoutKind::Leaf).style(NodeStyleBuilder {}.height(32 + top_inset).build()),
-            mat::snackbar_host(notices) }
+            mat::snackbar_host({ .state = notices }) }
             .style(NodeStyleBuilder {}
                        .width(extent)
                        .horizontal(Alignment::Center)
@@ -2074,225 +2233,157 @@ auto window_notices(const mat::SnackbarHostState& notices, vui::Scalar width, vu
         .style(NodeStyleBuilder {}.hit_test_visible(false).build());
 }
 
+auto media_relations(BackendStore* store, PlayingPageState playing,
+                     cx::State<AlbumArtistChoices> chooser) -> MediaRelationActions {
+    const auto show_details = Connect { [store, playing] {
+        (void)playing.lyrics_only.set(false);
+        (void)playing.open.set(false);
+        store->set_lyrics_visible(false);
+    } };
+    const auto open_artist = ActivateMedia { [store, show_details](MediaActivation item) {
+        if (store->open_artist(item.key)) show_details();
+    } };
+    const auto open_album = ActivateMedia { [store, show_details](MediaActivation item) {
+        store->open_album(item.key.id.as_str());
+        show_details();
+    } };
+    const auto choose_artists =
+        ChooseRelatedArtists { [chooser,
+                                open_artist](BrowseRows rows, Option<cx::FocusRequester> focus) {
+            if (! rows || rows->is_empty()) return;
+            if (rows->len() == usize(1))
+                open_artist({ (*rows)[usize()].key });
+            else
+                (void)chooser.set({ rstd::move(rows), rstd::move(focus) });
+        } };
+    return { open_album, open_artist, choose_artists };
+}
+
+[[vui::compose]]
+auto window_content(const WindowContent& window) -> cx::Element {
+    const auto store       = window.store;
+    const auto clipboard   = window.clipboard;
+    const auto snapshot    = cx::read(store->value());
+    const auto size        = cx::read(window.viewport);
+    const auto has_caption = cx::read(window.title_bar->value()).visible;
+    const auto top_inset   = has_caption ? mat::window_title_bar_height : 0;
+    const bool ready       = snapshot->phase == BackendPhase::Ready;
+    const bool entry =
+        snapshot->phase == BackendPhase::Welcome || snapshot->phase == BackendPhase::Offline;
+    const auto nav = remember_main_navigation(store, window.details, window.library, entry);
+    (void)cx::read(store->current_song_value());
+    const auto chooser = cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
+    const PlayingPageState playing { cx::state(false), cx::state(false) };
+    const auto             relations = media_relations(store, playing, chooser);
+    const auto             mixes     = cx::read(store->editable_mixes_value());
+    const auto             comments  = remember_comment_actions(store);
+    const auto             song_rows = cx::remember([store] {
+        return store->song_row_access();
+    });
+    auto                   page      = media_actions_host(
+        ReadMediaActions { [store](const MediaKey& key) {
+            return store->media_actions(key);
+        } },
+        DispatchMediaAction { [store, clipboard](MediaActionCommand command) {
+            store->dispatch_media_action(
+                rstd::move(command),
+                cx::Action<void(String)> { [clipboard, token = clipboard->activation](String text) {
+                    clipboard->write(token, text.as_str());
+                } });
+        } },
+        Some(OpenMediaComments(comments.open)),
+        mixes->rows,
+        [window, comments, relations, nav, playing](MediaActionsHandle media) {
+            return main_page(window, nav, playing, rstd::move(media), comments, relations);
+        },
+        Some(MediaPlaylistSource {
+            .error      = mixes->error,
+            .loading    = mixes->loading,
+            .has_more   = mixes->has_more,
+            .load       = Connect { [store] {
+                store->load_editable_mixes();
+            } },
+            .management = Some(MediaPlaylistManagement {
+                cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
+                    store->open_target_mix_management(subject, MixManagementMode::Create);
+                } },
+                cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
+                    store->open_target_mix_management(subject, MixManagementMode::Link);
+                } } }) }),
+        Some(RelatedMediaNavigation { relations.open_album, relations.choose_artists }),
+        song_rows);
+    Vec<cx::Element> overlays;
+    const auto       choice_state = cx::snapshot(chooser.value());
+    const auto&      choices      = choice_state.value();
+    if (ready && choices.rows) {
+        auto select =
+            ActivateMedia { [chooser, open_artist = relations.open_artist](MediaActivation item) {
+                if (chooser.set({}).is_ok()) open_artist(rstd::move(item));
+            } };
+        auto cancel = Connect { [chooser] {
+            const auto current = vui::state::read(chooser.value());
+            if (current && current->value().rows && chooser.set({}).is_ok()) {
+                if (const auto& focus = current->value().focus)
+                    (void)focus->request_focus_when_ready();
+            }
+        } };
+        overlays.push(album_artist_picker(choices.rows, select, cancel)
+                          .key(cx::Key { "artist-choices"_str }));
+    }
+    if (ready) {
+        const auto management = cx::read(store->mix_management_value());
+        if (management->mode != MixManagementMode::Closed)
+            overlays.push(mix_management_dialog(*management,
+                                                cx::Action<void(String)> { [store](String name) {
+                                                    store->create_mix(rstd::move(name));
+                                                } },
+                                                ActivateMedia { [store](MediaActivation item) {
+                                                    store->link_mix(item.key);
+                                                } },
+                                                Connect { [store] {
+                                                    store->load_more_remote_mixes();
+                                                } },
+                                                cx::Action<void(vui::PopupCloseReason)> {
+                                                    [store](vui::PopupCloseReason) {
+                                                        store->close_mix_management();
+                                                    } },
+                                                size)
+                              .key(cx::Key { "mix-management"_str }));
+    }
+    overlays.push(window_notices(window.notices, size.width, top_inset)
+                      .key(cx::Key { "notice-overlay"_str }));
+    const auto surface = cx::node();
+    if (ready && size.width < embedded_rail_width) {
+        overlays.push(window_drawer(nav, has_caption, size.height + top_inset, surface)
+                          .key(cx::Key { "main-drawer"_str }));
+    }
+    return cx::provide(
+        { page_popup_top_inset.provides(top_inset) },
+        cx::window_popup_host(rstd::move(page).reference(surface), rstd::move(overlays)));
+}
+
 [[vui::compose]]
 auto backend_screen(BackendStore* store, CoverStore* covers, ClipboardBridge* clipboard,
                     mat::SnackbarHostState notices, Connect connect, Connect quit,
-                    vui::host::WindowCaption* title_bar,
-                    vui::state::Value<vui::Size> viewport,
+                    vui::host::WindowCaption* title_bar, vui::state::Value<vui::Size> viewport,
                     vui::state::Value<SystemAppearance> system_appearance,
                     vui::state::Value<String> daemon_version, WindowHomeViewport* home,
                     LibraryViewport* library, SearchViewport* search, DetailViewports* details)
     -> cx::Element {
-    const auto preferences = cx::read(store->ui_preferences_value()).value();
-    const auto theme = preferences.theme_projection(cx::read(system_appearance).value());
-    const auto locales = *cx::require(cx::remember<Rc<const Vec<String>>>([] {
+    const auto          preferences = cx::read(store->ui_preferences_value());
+    const auto          theme       = preferences.theme_projection(cx::read(system_appearance));
+    const auto          locales     = cx::remember([] {
         return make_rc<Vec<String>>(vui::host::preferred_locales()).to_const();
-    }).get());
-    auto content =
-        mat::with_theme(
-            theme,
-            cx::Content { [store,
-                           connect,
-                           quit,
-                           clipboard,
-                           notices,
-                           title_bar,
-                           viewport,
-                           home,
-                           library,
-                           search,
-                           details,
-                           daemon_version] [[vui::compose]] {
-                const auto snapshot = cx::read(store->value()).value();
-                const auto size        = cx::read(viewport).value();
-                const auto has_caption = cx::read(title_bar->value()).value().visible;
-                const auto top_inset   = has_caption ? mat::window_title_bar_height : 0;
-                const bool ready       = snapshot->phase == BackendPhase::Ready;
-                const bool entry       = snapshot->phase == BackendPhase::Welcome ||
-                                         snapshot->phase == BackendPhase::Offline;
-                const auto nav =
-                    main_navigation(store,
-                                    details,
-                                    library,
-                                    entry,
-                                    {
-                                        .tab              = cx::state(MainTab::Home),
-                                        .drawer           = cx::state(false),
-                                        .providers_popup  = cx::state(false),
-                                        .entry_settings   = cx::state(Option<vui::PageId> {}),
-                                        .about            = cx::state(false),
-                                        .filter_open      = cx::state(false),
-                                        .radio_menu       = cx::state(HomeRadioMenuSlot {}),
-                                        .description_text = cx::state(DescriptionRequest {}),
-                                    });
-                (void)cx::read(store->current_song_value());
-                const auto chooser =
-                    cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
-                const auto             choice_state = cx::read(chooser.value());
-                const auto&            choices      = choice_state.value();
-                const PlayingPageState playing { cx::state(false), cx::state(false) };
-                const auto             show_details = Connect { [store, playing] {
-                    (void)playing.lyrics_only.set(false);
-                    (void)playing.open.set(false);
-                    store->set_lyrics_visible(false);
-                } };
-                const auto open_artist =
-                    ActivateMedia { [store, show_details](MediaActivation item) {
-                        if (store->open_artist(item.key)) show_details();
-                    } };
-                const auto open_album =
-                    ActivateMedia { [store, show_details](MediaActivation item) {
-                        store->open_album(item.key.id.as_str());
-                        show_details();
-                    } };
-                const auto choose_artists = ChooseRelatedArtists {
-                    [chooser, open_artist](BrowseRows rows, Option<cx::FocusRequester> focus) {
-                        if (! rows || rows->is_empty()) return;
-                        if (rows->len() == usize(1))
-                            open_artist({ (*rows)[usize()].key });
-                        else
-                            (void)chooser.set({ rstd::move(rows), rstd::move(focus) });
-                    }
-                };
-                const auto mixes = cx::read(store->editable_mixes_value()).value();
-                const auto focus = *cx::require(cx::remember<rstd::rc::Rc<cx::FocusRequester>>([] {
-                                                    return rstd::rc::make_rc<cx::FocusRequester>();
-                                                }).get());
-                const auto open_comments = OpenMediaComments {
-                    [store, focus](MediaKey key, String title, cx::FocusRequester trigger) {
-                        if (store->open_comments(rstd::move(key), rstd::move(title))) {
-                            auto pending   = focus;
-                            *pending.get() = rstd::move(trigger);
-                        }
-                    }
-                };
-                const auto close_comments = Connect { [store, focus] {
-                    store->close_comments();
-                    (void)focus->request_focus_when_ready();
-                    auto pending   = focus;
-                    *pending.get() = {};
-                } };
-                const auto song_rows = *cx::require(cx::remember<SongRowHandle>([store] {
-                                                        return store->song_row_access();
-                                                    }).get());
-                auto       page           = media_actions_host(
-                    ReadMediaActions { [store](const MediaKey& key) {
-                        return store->media_actions(key);
-                    } },
-                    DispatchMediaAction { [store, clipboard](MediaActionCommand command) {
-                        store->dispatch_media_action(
-                            rstd::move(command),
-                            cx::Action<void(String)> {
-                                [clipboard, token = clipboard->activation](String text) {
-                                    clipboard->write(token, text.as_str());
-                                } });
-                    } },
-                    Some(OpenMediaComments(open_comments)),
-                    mixes->rows,
-                    cx::ContentFor<MediaActionsHandle> {
-                        [store,
-                         connect,
-                         quit,
-                         viewport,
-                         home,
-                         library,
-                         search,
-                         details,
-                         open_comments,
-                         close_comments,
-                         daemon_version,
-                         open_album,
-                         open_artist,
-                         choose_artists,
-                         nav,
-                         title_bar,
-                         playing] [[vui::compose]] (MediaActionsHandle media) {
-                            return main_page(store,
-                                             connect,
-                                             quit,
-                                             viewport,
-                                             home,
-                                             library,
-                                             search,
-                                             details,
-                                             rstd::move(media),
-                                             open_comments,
-                                             close_comments,
-                                             daemon_version,
-                                             { open_album, open_artist, choose_artists },
-                                             playing,
-                                             nav,
-                                             title_bar);
-                        } },
-                    Some(MediaPlaylistSource {
-                        .error      = mixes->error,
-                        .loading    = mixes->loading,
-                        .has_more   = mixes->has_more,
-                        .load       = Connect { [store] {
-                            store->load_editable_mixes();
-                        } },
-                        .management = Some(MediaPlaylistManagement {
-                            cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
-                                store->open_target_mix_management(subject,
-                                                                  MixManagementMode::Create);
-                            } },
-                            cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
-                                store->open_target_mix_management(subject, MixManagementMode::Link);
-                            } } }) }),
-                    Some(RelatedMediaNavigation { open_album, choose_artists }),
-                    song_rows);
-                Vec<cx::Element> overlays;
-                if (snapshot->phase == BackendPhase::Ready && choices.rows) {
-                    auto select = ActivateMedia { [chooser, open_artist](MediaActivation item) {
-                        if (chooser.set({}).is_ok()) open_artist(rstd::move(item));
-                    } };
-                    auto cancel = Connect { [chooser] {
-                        const auto current = vui::state::read(chooser.value());
-                        if (current && current->value().rows && chooser.set({}).is_ok()) {
-                            if (const auto& focus = current->value().focus)
-                                (void)focus->request_focus_when_ready();
-                        }
-                    } };
-                    overlays.push(album_artist_picker(choices.rows, select, cancel)
-                                      .key(cx::Key { "artist-choices"_str }));
-                }
-                if (snapshot->phase == BackendPhase::Ready) {
-                    const auto management = cx::read(store->mix_management_value()).value();
-                    if (management->mode != MixManagementMode::Closed)
-                        overlays.push(
-                            mix_management_dialog(*management,
-                                                  cx::Action<void(String)> { [store](String name) {
-                                                      store->create_mix(rstd::move(name));
-                                                  } },
-                                                  ActivateMedia { [store](MediaActivation item) {
-                                                      store->link_mix(item.key);
-                                                  } },
-                                                  Connect { [store] {
-                                                      store->load_more_remote_mixes();
-                                                  } },
-                                                  cx::Action<void(vui::PopupCloseReason)> {
-                                                      [store](vui::PopupCloseReason) {
-                                                          store->close_mix_management();
-                                                      } },
-                                                  size)
-                                .key(cx::Key { "mix-management"_str }));
-                }
-                overlays.push(
-                    window_notices(notices, size.width, top_inset).key(cx::Key { "notice-overlay"_str }));
-                const auto surface = cx::node();
-                if (ready && size.width < embedded_rail_width) {
-                    overlays.push(
-                        window_drawer(nav, has_caption, size.height + top_inset, surface)
-                            .key(cx::Key { "main-drawer"_str }));
-                }
-                return cx::provide(
-                    { page_popup_top_inset.provides(top_inset) },
-                    cx::window_popup_host(rstd::move(page).reference(surface), rstd::move(overlays)));
-            } });
-    return cx::provide(
-        { current_covers.provides(covers) },
-        cx::with_locale(ui_locale(preferences.language, locales->as_slice()), rstd::move(content)));
+    });
+    const WindowContent window { store,    clipboard,      notices, connect, quit,   title_bar,
+                                 viewport, daemon_version, home,    library, search, details };
+    return cx::provide({ current_covers.provides(covers) },
+                       cx::with_locale(ui_locale(preferences.language, locales->as_slice()),
+                                       mat::with_theme({ .theme = theme, .content = [window] {
+                                                            return window_content(window);
+                                                        } })));
 }
+
 auto wake_provider_auth(Instant deadline, vui::FrameWaker wake) -> coro<void> {
     const auto now = Instant::now();
     if (deadline > now) co_await rstd::async::sleep(deadline - now);

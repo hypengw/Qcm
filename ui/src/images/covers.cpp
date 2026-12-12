@@ -241,15 +241,15 @@ struct PlaybackElevation {
             constexpr vui::Scalar elevation = 3;
             auto&                 canvas    = paint.canvas();
             canvas.shadow(shape,
-                          { .color = shadow.modulate({ .039f, .039f, .039f, .039f }),
+                          { .color = shadow.opacity(.039f),
                             .sigma = .5 * elevation,
                             .outer = true });
             canvas.shadow(shape,
-                          { .color  = shadow.modulate({ .25f, .25f, .25f, .25f }),
+                          { .color  = shadow.opacity(.25f),
                             .offset = { 0, elevation },
                             .sigma  = .75 * elevation,
                             .outer  = true });
-            canvas.border(shape, 1, outline.modulate({ .12f, .12f, .12f, .12f }));
+            canvas.border(shape, 1, outline.opacity(.12f));
             return Ok(empty {});
         }
     };
@@ -659,11 +659,11 @@ auto image_art(CoverSource source, vui::Scalar side, cx::Element placeholder,
                vui::Scalar corner_radius, ArtworkRequest request = ArtworkRequest::Fetch)
     -> cx::Element {
     using namespace vui;
-    auto* store = cx::read(current_covers).value();
+    auto* store = cx::read(current_covers);
     if (! finite(side) || side <= 0) return placeholder;
     if (! store || ! source.valid()) return artwork_frame(rstd::move(placeholder), side, corner_radius);
-    const auto generation = cx::read(store->scope_changes()).value();
-    const auto extent = cover_extent(side, cx::read(store->scale()).value());
+    const auto generation = cx::read(store->scope_changes());
+    const auto extent = cover_extent(side, cx::read(store->scale()));
     const bool pixels_only = request == ArtworkRequest::RetainWhileLoading;
     auto key = source.image_key();
     auto sample = store->image_sample(key, extent, pixels_only);
@@ -684,7 +684,7 @@ auto image_art(CoverSource source, vui::Scalar side, cx::Element placeholder,
     }
     Option<ImageData> data;
     if (request == ArtworkRequest::RetainWhileLoading) {
-        const auto saved = cx::remember<Option<ImageData>>(
+        const auto saved = cx::remember_ref<Option<ImageData>>(
             { cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(store)) },
               cx::Key { generation } },
             [] {
@@ -757,11 +757,11 @@ using BackdropContent = cx::ContentFor<const BackdropFrame&>;
 [[vui::compose]]
 auto with_cover_backdrop(MediaKey key, bool enabled, BackdropContent content) -> cx::Element {
     using namespace vui;
-    auto*          store = cx::read(current_covers).value();
+    auto*          store = cx::read(current_covers);
     Serial         generation {};
     BackdropSample sample;
     if (store && enabled) {
-        generation = cx::read(store->scope_changes()).value();
+        generation = cx::read(store->scope_changes());
         if (store->active()) {
             auto source = CoverSource::Media(key);
             if (source.valid()) {
@@ -813,12 +813,12 @@ auto frame_colors(const BackdropFrame& frame) -> mat::ColorScheme {
 auto playback_bar_frame(const BackdropFrame& frame, vui::Size size, cx::Content content)
     -> cx::Element {
     using namespace vui;
-    auto       theme   = cx::require(mat::current_theme());
+    auto       theme   = mat::current_theme();
     const auto style   = NodeStyleBuilder {}.width(size.width).height(size.height);
     const auto passive = NodeStyleBuilder(style).hit_test_visible(false);
     const bool art     = bool(frame.current);
     const auto tint    = art ? Color { 0, 0, 0, 0 }
-                             : theme.colors.surface_container.modulate({ .72f, .72f, .72f, .72f });
+                             : theme.colors.surface_container.opacity(.72f);
     Vec<cx::Element> layers;
     layers.push(cx::native(LayoutKind::Leaf)
                     .style(passive.build())
@@ -840,7 +840,7 @@ auto playback_bar_frame(const BackdropFrame& frame, vui::Size size, cx::Content 
     }
     const auto shadow  = theme.colors.shadow;
     const auto outline = theme.colors.outline;
-    layers.push(mat::with_theme(rstd::move(theme), rstd::move(content))
+    layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playbar-controls"_str }));
     auto surface = cx::stack(rstd::move(layers))
                        .key(cx::Key { "playbar-surface"_str })
@@ -888,7 +888,7 @@ auto playing_background_frame(const BackdropFrame& frame, vui::Size window, cx::
                     .style(passive.build())
                     .behavior(PlayingMask {});
     layers.push(rstd::move(mask).key(cx::Key { "playing-background-mask"_str }));
-    layers.push(mat::with_theme(rstd::move(theme), rstd::move(content))
+    layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playing-background-controls"_str }));
     return cx::stack(rstd::move(layers))
         .style(NodeStyleBuilder {}.width(window.width).height(window.height).build());
@@ -898,7 +898,7 @@ auto playing_background(MediaKey key, vui::Size window, cx::Content content) -> 
     if (! window.valid() || ! window.width || ! window.height) {
         auto theme   = mat::dark_theme();
         theme.colors = fallback_backdrop_colors();
-        return mat::with_theme(rstd::move(theme), rstd::move(content));
+        return mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) });
     }
     return with_cover_backdrop(
         rstd::move(key),

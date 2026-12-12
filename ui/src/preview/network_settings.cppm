@@ -302,6 +302,7 @@ auto network_label(ref<str> text, const mat::Theme& theme, bool heading = false)
         { .role = SemanticsRole::Text, .label = String::make(text) });
 }
 
+[[vui::compose]]
 auto validation_message(ProxyValidation result) -> String {
     switch (result) {
     case ProxyValidation::Valid: return {};
@@ -315,10 +316,13 @@ auto validation_message(ProxyValidation result) -> String {
 
 [[vui::compose]]
 auto proxy_input(const TextEdit& edit, String label, ProxyValidation error) -> cx::Element {
-    return mat::text_field(edit,
-                           { .label = rstd::move(label), .error = validation_message(error) },
-                           { .variant  = mat::TextFieldVariant::Filled,
-                             .is_error = error != ProxyValidation::Valid })
+    return mat::text_field({
+                               .model    = edit.clone(),
+                               .label    = rstd::move(label),
+                               .error    = validation_message(error),
+                               .variant  = mat::TextFieldVariant::Filled,
+                               .is_error = error != ProxyValidation::Valid,
+                           })
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
 }
 
@@ -342,10 +346,13 @@ auto proxy_list(NetworkSnapshotRef snapshot, SettingsSnapshotRef settings, Netwo
             auto supporting = settings_text::proxy_endpoint_provider_count(
                 proxy.display_url.as_str(),
                 i64(static_cast<rstd::int64_t>(assigned.to_primitive())));
-            rows.push(mat::list_item(
-                          { .headline = proxy.name.clone(), .supporting = rstd::move(supporting) },
-                          network_click(send, { NetworkAction::BeginEdit, proxy.id }),
-                          { .segment = mat::list_item_segment(i, count) })
+            rows.push(mat::list_item({
+                                         .headline   = proxy.name.clone(),
+                                         .supporting = rstd::move(supporting),
+                                         .on_click   = network_click(
+                                             send, { NetworkAction::BeginEdit, proxy.id }),
+                                         .segment = mat::list_item_segment(i, count),
+                                     })
                           .key(cx::Key { Serial(proxy.id) }));
         }
         body.push(cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap()));
@@ -376,20 +383,22 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
             const auto  checked    = contains(draft->provider_ids, provider.id);
             auto        supporting = current ? settings_text::proxy_current(current->name.as_str())
                                              : settings_text::proxy_direct_connection();
-            auto        marker =
-                mat::ListItemSlot { [checked] [[vui::compose]] (const mat::ListItemScope&) {
-                    return mat::checkbox(checked);
-                } };
-            auto change = cx::Action<void(bool)> { [send, id = provider.id](bool selected) {
-                send({ NetworkAction::SetProvider, id, selected });
-            } };
-            rows.push(mat::toggleable_list_item({ .headline          = provider.name.clone(),
-                                                  .supporting        = supporting.clone(),
-                                                  .trailing          = Some(rstd::move(marker)),
-                                                  .state_description = rstd::move(supporting) },
-                                                checked,
-                                                rstd::move(change),
-                                                { .segment = mat::list_item_segment(i, count) })
+            rows.push(mat::toggleable_list_item(
+                          {
+                              .headline          = provider.name.clone(),
+                              .supporting        = supporting.clone(),
+                              .state_description = rstd::move(supporting),
+                              .checked           = checked,
+                              .on_change =
+                                  [send, id = provider.id](bool selected) {
+                                      send({ NetworkAction::SetProvider, id, selected });
+                                  },
+                              .segment = mat::list_item_segment(i, count),
+                              .trailing =
+                                  [checked] {
+                                      return mat::checkbox({ .checked = checked });
+                                  },
+                          })
                           .key(cx::Key { Serial(provider.id) }));
         }
         body.push(cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap()));
@@ -400,13 +409,17 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
 [[vui::compose]]
 auto network_button(String label, NetworkActions send, NetworkAction action, bool enabled = true)
     -> cx::Element {
-    return mat::button(rstd::move(label),
-                       network_click(send, { action }),
-                       { .variant = mat::ButtonVariant::Text, .enabled = enabled });
+    return mat::button({
+        .label    = rstd::move(label),
+        .on_click = network_click(send, { action }),
+        .enabled  = enabled,
+        .variant  = mat::ButtonVariant::Text,
+    });
 }
 } // namespace
 
-export auto network_settings_title(const preview::NetworkPreview& state) -> String {
+export [[vui::compose]]
+auto network_settings_title(const preview::NetworkPreview& state) -> String {
     const auto draft = state.draft();
     if (! draft) return settings_text::network();
     return draft->proxy ? settings_text::proxy_edit_title() : settings_text::proxy_add_title();
@@ -425,8 +438,8 @@ auto network_settings_actions(const preview::NetworkPreview& state, NetworkActio
     if (! draft)
         return network_button(settings_text::proxy_add_action(), send, NetworkAction::BeginAdd);
 
-    const auto name_state = cx::read(draft->name.value());
-    const auto url_state  = cx::read(draft->url.value());
+    const auto name_state = cx::snapshot(draft->name.value());
+    const auto url_state  = cx::snapshot(draft->url.value());
     const auto name       = *name_state.value().text.text();
     const auto url        = *url_state.value().text.text();
     const bool changed    = state.has_changes(name, url);
@@ -444,7 +457,7 @@ export [[vui::compose]]
 auto network_settings_view(const preview::NetworkPreview& state, SettingsSnapshotRef settings,
                            NetworkActions send, vui::Size viewport) -> cx::Element {
     if (viewport.width <= 0 || viewport.height <= 0) return {};
-    const auto theme = cx::require(mat::current_theme());
+    const auto theme = mat::current_theme();
     const auto draft = state.draft();
     auto       body  = draft ? proxy_form(state.snapshot(), draft, settings, send, theme)
                              : proxy_list(state.snapshot(), settings, send, theme);

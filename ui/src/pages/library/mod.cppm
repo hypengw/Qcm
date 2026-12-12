@@ -214,20 +214,19 @@ struct AlbumLibraryOptions {
     }
 };
 
-auto library_list_row_options(const mat::Theme& theme, vui::Index index, vui::Index count,
-                              bool joins_toolbar) -> mat::ListItemOptions {
-    mat::ListItemOptions options { .segment = mat::list_item_segment(index, count) };
-    if (! joins_toolbar || index != 0) return options;
+void style_library_row(mat::ListItemArgs& args, const mat::Theme& theme, vui::Index index,
+                       vui::Index count, bool joins_toolbar) {
+    args.segment = mat::list_item_segment(index, count);
+    if (! joins_toolbar || index != 0) return;
 
     constexpr unsigned bottom_corners = 0b1100;
-    auto               shapes = mat::list_item_shapes(theme, options.segment);
+    auto               shapes         = mat::list_item_shapes(theme, args.segment);
     shapes.normal             = shapes.normal.with_corners(bottom_corners);
     shapes.selected           = shapes.selected.with_corners(bottom_corners);
     shapes.pressed            = shapes.pressed.with_corners(bottom_corners);
     shapes.hovered            = shapes.hovered.with_corners(bottom_corners);
     if (shapes.focused) shapes.focused = Some(shapes.focused->with_corners(bottom_corners));
-    options.shapes = Some(shapes);
-    return options;
+    args.shapes = Some(shapes);
 }
 
 auto album_library_data_range_key() -> cx::Key { return cx::Key { "library-albums"_str }; }

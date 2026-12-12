@@ -56,21 +56,21 @@ namespace
 {
 using namespace vui;
 
+using Messages     = l10n::browse::Messages;
+using MessageLabel = String (Messages::*)() const;
+
 struct CategoryLabel {
     SearchCategory category;
-    String (*label)(), (*field_label)(), (*filter_label)();
+    MessageLabel   label, field_label, filter_label;
 };
 
 constexpr CategoryLabel categories[] {
-    { SearchCategory::Song, l10n::browse::songs, l10n::browse::search_songs, l10n::browse::song },
-    { SearchCategory::Album,
-      l10n::browse::albums,
-      l10n::browse::search_albums,
-      l10n::browse::search_album },
+    { SearchCategory::Song, &Messages::songs, &Messages::search_songs, &Messages::song },
+    { SearchCategory::Album, &Messages::albums, &Messages::search_albums, &Messages::search_album },
     { SearchCategory::Artist,
-      l10n::browse::artists,
-      l10n::browse::search_artists,
-      l10n::browse::search_artist },
+      &Messages::artists,
+      &Messages::search_artists,
+      &Messages::search_artist },
 };
 
 struct SearchRow {
@@ -136,27 +136,32 @@ auto matching_rows(const SearchSource& source, ref<str> query, SearchCategory ca
 [[vui::compose]]
 auto category_switch(SearchCategory category, SubmitSearch submit, Scalar width) -> cx::Element {
     Vec<mat::SegmentedButtonItem> items;
+    const auto                    messages = l10n::browse::messages();
     for (const auto& entry : categories)
         items.push({ .key      = cx::Key { Serial(entry.category) },
-                     .label    = entry.label(),
+                     .label    = (messages.*entry.label)(),
                      .selected = category == entry.category });
     return mat::single_choice_segmented_button_row(
-               rstd::move(items),
-               cx::Action<void(cx::Key)> { [category, submit](cx::Key key) {
-                   for (const auto& entry : categories) {
-                       if (entry.category == category || key != cx::Key { Serial(entry.category) })
-                           continue;
-                       submit(entry.category);
-                       break;
-                   }
-               } },
-               { .show_default_icon = false })
+               {
+                   .items = rstd::move(items),
+                   .on_selected =
+                       [category, submit](cx::Key key) {
+                           for (const auto& entry : categories) {
+                               if (entry.category == category ||
+                                   key != cx::Key { Serial(entry.category) })
+                                   continue;
+                               submit(entry.category);
+                               break;
+                           }
+                       },
+                   .options = { .show_default_icon = false },
+               })
         .style(NodeStyleBuilder {}.max_width(width).height(48).build());
 }
 
 [[vui::compose]]
 auto no_results(Size size) -> cx::Element {
-    const auto     theme   = cx::require(mat::current_theme());
+    const auto     theme   = mat::current_theme();
     const auto     message = l10n::browse::no_results();
     auto           format  = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     format.alignment       = TextAlignment::Center;
@@ -185,32 +190,44 @@ auto search_results(SearchSource source, ref<str> query, SearchCategory category
     cx::require(indices.len() <= usize(~Index {}), "Too many search results"_str);
     const auto      count   = Index(indices.len().to_primitive());
     const auto      matches = rstd::rc::make_rc<Vec<usize>>(rstd::move(indices)).to_const();
-    cx::LazyContent content;
-    cx::require(content.items(
-        count,
-        [source, matches, count, activate, focus] [[vui::compose]] (Index index) -> cx::Element {
-            const auto row  = source[(*matches.get())[usize(index)]];
-            auto       item = mat::list_item(
-                { .headline = row.entry ? browse_title(*row.entry) : String::make(row.title),
-                  .supporting =
-                      row.entry ? browse_subtitle(*row.entry) : String::make(row.subtitle) },
-                mat::ClickAction { [key = MediaKey { row.kind, row.id }, activate] {
-                    activate({ .key = key, .section = 0 });
-                } },
-                { .segment = mat::list_item_segment(index, count) });
-            return focus ? focus->attach(row.kind, row.id, 0, rstd::move(item)) : rstd::move(item);
-        },
-        [source, matches](Index index) {
-            const auto row = source[(*matches.get())[usize(index)]];
-            const auto key = rstd::format("{}:{}", unsigned(row.kind), row.id);
-            return cx::LazyItemInfo { .key          = Some(cx::Key { key.as_str() }),
-                                      .content_type = Some(cx::Key { "search-result"_str }) };
-        }));
-    return cx::lazy_column(rstd::move(content),
-                           { .padding          = { 0, 0, 0, 16 },
-                             .spacing          = mat::list_item_segment_gap(),
-                             .estimated_extent = 64 },
-                           scroll)
+    return cx::lazy_column(
+               { .state            = scroll,
+                 .padding          = { 0, 0, 0, 16 },
+                 .spacing          = mat::list_item_segment_gap(),
+                 .estimated_extent = 64 },
+               [&](cx::LazyListScope& list) {
+                   list.items(
+                       count,
+                       {
+                           .key =
+                               [source, matches](Index index) {
+                                   const auto row = source[(*matches.get())[usize(index)]];
+                                   const auto key =
+                                       rstd::format("{}:{}", unsigned(row.kind), row.id);
+                                   return cx::Key { key.as_str() };
+                               },
+                           .content_type =
+                               [](Index) {
+                                   return cx::Key { "search-result"_str };
+                               },
+                       },
+                       [source, matches, count, activate, focus](Index index) -> cx::Element {
+                           const auto row  = source[(*matches.get())[usize(index)]];
+                           auto       item = mat::list_item({
+                               .headline =
+                                   row.entry ? browse_title(*row.entry) : String::make(row.title),
+                               .supporting = row.entry ? browse_subtitle(*row.entry)
+                                                       : String::make(row.subtitle),
+                               .on_click =
+                                   [key = MediaKey { row.kind, row.id }, activate] {
+                                       activate({ .key = key, .section = 0 });
+                                   },
+                               .segment = mat::list_item_segment(index, count),
+                           });
+                           return focus ? focus->attach(row.kind, row.id, 0, rstd::move(item))
+                                        : rstd::move(item);
+                       });
+               })
         .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
 }
 
@@ -240,46 +257,55 @@ auto search_mark(Scalar size, Color color) -> cx::Element {
 [[vui::compose]]
 auto editable_search_bar(const TextEdit& edit, SearchCategory category, SubmitSearch submit,
                          Scalar width) -> cx::Element {
-    return mat::search_bar(edit, cx::Action<void(ref<str>)> { [category, submit](ref<str>) {
-                               submit(category);
-                           } })
+    return mat::editable_search_bar({
+                                        .query = edit.clone(),
+                                        .on_submit =
+                                            [category, submit](ref<str>) {
+                                                submit(category);
+                                            },
+                                    })
         .style(NodeStyleBuilder {}.width(width).build());
 }
 
 [[vui::compose]]
 auto search_filters(SearchCategory category, SubmitSearch submit, Scalar width) -> cx::Element {
-    const auto         theme       = cx::require(mat::current_theme());
+    const auto         theme       = mat::current_theme();
     auto               local_color = mat::chip_colors(theme, mat::ChipVariant::Filter);
     local_color.disabled           = local_color.normal;
     Vec<cx::Element> chips;
-    chips.push(mat::filter_chip(
-        { .label    = l10n::browse::local(),
-          .trailing = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
-              return mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap();
-          } }) },
-        false,
-        mat::ClickAction { [] {
-        } },
-        { .enabled         = false,
-          .colors          = Some(rstd::move(local_color)),
-          .content_padding = Some(Insets { 16, 0, 8, 0 }) }));
+    chips.push(mat::filter_chip({
+        .label    = l10n::browse::local(),
+        .selected = false,
+        .on_click =
+            [] {
+            },
+        .enabled         = false,
+        .colors          = Some(rstd::move(local_color)),
+        .content_padding = Some(Insets { 16, 0, 8, 0 }),
+        .trailing =
+            [](const mat::ChipContentScope& scope) {
+                return mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap();
+            },
+    }));
 
+    const auto messages = l10n::browse::messages();
     for (const auto& entry : categories) {
         const auto     next     = entry.category;
         const bool     selected = category == next;
-        mat::ChipSlots slots { .label = entry.filter_label() };
+        mat::FilterChipArgs args {
+            .label    = (messages.*entry.filter_label)(),
+            .selected = selected,
+            .on_click =
+                [category, submit, next] {
+                    if (category != next) submit(next);
+                },
+            .content_padding = Some(Insets { selected ? Scalar(8) : Scalar(16), 0, 16, 0 }),
+        };
         if (selected)
-            slots.leading = Some(mat::ChipSlot { [](const mat::ChipContentScope& scope) {
+            args.leading = [](const mat::ChipContentScope& scope) {
                 return search_mark<selected_mark>(scope.icon_size, scope.color);
-            } });
-        chips.push(mat::filter_chip(rstd::move(slots),
-                                    selected,
-                                    mat::ClickAction { [category, submit, next] {
-                                        if (category != next) submit(next);
-                                    } },
-                                    { .content_padding = Some(
-                                          Insets { selected ? Scalar(8) : Scalar(16), 0, 16, 0 }) })
-                       .key(cx::Key { Serial(next) }));
+            };
+        chips.push(mat::filter_chip(rstd::move(args)).key(cx::Key { Serial(next) }));
     }
     return cx::scroll_view(
                cx::row(rstd::move(chips)).gap(4),
@@ -293,41 +319,40 @@ auto live_search_song_row(BrowseRows rows, Index index, Index count, ActivateMed
                           const MediaActionsHandle& actions, bool wide) -> cx::Element {
     const auto& key = (*rows.get())[usize(index)].key;
     const auto song_id = key.numeric_id().unwrap_or(i64());
-    const bool current = current_song && is_current_song(cx::read(*current_song).value(), song_id);
-    auto render = cx::ContentFor<const SongRowModel&> {
-        [rows, index, count, open, actions, current, wide] [[vui::compose]] (
-            const SongRowModel& model) {
+    const bool  current = current_song && is_current_song(cx::read(*current_song), song_id);
+    return with_song_row(
+        song_id,
+        actions,
+        [rows, index, count, open, actions, current, wide](const SongRowModel& model) {
             const auto& row           = (*rows.get())[usize(index)];
-            const auto  theme         = cx::require(mat::current_theme());
+            const auto  theme         = mat::current_theme();
             auto        colors        = mat::list_item_colors(theme, true);
             colors.normal.container   = theme.colors.surface;
             colors.disabled.container = theme.colors.surface;
             set_song_row_title_color(colors, current, theme);
-            mat::ListItemSlots slots { .headline   = String::make(row.title.as_str()),
-                                       .supporting = String::make(row.subtitle.as_str()),
-                                       .leading = Some(song_row_marker(index + 1, current, theme)),
-                                       .state_description =
-                                           current ? l10n::browse::current_track() : String() };
-            slots.supporting_content = song_row_support_slot(row.subtitle.as_str(), model);
+            mat::ListItemArgs args {
+                .headline          = String::make(row.title.as_str()),
+                .supporting        = String::make(row.subtitle.as_str()),
+                .state_description = current ? l10n::browse::current_track() : String(),
+                .on_click =
+                    [key = row.key, open] {
+                        open({ .key = key, .section = 0 });
+                    },
+                .enabled            = model.can_play,
+                .segment            = mat::list_item_segment(index, count),
+                .colors             = Some(rstd::move(colors)),
+                .leading            = song_row_marker(index + 1, current, theme),
+                .supporting_content = song_row_support_slot(row.subtitle.as_str(), model),
+            };
             if (actions) {
-                slots.trailing = Some(mat::ListItemSlot {
-                    [actions, rows, index, key = row.key, wide, model] [[vui::compose]] (
-                        const mat::ListItemScope& scope) {
-                        const auto& song = (*rows.get())[usize(index)];
+                args.trailing =
+                    [actions, key = row.key, wide, model](const mat::ListItemScope& scope) {
                         return song_row_trailing(
-                            model, actions, key, song.title.as_str(), ""_str, wide, scope);
-                    } });
+                            model, actions, key, scope.headline(), ""_str, wide, scope);
+                    };
             }
-            return mat::list_item(rstd::move(slots),
-                                  mat::ClickAction { [key = row.key, open] {
-                                      open({ .key = key, .section = 0 });
-                                  } },
-                                  { .enabled = model.can_play,
-                                    .segment = mat::list_item_segment(index, count),
-                                    .colors  = Some(rstd::move(colors)) });
-        }
-    };
-    return with_song_row(song_id, actions, rstd::move(render));
+            return mat::list_item(rstd::move(args));
+        });
 }
 
 [[vui::compose]]
@@ -337,46 +362,47 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
     const auto& row = (*rows.get())[usize(index)];
     if (row.key.kind == MediaKind::Song)
         return live_search_song_row(rows, index, count, open, current_song, actions, wide);
-    const auto         theme = cx::require(mat::current_theme());
-    mat::ListItemSlots slots { .headline = browse_title(row), .supporting = browse_subtitle(row) };
-    const auto         segment = mat::list_item_segment(index, count);
-    auto               options = mat::ListItemOptions { .segment = segment };
-    slots.leading = Some(mat::ListItemSlot { [rows, index, theme](const mat::ListItemScope&) {
-        constexpr Scalar side = 48;
-        auto             placeholder =
-            cx::Stack {}.style(NodeStyleBuilder {}
-                                   .width(side)
-                                   .height(side)
-                                   .radius(8)
-                                   .background(theme.colors.surface_container_highest)
-                                   .hit_test_visible(false)
-                                   .build());
-        return cover_art((*rows.get())[usize(index)].key, side, rstd::move(placeholder));
-    } });
-    slots.headline_content =
-        Some(mat::ListItemSlot { [rows, index](const mat::ListItemScope& scope) {
-            auto format      = scope.text_style.view();
-            format.wrap      = TextWrap::WordOrCharacter;
-            format.max_lines = 2;
-            format.overflow  = TextOverflow::Ellipsis;
-            return cx::text((*rows.get())[usize(index)].title.as_str())
-                .format(format)
-                .color(scope.color)
-                .style(NodeStyleBuilder {}.hit_test_visible(false).build());
-        } });
+    const auto        theme = mat::current_theme();
+    mat::ListItemArgs args {
+        .headline   = browse_title(row),
+        .supporting = browse_subtitle(row),
+        .on_click =
+            [key = row.key, open] {
+                open({ .key = key, .section = 0 });
+            },
+        .segment = mat::list_item_segment(index, count),
+        .leading =
+            [key = row.key, theme](const mat::ListItemScope&) {
+                constexpr Scalar side = 48;
+                auto             placeholder =
+                    cx::Stack {}.style(NodeStyleBuilder {}
+                                           .width(side)
+                                           .height(side)
+                                           .radius(8)
+                                           .background(theme.colors.surface_container_highest)
+                                           .hit_test_visible(false)
+                                           .build());
+                return cover_art(key, side, rstd::move(placeholder));
+            },
+        .content =
+            [](const mat::ListItemScope& scope) {
+                auto format      = scope.text_style.view();
+                format.wrap      = TextWrap::WordOrCharacter;
+                format.max_lines = 2;
+                format.overflow  = TextOverflow::Ellipsis;
+                return cx::text(scope.headline())
+                    .format(format)
+                    .color(scope.color)
+                    .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+            },
+    };
     if (row.key.kind == MediaKind::Album && actions) {
-        options.padding = Some(Insets { 16, 8, 0, 8 });
-        slots.trailing  = Some(mat::ListItemSlot {
-            [rows, index, mount = *actions.get()] [[vui::compose]] (const mat::ListItemScope&) {
-                const auto& album = (*rows.get())[usize(index)];
-                return media_actions_button(mount, album.key, album.title.as_str());
-            } });
+        args.padding  = Some(Insets { 16, 8, 0, 8 });
+        args.trailing = [key = row.key, mount = *actions.get()](const mat::ListItemScope& scope) {
+            return media_actions_button(mount, key, scope.headline());
+        };
     }
-    auto item = mat::list_item(rstd::move(slots),
-                               mat::ClickAction { [rows, index, open] {
-                                   open({ .key = (*rows.get())[usize(index)].key, .section = 0 });
-                               } },
-                               options);
+    auto item = mat::list_item(rstd::move(args));
     return focus ? focus->attach(row.key.kind, row.key.id.as_str(), 0, rstd::move(item))
                  : rstd::move(item);
 }
@@ -394,7 +420,7 @@ auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx
                        .hit_self(false)
                        .build());
 
-    const auto theme  = cx::require(mat::current_theme());
+    const auto theme  = mat::current_theme();
     auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     format.alignment  = TextAlignment::Center;
     format.wrap       = TextWrap::WordOrCharacter;
@@ -406,9 +432,12 @@ auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx
             .color(theme.colors.on_surface_variant)
             .style(
                 NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build());
-    auto button =
-        mat::button(l10n::browse::retry(), retry, { .variant = mat::ButtonVariant::FilledTonal })
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
+    auto button = mat::button({
+                                  .label    = l10n::browse::retry(),
+                                  .on_click = retry,
+                                  .variant  = mat::ButtonVariant::FilledTonal,
+                              })
+                      .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
     return cx::Column { rstd::move(label), rstd::move(button) }.style(
         NodeStyleBuilder {}
             .horizontal(Alignment::Stretch)
@@ -428,37 +457,46 @@ auto live_results(const LiveSearchPage& page, ActivateMedia open, cx::LazyState 
     cx::require(len <= usize(~Index {}) - (has_status ? usize(1) : usize()),
                 "Too many search results"_str);
     const auto      count = Index(len.to_primitive());
-    cx::LazyContent content;
-    cx::require(content.items(
-        count,
-        [rows = page.rows,
-         count,
-         open,
-         current_song = rstd::move(current_song),
-         actions,
-         focus,
-         wide] [[vui::compose]] (Index index) -> cx::Element {
-            return live_search_row(rows, index, count, open, current_song, actions, wide, focus);
-        },
-        [rows = page.rows](Index index) {
-            const auto& key = (*rows.get())[usize(index)].key;
-            const auto  id  = rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-            return cx::LazyItemInfo { .key          = Some(cx::Key { id.as_str() }),
-                                      .content_type = Some(cx::Key { Serial(key.kind) }) };
-        }));
-    if (has_status)
-        cx::require(content.item(
-            [loading = page.loading, error = page.error, retry] [[vui::compose]] () {
-                return search_status(loading, error ? error->as_str() : ""_str, retry);
-            },
-            Some(cx::Key { "search-result-status"_str })));
-
-    const auto viewport = cx::node();
-    auto       list =
+    const auto      viewport = cx::node();
+    auto            list =
         cx::lazy_column(
-            rstd::move(content),
-            { .padding = insets, .spacing = mat::list_item_segment_gap(), .estimated_extent = 72 },
-            rstd::move(scroll))
+            { .state            = rstd::move(scroll),
+              .padding          = insets,
+              .spacing          = mat::list_item_segment_gap(),
+              .estimated_extent = 72 },
+            [&](cx::LazyListScope& list) {
+                list.items(
+                    count,
+                    {
+                        .key =
+                            [rows = page.rows](Index index) {
+                                const auto& key = (*rows.get())[usize(index)].key;
+                                const auto  id =
+                                    rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
+                                return cx::Key { id.as_str() };
+                            },
+                        .content_type =
+                            [rows = page.rows](Index index) {
+                                return cx::Key { Serial((*rows.get())[usize(index)].key.kind) };
+                            },
+                    },
+                    [rows = page.rows,
+                     count,
+                     open,
+                     current_song = rstd::move(current_song),
+                     actions,
+                     focus,
+                     wide](Index index) -> cx::Element {
+                        return live_search_row(
+                            rows, index, count, open, current_song, actions, wide, focus);
+                    });
+                if (has_status)
+                    list.item({ .key = Some(cx::Key { "search-result-status"_str }) },
+                              [loading = page.loading, error = page.error, retry]() {
+                                  return search_status(
+                                      loading, error ? error->as_str() : ""_str, retry);
+                              });
+            })
             .reference(viewport)
             .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
     auto layers = cx::elements({ page_scrollbar(rstd::move(list), viewport) });
@@ -492,15 +530,18 @@ auto search_page(SearchData data, const vui::TextEdit& edit, String submitted,
 
     auto field =
         mat::text_field(
-            edit,
-            { .label       = categories[unsigned(category)].field_label(),
-              .placeholder = category == SearchCategory::Artist ? l10n::browse::search_artist_name()
-                                                                : l10n::browse::title_or_artist() },
-            { .input_action = TextInputAction::Search,
-              .submitted =
-                  Some(cx::TextFieldSubmitAction { [category, submit](const TextEditState&) {
-                      submit(category);
-                  } }) })
+            {
+                .model = edit.clone(),
+                .label = (l10n::browse::messages().*categories[unsigned(category)].field_label)(),
+                .placeholder = category == SearchCategory::Artist
+                                   ? l10n::browse::search_artist_name()
+                                   : l10n::browse::title_or_artist(),
+                .on_submit =
+                    [category, submit](const TextEditState&) {
+                        submit(category);
+                    },
+                .input_action = TextInputAction::Search,
+            })
             .style(NodeStyleBuilder {}.width(width).height(field_height).hit_self(false).build());
     auto children = cx::elements({ rstd::move(field) });
     if (body_height >= -gap) children.push(category_switch(category, submit, width));
@@ -532,7 +573,7 @@ auto live_search_page(LiveSearchPage page, const vui::TextEdit& edit, SearchCate
                       MediaFocusTarget focus = {}) -> cx::Element {
     if (size.width <= 0 || size.height <= 0) return {};
 
-    const auto page_margins  = cx::read(page_context).value().value.margins();
+    const auto page_margins  = cx::read(page_context).value.margins();
     const auto left          = rstd::cmp::min(page_margins.left + 12, size.width / 4);
     const auto right         = rstd::cmp::min(page_margins.right + 12, size.width / 4);
     const auto width         = size.width - left - right;

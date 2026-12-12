@@ -309,7 +309,7 @@ public:
                 }
             }
             const auto has_disc = [&](i64 disc) {
-                return has(snapshot, l10n::browse::disc_number(disc).as_str());
+                return has(snapshot, l10n::browse::messages("en"_str).disc_number(disc).as_str());
             };
             const auto open_home_album = [&] {
                 if (activate("Night Bus"_str)) return true;
@@ -319,7 +319,7 @@ public:
             const auto flow_step = step_ - provider_focus_steps;
             constexpr vui::Index first_disc_header = 2, second_disc_header = 6;
             constexpr auto second_lyric = "The windows carry a quiet light"_str;
-            const auto add_to_mix = l10n::playback::add_to_mix();
+            const auto           add_to_mix   = l10n::playback::messages("en"_str).add_to_mix();
             const auto mix_picker_closed = [&] {
                 return ! has(snapshot, add_to_mix.as_str()) &&
                        focused(snapshot, "More actions for Northbound"_str);
@@ -597,15 +597,16 @@ public:
             case 123: return activate(add_to_mix.as_str());
             case 124: return activate("Quiet Hours"_str);
             case 125:
-                return report(snapshot, l10n::browse::updating_mix().as_str()) ||
+                return report(snapshot, l10n::browse::messages("en"_str).updating_mix().as_str()) ||
                        mix_picker_closed();
             case 126: return mix_picker_closed();
             case 127: return activate("More actions for Northbound"_str);
             case 128: return activate(add_to_mix.as_str());
             case 129: return activate("Quiet Hours"_str);
             case 130:
-                return report(snapshot, l10n::playback::already_in_playlist().as_str()) &&
-                       activate(l10n::playback::cancel().as_str());
+                return report(snapshot,
+                              l10n::playback::messages("en"_str).already_in_playlist().as_str()) &&
+                       activate(l10n::playback::messages("en"_str).cancel().as_str());
             case 131: return mix_picker_closed() && activate("More actions for Northbound"_str);
             case 132: return activate("Play next"_str);
             case 133: return ! has(snapshot, "Play next"_str) && activate("Queue"_str);
@@ -767,8 +768,8 @@ public:
                        activate("Back from settings"_str);
             case 212: return activate("Storage"_str);
             case 213: {
-                const auto unavailable = l10n::settings::storage_unavailable();
-                const auto clear = l10n::settings::storage_clear();
+                const auto unavailable = l10n::settings::messages("en"_str).storage_unavailable();
+                const auto clear       = l10n::settings::messages("en"_str).storage_clear();
                 unsigned unavailable_values {}, clear_buttons {};
                 for (const auto& node : snapshot.nodes()) {
                     const auto label = node.properties.label.as_str();
@@ -799,7 +800,9 @@ public:
             case 222: return type(session, "http://127.0.0.1:7890"_str);
             case 223:
                 if (activate("Local test library"_str)) return true;
-                (void)wheel(session, snapshot, l10n::settings::proxy_providers().as_str());
+                (void)wheel(session,
+                            snapshot,
+                            l10n::settings::messages("en"_str).proxy_providers().as_str());
                 return false;
             case 224:
                 return marked(snapshot, "Local test library"_str, "selected"_str) &&

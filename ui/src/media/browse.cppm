@@ -70,6 +70,7 @@ struct BrowseEntry {
     }
 };
 
+[[vui::compose]]
 inline auto browse_subtitle(ref<str> subtitle, const BrowseCounts& counts) -> String {
     if (! subtitle.is_empty()) return String::make(subtitle);
     if (counts.albums && counts.songs)
@@ -80,10 +81,12 @@ inline auto browse_subtitle(ref<str> subtitle, const BrowseCounts& counts) -> St
     return {};
 }
 
+[[vui::compose]]
 inline auto browse_subtitle(const BrowseEntry& entry) -> String {
     return browse_subtitle(entry.subtitle.as_str(), entry.counts);
 }
 
+[[vui::compose]]
 inline auto browse_title(const BrowseEntry& entry) -> String {
     return entry.unknown_artist ? l10n::browse::unknown_artist() : String::make(entry.title.as_str());
 }

@@ -188,46 +188,49 @@ auto close_menu(MenuState state, const FilterMenu& menu) -> bool {
     return state.set(Some(rstd::move(closed))).is_ok();
 }
 
-auto filter_field_label(Field field) -> String (*)() {
+using Messages     = l10n::browse::Messages;
+using MessageLabel = String (Messages::*)() const;
+
+auto filter_field_label(Field field) -> MessageLabel {
     switch (field) {
-    case Field::Title: return l10n::browse::field_title;
-    case Field::Name: return l10n::browse::field_name;
-    case Field::TrackCount: return l10n::browse::field_track_count;
-    case Field::Year: return l10n::browse::field_year;
-    case Field::Duration: return l10n::browse::field_duration_ms;
-    case Field::Type: return l10n::browse::field_type;
-    case Field::DiscCount: return l10n::browse::field_disc_count;
-    case Field::ArtistName: return l10n::browse::field_artist_name;
-    case Field::AlbumTitle: return l10n::browse::field_album_title;
+    case Field::Title: return &Messages::field_title;
+    case Field::Name: return &Messages::field_name;
+    case Field::TrackCount: return &Messages::field_track_count;
+    case Field::Year: return &Messages::field_year;
+    case Field::Duration: return &Messages::field_duration_ms;
+    case Field::Type: return &Messages::field_type;
+    case Field::DiscCount: return &Messages::field_disc_count;
+    case Field::ArtistName: return &Messages::field_artist_name;
+    case Field::AlbumTitle: return &Messages::field_album_title;
     }
     rstd::unreachable();
 }
 
 struct MenuOption {
     int      value;
-    String (*label)();
+    MessageLabel label;
 };
 
 constexpr MenuOption string_conditions[] {
-    { int(Condition::Contains), l10n::browse::condition_contains },
-    { int(Condition::ContainsNot), l10n::browse::condition_not_contains },
-    { int(Condition::Is), l10n::browse::condition_is },
-    { int(Condition::IsNot), l10n::browse::condition_is_not },
-    { int(Condition::Any), l10n::browse::condition_any },
+    { int(Condition::Contains), &Messages::condition_contains },
+    { int(Condition::ContainsNot), &Messages::condition_not_contains },
+    { int(Condition::Is), &Messages::condition_is },
+    { int(Condition::IsNot), &Messages::condition_is_not },
+    { int(Condition::Any), &Messages::condition_any },
 };
 constexpr MenuOption number_conditions[] {
-    { int(Condition::Equal), l10n::browse::condition_equal },
-    { int(Condition::NotEqual), l10n::browse::condition_not_equal },
-    { int(Condition::Less), l10n::browse::condition_less },
-    { int(Condition::LessEqual), l10n::browse::condition_less_equal },
-    { int(Condition::Greater), l10n::browse::condition_greater },
-    { int(Condition::GreaterEqual), l10n::browse::condition_greater_equal },
-    { int(Condition::Any), l10n::browse::condition_any },
+    { int(Condition::Equal), &Messages::condition_equal },
+    { int(Condition::NotEqual), &Messages::condition_not_equal },
+    { int(Condition::Less), &Messages::condition_less },
+    { int(Condition::LessEqual), &Messages::condition_less_equal },
+    { int(Condition::Greater), &Messages::condition_greater },
+    { int(Condition::GreaterEqual), &Messages::condition_greater_equal },
+    { int(Condition::Any), &Messages::condition_any },
 };
 constexpr MenuOption type_conditions[] {
-    { int(Condition::Is), l10n::browse::condition_is },
-    { int(Condition::IsNot), l10n::browse::condition_is_not },
-    { int(Condition::Any), l10n::browse::condition_any },
+    { int(Condition::Is), &Messages::condition_is },
+    { int(Condition::IsNot), &Messages::condition_is_not },
+    { int(Condition::Any), &Messages::condition_any },
 };
 
 auto condition_options(Field field) -> slice<MenuOption> {
@@ -243,39 +246,44 @@ auto type_options(Category category) -> slice<MenuOption> {
     using Album = qcm::protocol::wire::p_model::E_AlbumType;
     using Mix   = qcm::protocol::wire::p_model::E_MixType;
     static constexpr MenuOption albums[] {
-        { int(Album::v_ALBUM_TYPE_ALBUM), l10n::browse::album },
-        { int(Album::v_ALBUM_TYPE_SINGLE), l10n::browse::single },
-        { int(Album::v_ALBUM_TYPE_EP), l10n::browse::ep },
-        { int(Album::v_ALBUM_TYPE_COMPILATION), l10n::browse::compilation },
-        { int(Album::v_ALBUM_TYPE_SOUNDTRACK), l10n::browse::soundtrack },
-        { int(Album::v_ALBUM_TYPE_LIVE), l10n::browse::live },
-        { int(Album::v_ALBUM_TYPE_UNSPECIFIED), l10n::browse::unknown },
+        { int(Album::v_ALBUM_TYPE_ALBUM), &Messages::album },
+        { int(Album::v_ALBUM_TYPE_SINGLE), &Messages::single },
+        { int(Album::v_ALBUM_TYPE_EP), &Messages::ep },
+        { int(Album::v_ALBUM_TYPE_COMPILATION), &Messages::compilation },
+        { int(Album::v_ALBUM_TYPE_SOUNDTRACK), &Messages::soundtrack },
+        { int(Album::v_ALBUM_TYPE_LIVE), &Messages::live },
+        { int(Album::v_ALBUM_TYPE_UNSPECIFIED), &Messages::unknown },
     };
     static constexpr MenuOption mixes[] {
-        { int(Mix::v_MIX_TYPE_NORMAL), l10n::browse::normal_mix },
-        { int(Mix::v_MIX_TYPE_LINK), l10n::browse::linked_mix },
+        { int(Mix::v_MIX_TYPE_NORMAL), &Messages::normal_mix },
+        { int(Mix::v_MIX_TYPE_LINK), &Messages::linked_mix },
     };
     return category == Category::Mixes ? slice<MenuOption>::from_array(mixes)
                                        : slice<MenuOption>::from_array(albums);
 }
 
-auto option_label(slice<MenuOption> options, int value, String (*fallback)()) -> String {
+[[vui::compose]]
+auto option_label(slice<MenuOption> options, int value, MessageLabel fallback) -> String {
+    const auto messages = l10n::browse::messages();
     for (const auto& option : options)
-        if (option.value == value) return option.label();
-    return fallback();
+        if (option.value == value) return (messages.*option.label)();
+    return (messages.*fallback)();
 }
 
 [[vui::compose]]
 auto menu_chip(ref<str> label, Serial row, MenuKind kind, MenuState state, Scalar width)
     -> cx::Element {
     const auto anchor = cx::node();
-    return mat::input_chip({ .label = String::make(label) },
-                           false,
-                           mat::ClickAction { [state, menu = FilterMenu { row, kind, anchor }] {
-                               if (! close_menu(state, menu))
-                                   (void)state.set(Some(FilterMenu(menu)));
-                           } },
-                           { .content_padding = Some(Insets { 16, 0, 16, 0 }) })
+    return mat::input_chip({
+                               .label    = String::make(label),
+                               .selected = false,
+                               .on_click =
+                                   [state, menu = FilterMenu { row, kind, anchor }] {
+                                       if (! close_menu(state, menu))
+                                           (void)state.set(Some(FilterMenu(menu)));
+                                   },
+                               .content_padding = Some(Insets { 16, 0, 16, 0 }),
+                           })
         .reference(anchor)
         .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
 }
@@ -303,48 +311,59 @@ auto filter_menu(const FilterMenu& menu, const LibraryRule& rule, Category categ
         break;
     }
 
-    const auto       count = Index(options.len().to_primitive());
+    const auto       messages = l10n::browse::messages();
+    const auto       count    = Index(options.len().to_primitive());
     Vec<cx::Element> items;
     for (Index i {}; i < count; ++i) {
         const auto& option = options[usize(i)];
-        items.push(mat::dropdown_menu_item(
-            { .label = option.label() },
-            mat::ClickAction { [menu, state, draft, value = option.value, selected] {
-                if (! close_menu(state, menu) || value == selected) return;
-                change_draft(draft, [&](FilterDraft& next) {
-                    const auto index = next.index_of(menu.row);
-                    if (! index) return;
-                    auto& row = next.rows[*index];
-                    switch (menu.kind) {
-                    case MenuKind::Field:
-                        row = draft_rule(row.id, new_rule(row.rule.group, Field(value)));
-                        break;
-                    case MenuKind::Condition: {
-                        auto rule = row.rule;
-                        if (Condition(value) == Condition::Any && row.editor) {
-                            const auto edit = row.editor->state();
-                            if (auto current = edit ? edited_rule(row, *edit) : None<LibraryRule>())
-                                rule = rstd::move(current).unwrap();
-                            rule.condition = Condition::Any;
-                            row            = draft_rule(row.id, rstd::move(rule));
-                        } else {
-                            row.rule.condition = Condition(value);
+        items.push(mat::dropdown_menu_item({
+            .label = (messages.*option.label)(),
+            .on_click =
+                [menu, state, draft, value = option.value, selected] {
+                    if (! close_menu(state, menu) || value == selected) return;
+                    change_draft(draft, [&](FilterDraft& next) {
+                        const auto index = next.index_of(menu.row);
+                        if (! index) return;
+                        auto& row = next.rows[*index];
+                        switch (menu.kind) {
+                        case MenuKind::Field:
+                            row = draft_rule(row.id, new_rule(row.rule.group, Field(value)));
+                            break;
+                        case MenuKind::Condition: {
+                            auto rule = row.rule;
+                            if (Condition(value) == Condition::Any && row.editor) {
+                                const auto edit = row.editor->state();
+                                if (auto current =
+                                        edit ? edited_rule(row, *edit) : None<LibraryRule>())
+                                    rule = rstd::move(current).unwrap();
+                                rule.condition = Condition::Any;
+                                row            = draft_rule(row.id, rstd::move(rule));
+                            } else {
+                                row.rule.condition = Condition(value);
+                            }
+                            break;
                         }
-                        break;
-                    }
-                    case MenuKind::Type: row.rule.number = i32(value); break;
-                    }
-                });
-            } },
-            { .selected = Some(option.value == selected), .position = { i, count } }));
+                        case MenuKind::Type: row.rule.number = i32(value); break;
+                        }
+                    });
+                },
+            .selected = Some(option.value == selected),
+            .position = { i, count },
+        }));
     }
-    return mat::dropdown_menu(menu.expanded,
-                              menu.anchor,
-                              cx::elements({ mat::dropdown_menu_group(rstd::move(items)) }),
-                              cx::Action<void(PopupCloseReason)> { [state, menu](PopupCloseReason) {
-                                  (void)close_menu(state, menu);
-                              } },
-                              { .presentation = cx::PopupPresentation::Overlay });
+    return mat::dropdown_menu({
+        .expanded = menu.expanded,
+        .anchor   = menu.anchor,
+        .on_dismiss_request =
+            [state, menu](PopupCloseReason) {
+                (void)close_menu(state, menu);
+            },
+        .options = { .presentation = cx::PopupPresentation::Overlay },
+        .content =
+            [items = rstd::move(items)] {
+                return mat::dropdown_menu_group({ .items = items.clone() });
+            },
+    });
 }
 
 auto caption(ref<str> text, const mat::Theme& theme, mat::TypographyRole role) -> cx::Element {
@@ -355,19 +374,26 @@ auto caption(ref<str> text, const mat::Theme& theme, mat::TypographyRole role) -
 }
 
 [[vui::compose]]
-auto tool_icon(String (*label)(), mat::VectorIcon icon, mat::ClickAction clicked,
+auto tool_icon(MessageLabel label, mat::VectorIcon icon, mat::ClickAction clicked,
                bool enabled = true, Alignment alignment = Alignment::Start, Scalar width = 40)
     -> cx::Element {
-    return mat::tooltip_box(
-               mat::icon_button(label(),
-                                mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
-                                    return mat::symbol(icon, 20, scope.color).unwrap();
-                                } },
-                                clicked,
-                                { .enabled = enabled, .size = mat::ButtonSize::ExtraSmall }),
-               mat::TooltipContent { [label] [[vui::compose]] (const mat::TooltipScope&) {
-                   return mat::plain_tooltip(label());
-               } })
+    return mat::tooltip_box({
+                                .anchor = mat::icon_button({
+                                    .label    = (l10n::browse::messages().*label)(),
+                                    .on_click = clicked,
+                                    .enabled  = enabled,
+                                    .size     = mat::ButtonSize::ExtraSmall,
+                                    .content =
+                                        [icon](const mat::ButtonContentScope& scope) {
+                                            return mat::symbol(icon, 20, scope.color).unwrap();
+                                        },
+                                }),
+                                .content =
+                                    [label] {
+                                        return mat::plain_tooltip(
+                                            { .label = (l10n::browse::messages().*label)() });
+                                    },
+                            })
         .style(NodeStyleBuilder {}
                    .width(width)
                    .height(40)
@@ -382,20 +408,22 @@ auto logic_control(i32 previous, i32 group, bool any, DraftState state) -> cx::E
     items.push(
         { .key = cx::Key { "and"_str }, .label = l10n::browse::logic_and(), .selected = ! any });
     items.push({ .key = cx::Key { "or"_str }, .label = l10n::browse::logic_or(), .selected = any });
-    return mat::single_choice_segmented_button_row(
-        rstd::move(items),
-        cx::Action<void(cx::Key)> { [previous, group, any, state](cx::Key key) {
-            const bool next_any = key == cx::Key { "or"_str };
-            if (next_any == any) return;
-            change_draft(state, [&](FilterDraft& next) {
-                if (! next.has_group(previous) || ! next.has_group(group)) return;
-                if (auto index = next.link_index(previous, group))
-                    next.links[*index].any = next_any;
-                else
-                    next.links.push({ previous, group, next_any });
-            });
-        } },
-        { .show_default_icon = false });
+    return mat::single_choice_segmented_button_row({
+        .items = rstd::move(items),
+        .on_selected =
+            [previous, group, any, state](cx::Key key) {
+                const bool next_any = key == cx::Key { "or"_str };
+                if (next_any == any) return;
+                change_draft(state, [&](FilterDraft& next) {
+                    if (! next.has_group(previous) || ! next.has_group(group)) return;
+                    if (auto index = next.link_index(previous, group))
+                        next.links[*index].any = next_any;
+                    else
+                        next.links.push({ previous, group, next_any });
+                });
+            },
+        .options = { .show_default_icon = false },
+    });
 }
 
 [[vui::compose]]
@@ -404,7 +432,7 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
     auto controls = cx::elements({});
     if (previous) controls.push(logic_control(*previous, group, any, state));
     controls.push(tool_icon(
-        l10n::browse::add_rule, icons::add(), mat::ClickAction { [state, group, first_field] {
+        &Messages::add_rule, icons::add(), mat::ClickAction { [state, group, first_field] {
             change_draft(state, [&](FilterDraft& next) {
                 auto pos = next.rows.len();
                 while (pos != usize() && next.rows[pos - usize(1)].rule.group != group) --pos;
@@ -413,7 +441,7 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
             });
         } }));
     controls.push(
-        tool_icon(l10n::browse::delete_group,
+        tool_icon(&Messages::delete_group,
                   icons::icon_delete(),
                   mat::ClickAction { [state, group] {
                       change_draft(state, [&](FilterDraft& next) {
@@ -440,18 +468,21 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
     const auto editing     = cx::state(false);
     const auto input_focus = *cx::require(cx::remember_focus_requester().get());
     const auto chip_focus  = *cx::require(cx::remember_focus_requester().get());
-    const auto active      = cx::read(editing.value()).value();
-    auto       name = l10n::browse::field_value(filter_field_label(row.rule.field)().as_str());
+    const auto active      = editing.get();
+    auto       name        = l10n::browse::field_value(
+        (l10n::browse::messages().*filter_field_label(row.rule.field))().as_str());
     if (! active) {
-        const auto value = cx::read(row.editor->value());
+        const auto value      = cx::snapshot(row.editor->value());
         const auto text  = value.value().text.text();
-        auto       chip  = mat::input_chip(
-            { .label = text->is_empty() ? l10n::browse::value() : String::make(text) },
-            false,
-            mat::ClickAction { [editing, input_focus] {
-                if (editing.set(true).is_ok()) (void)input_focus.request_focus_when_ready();
-            } },
-            { .content_padding = Some(Insets { 16, 0, 16, 0 }) });
+        auto       chip       = mat::input_chip({
+            .label    = text->is_empty() ? l10n::browse::value() : String::make(text),
+            .selected = false,
+            .on_click =
+                [editing, input_focus] {
+                    if (editing.set(true).is_ok()) (void)input_focus.request_focus_when_ready();
+                },
+            .content_padding = Some(Insets { 16, 0, 16, 0 }),
+        });
         auto semantics  = Button::default_semantics();
         semantics.label = rstd::move(name);
         semantics.value = String::make(text);
@@ -469,7 +500,7 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
         { .appearance          = { .format      = format,
                                    .text        = theme.colors.on_surface,
                                    .placeholder = theme.colors.on_surface_variant,
-                                   .selection   = ink.modulate({ .30f, .30f, .30f, .30f }),
+                                   .selection   = ink.opacity(.30f),
                                    .caret       = ink,
                                    .composition = ink },
           .placeholder         = l10n::browse::value(),
@@ -523,17 +554,21 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
     const auto       inner   = max(Scalar(0), width - 2 * padding);
     const auto       tools   = min(Scalar(40), inner / 3);
     const auto       body    = max(Scalar(0), inner - tools - min(gap, inner / 8));
-    auto             field   = menu_chip(
-        filter_field_label(row.rule.field)().as_str(), row.id, MenuKind::Field, menu, body);
+    auto             field =
+        menu_chip((l10n::browse::messages().*filter_field_label(row.rule.field))().as_str(),
+                  row.id,
+                  MenuKind::Field,
+                  menu,
+                  body);
     auto condition = menu_chip(option_label(condition_options(row.rule.field),
                                             int(row.rule.condition),
-                                            l10n::browse::condition)
+                                            &Messages::condition)
                                    .as_str(),
                                row.id,
                                MenuKind::Condition,
                                menu,
                                body);
-    auto remove    = tool_icon(l10n::browse::remove_rule,
+    auto remove    = tool_icon(&Messages::remove_rule,
                                icons::close(),
                                mat::ClickAction { [draft, id = row.id] {
                                 change_draft(draft, [&](FilterDraft& next) {
@@ -554,7 +589,7 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
         selectors.push(row.editor ? value_editor(row, draft, body, invalid_input, theme)
                                   : menu_chip(option_label(type_options(category),
                                                            row.rule.number.to_primitive(),
-                                                           l10n::browse::field_type)
+                                                           &Messages::field_type)
                                                   .as_str(),
                                               row.id,
                                               MenuKind::Type,
@@ -580,22 +615,22 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
     if (size.width <= 0 || size.height <= 0) return {};
     auto category_scope = cx::group(cx::Key { Serial(category) });
     if (! applied) applied = make_rc<LibraryRuleSet>().to_const();
-    const auto       initial     = cx::remember<Draft>([&] {
+    const auto       initial     = cx::remember([&] {
         return Draft { make_rc<FilterDraft>(*applied.get()).to_const() };
     });
-    const auto       draft       = cx::state(*cx::require(initial.get()));
+    const auto       draft       = cx::state(initial);
     const auto       menu        = cx::state(Option<FilterMenu> {});
-    const auto       snapshot    = cx::read(draft.value());
-    const auto&      current     = *snapshot.value().get();
-    const auto       open_menu   = cx::read(menu.value());
-    const auto       theme       = cx::require(mat::current_theme());
+    const auto       snapshot    = draft.get();
+    const auto&      current     = *snapshot.get();
+    const auto       open_menu   = menu.get();
+    const auto       theme       = mat::current_theme();
     const auto       first_field = library_filter_fields(category)[usize()];
     const auto       width       = min(Scalar(420), max(Scalar(1), size.width - 48));
     const auto       padding     = min(Scalar(16), width / 12);
     const auto       inner       = width - 2 * padding;
     constexpr Scalar gap         = 8;
 
-    auto clear = tool_icon(l10n::browse::clear_all_rules,
+    auto clear = tool_icon(&Messages::clear_all_rules,
                            icons::clear_all(),
                            mat::ClickAction { [draft, menu] {
                                (void)menu.set({});
@@ -606,24 +641,23 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                            } },
                            ! current.rows.is_empty());
     auto add_group =
-        tool_icon(l10n::browse::add_group, icons::add(), mat::ClickAction { [draft, first_field] {
-                      change_draft(draft, [&](FilterDraft& next) {
-                          i32 group {};
-                          for (const auto& row : next.rows.as_slice())
-                              group = max(group, row.rule.group);
-                          if (const auto previous = next.rows.last()) {
-                              if (group == i32::MAX) {
-                                  group = i32();
-                                  while (group < i32::MAX && next.has_group(group)) group += i32(1);
-                                  if (group == i32::MAX) return;
-                              } else {
-                                  group += i32(1);
-                              }
-                              next.links.push({ (*previous)->rule.group, group, false });
-                          }
-                          next.rows.push(draft_rule(next.next_id++, new_rule(group, first_field)));
-                      });
-                  } });
+        tool_icon(&Messages::add_group, icons::add(), mat::ClickAction { [draft, first_field] {
+            change_draft(draft, [&](FilterDraft& next) {
+                i32 group {};
+                for (const auto& row : next.rows.as_slice()) group = max(group, row.rule.group);
+                if (const auto previous = next.rows.last()) {
+                    if (group == i32::MAX) {
+                        group = i32();
+                        while (group < i32::MAX && next.has_group(group)) group += i32(1);
+                        if (group == i32::MAX) return;
+                    } else {
+                        group += i32(1);
+                    }
+                    next.links.push({ (*previous)->rule.group, group, false });
+                }
+                next.rows.push(draft_rule(next.next_id++, new_rule(group, first_field)));
+            });
+        } });
     auto toolbar =
         cx::Stack { caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
                     cx::Row { rstd::move(clear), rstd::move(add_group) }.style(
@@ -654,7 +688,7 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         }
         bool invalid_input = false;
         if (row.editor && row.rule.condition != Condition::Any) {
-            const auto edit = cx::read(row.editor->value());
+            const auto edit = cx::snapshot(row.editor->value());
             auto       rule = edited_rule(row, edit.value());
             readable &= bool(rule);
             invalid_input = ! rule && ! edit.value().composing;
@@ -665,7 +699,7 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         auto editor = rule_editor(row, category, draft, menu, theme, inner, invalid_input);
         Vec<cx::Element> row_content;
         row_content.push(rstd::move(editor));
-        const auto& active = open_menu.value();
+        const auto& active = open_menu;
         if (active && active->row == row.id &&
             (active->kind != MenuKind::Type || row.rule.field == Field::Type)) {
             const auto menu_key = cx::Key { Serial(active->kind) };
@@ -676,26 +710,33 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
     }
 
     const bool dirty = ! readable || edited != *applied.get();
-    auto       reset = mat::button(
-        l10n::browse::reset(),
-        mat::ClickAction { [draft, menu, applied] {
-            (void)menu.set({});
-            (void)draft.update([&](const Draft& current) {
-                return Draft { make_rc<FilterDraft>(*applied.get(), current->next_id).to_const() };
-            });
-        } },
-        { .variant = mat::ButtonVariant::Text, .enabled = dirty });
-    auto confirm = mat::button(
-        l10n::browse::apply(),
-        mat::ClickAction { [draft, applied, category, apply] {
-            const auto live = vui::state::read(draft.value());
-            if (! live) return;
-            auto rules = current_rules(*live->value().get());
-            if (rules && *rules != *applied.get() && library_valid_rules(category, *rules))
-                apply(make_rc<LibraryRuleSet>(rstd::move(rules).unwrap()).to_const());
-        } },
-        { .variant = mat::ButtonVariant::Text,
-          .enabled = dirty && readable && library_valid_rules(category, edited) });
+    auto       reset   = mat::button({
+        .label = l10n::browse::reset(),
+        .on_click =
+            [draft, menu, applied] {
+                (void)menu.set({});
+                (void)draft.update([&](const Draft& current) {
+                    return Draft {
+                        make_rc<FilterDraft>(*applied.get(), current->next_id).to_const()
+                    };
+                });
+            },
+        .enabled = dirty,
+        .variant = mat::ButtonVariant::Text,
+    });
+    auto       confirm = mat::button({
+        .label = l10n::browse::apply(),
+        .on_click =
+            [draft, applied, category, apply] {
+                const auto live = vui::state::read(draft.value());
+                if (! live) return;
+                auto rules = current_rules(*live->value().get());
+                if (rules && *rules != *applied.get() && library_valid_rules(category, *rules))
+                    apply(make_rc<LibraryRuleSet>(rstd::move(rules).unwrap()).to_const());
+            },
+        .enabled = dirty && readable && library_valid_rules(category, edited),
+        .variant = mat::ButtonVariant::Text,
+    });
     auto actions = cx::Row { rstd::move(reset), rstd::move(confirm) }.style(
         NodeStyleBuilder {}.horizontal(Alignment::End).gap(gap).hit_self(false).build());
 
@@ -726,6 +767,13 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                                   .hit_self(false)
                                   .build());
 
-    return mat::basic_alert_dialog(rstd::move(surface), dismiss, { .width = Some(Scalar(width)) });
+    return mat::basic_alert_dialog({
+        .on_dismiss_request = dismiss,
+        .options            = { .width = Some(Scalar(width)) },
+        .content =
+            [surface = rstd::move(surface)] {
+                return surface;
+            },
+    });
 }
 } // namespace qcm::vui_ui

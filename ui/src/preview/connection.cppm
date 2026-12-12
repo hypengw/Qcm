@@ -24,7 +24,7 @@ enum class ConnectionPhase
 auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction retry,
                      mat::ClickAction open_settings) -> cx::Element {
     using namespace vui;
-    const auto       theme   = cx::require(mat::current_theme());
+    const auto       theme   = mat::current_theme();
     const bool       waiting = phase == ConnectionPhase::Connecting;
     auto title = waiting ? l10n::window::connecting_to_qcm() : l10n::window::could_not_connect();
     constexpr Scalar inset   = 16;
@@ -42,8 +42,11 @@ auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction ret
             ? cx::Stack { mat::circular_progress_indicator(
                               { .extent = Some(Scalar(32)), .label = l10n::window::connecting() }) }
                   .style(centered)
-            : mat::button(
-                  l10n::window::retry_connection(), retry, { .variant = mat::ButtonVariant::Text })
+            : mat::button({
+                              .label    = l10n::window::retry_connection(),
+                              .on_click = retry,
+                              .variant  = mat::ButtonVariant::Text,
+                          })
                   .style(centered);
     auto body = cx::Column { rstd::move(label), rstd::move(control) }.style(
         NodeStyleBuilder {}
@@ -53,12 +56,14 @@ auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction ret
             .vertical(Alignment::Center)
             .build());
     if (waiting) return cx::Stack { rstd::move(body) };
-    auto settings = mat::icon_button(
-        l10n::settings::settings(),
-        mat::ButtonSlot { [](const mat::ButtonContentScope& scope) {
-            return mat::symbol(icons::settings(), scope.icon_size, scope.color).unwrap();
-        } },
-        open_settings);
+    auto settings = mat::icon_button({
+        .label    = l10n::settings::settings(),
+        .on_click = open_settings,
+        .content =
+            [](const mat::ButtonContentScope& scope) {
+                return mat::symbol(icons::settings(), scope.icon_size, scope.color).unwrap();
+            },
+    });
     return cx::Stack { rstd::move(body),
                        cx::Stack { rstd::move(settings) }.style(NodeStyleBuilder {}
                                                                     .horizontal(Alignment::Start)

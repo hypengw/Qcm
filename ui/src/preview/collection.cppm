@@ -36,7 +36,7 @@ auto collection_label(ref<str> value, const mat::Theme& theme, mat::TypographyRo
 
 [[vui::compose]]
 auto collection_header(CollectionData data, Scalar width) -> cx::Element {
-    const auto  theme     = cx::require(mat::current_theme());
+    const auto  theme     = mat::current_theme();
     const auto& heading   = data->heading;
     const auto  kind      = heading.key.kind;
     const bool  artist    = kind == MediaKind::Artist || kind == MediaKind::AlbumArtist;
@@ -85,6 +85,7 @@ auto collection_header(CollectionData data, Scalar width) -> cx::Element {
         .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(gap).hit_self(false).build());
 }
 
+[[vui::compose]]
 auto collection_empty_message(const CollectionData& data) -> String {
     if (! data) return l10n::browse::no_items();
     switch (data->heading.key.kind) {
@@ -93,6 +94,36 @@ auto collection_empty_message(const CollectionData& data) -> String {
     case MediaKind::AlbumArtist: return l10n::browse::no_albums();
     default: return l10n::browse::no_items();
     }
+}
+
+[[vui::compose]]
+auto collection_row(BrowseRows rows, CollectionData detail, Index index, Index count,
+                    ActivateMedia activate, MediaFocusTarget focus, MediaActionsHandle actions)
+    -> cx::Element {
+    const auto&       entry = (*rows.get())[usize(index)];
+    mat::ListItemArgs args {
+        .headline   = browse_title(entry),
+        .supporting = browse_subtitle(entry),
+        .on_click =
+            [key = entry.key, activate] {
+                activate({ .key = key, .section = collection_section });
+            },
+        .segment = mat::list_item_segment(index, count),
+    };
+    if (actions && entry.key.kind == MediaKind::Song) {
+        args.trailing = [mount = *actions.get(), rows, detail, index] {
+            const auto& row = (*rows.get())[usize(index)];
+            return media_actions_button(mount,
+                                        row.key,
+                                        row.title.as_str(),
+                                        detail ? Some(MediaKey(detail->heading.key))
+                                               : None<MediaKey>());
+        };
+    }
+    auto item = mat::list_item(rstd::move(args));
+    return focus ? focus->attach(
+                       entry.key.kind, entry.key.id.as_str(), collection_section, rstd::move(item))
+                 : rstd::move(item);
 }
 
 [[vui::compose]]
@@ -107,80 +138,60 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
     const auto inset = rstd::cmp::min(Scalar(16), width / 8);
     const auto top   = rstd::cmp::min(Scalar(8), viewport.height / 8);
 
-    cx::LazyContent content;
-    if (detail) {
-        rows = detail->rows;
-        cx::require(content.item(
-            [detail, inner_width = width - 2 * inset] [[vui::compose]] () -> cx::Element {
-                return collection_header(detail, inner_width);
-            },
-            Some(cx::Key { Serial(0) }),
-            Some(cx::Key { "collection-header"_str })));
-    }
-
+    if (detail) rows = detail->rows;
     const auto length = rows ? rows->len() : usize {};
     cx::require(length <= usize(~Index {}), "Too many collection items"_str);
     const auto count = Index(length.to_primitive());
-    cx::require(content.items(
-        count,
-        [rows, detail, count, activate, focus, actions] [[vui::compose]] (
-            Index index) -> cx::Element {
-            const auto&        entry = (*rows.get())[usize(index)];
-            mat::ListItemSlots slots { .headline   = browse_title(entry),
-                                       .supporting = browse_subtitle(entry) };
-            if (actions && entry.key.kind == MediaKind::Song) {
-                slots.trailing = Some(mat::ListItemSlot {
-                    [mount = *actions.get(), rows, detail, index] [[vui::compose]] (
-                        const mat::ListItemScope&) {
-                        const auto& row = (*rows.get())[usize(index)];
-                        return media_actions_button(mount,
-                                                    row.key,
-                                                    row.title.as_str(),
-                                                    detail ? Some(MediaKey(detail->heading.key))
-                                                           : None<MediaKey>());
-                    } });
-            }
-            auto item = mat::list_item(rstd::move(slots),
-                                       mat::ClickAction { [key = entry.key, activate] {
-                                           activate({ .key = key, .section = collection_section });
-                                       } },
-                                       { .segment = mat::list_item_segment(index, count) });
-            return focus ? focus->attach(entry.key.kind,
-                                         entry.key.id.as_str(),
-                                         collection_section,
-                                         rstd::move(item))
-                         : rstd::move(item);
-        },
-        [rows](Index index) {
-            const auto& key  = (*rows.get())[usize(index)].key;
-            const auto  name = rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-            return cx::LazyItemInfo { .key          = Some(cx::Key { name.as_str() }),
-                                      .content_type = Some(cx::Key { "collection-row"_str }) };
-        }));
+    auto       content = cx::lazy_content([&](cx::LazyListScope& list) {
+        if (detail) {
+            list.item({ .key          = Some(cx::Key { Serial(0) }),
+                        .content_type = Some(cx::Key { "collection-header"_str }) },
+                      [detail, inner_width = width - 2 * inset] {
+                          return collection_header(detail, inner_width);
+                      });
+        }
+        if (! count) {
+            list.item(
+                { .key          = Some(cx::Key { Serial(1) }),
+                  .content_type = Some(cx::Key { "collection-empty"_str }) },
+                [detail] {
+                    const auto theme = mat::current_theme();
+                    return cx::Stack { collection_label(collection_empty_message(detail).as_str(),
+                                                        theme,
+                                                        mat::TypographyRole::BodyMedium,
+                                                        theme.colors.on_surface_variant,
+                                                        2,
+                                                        Alignment::Center) }
+                        .style(NodeStyleBuilder {}.padding(8).hit_self(false).build());
+                });
+            return;
+        }
+        list.items(count,
+                   {
+                       .key =
+                           [rows](Index index) {
+                               const auto& key = (*rows.get())[usize(index)].key;
+                               const auto  name =
+                                   rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
+                               return cx::Key { name.as_str() };
+                           },
+                       .content_type =
+                           [](Index) {
+                               return cx::Key { "collection-row"_str };
+                           },
+                   },
+                   [rows, detail, count, activate, focus, actions](Index index) {
+                       return collection_row(rows, detail, index, count, activate, focus, actions);
+                   });
+    });
 
-    if (! count) {
-        cx::require(content.item(
-            [detail] [[vui::compose]] () -> cx::Element {
-                const auto theme = cx::require(mat::current_theme());
-                return cx::Stack { collection_label(collection_empty_message(detail).as_str(),
-                                                    theme,
-                                                    mat::TypographyRole::BodyMedium,
-                                                    theme.colors.on_surface_variant,
-                                                    2,
-                                                    Alignment::Center) }
-                    .style(NodeStyleBuilder {}.padding(8).hit_self(false).build());
-            },
-            Some(cx::Key { Serial(1) }),
-            Some(cx::Key { "collection-empty"_str })));
-    }
-
-    auto list = cx::lazy_column(rstd::move(content),
-                                { .padding                 = { inset, top, inset, 2 * top },
+    auto list = cx::lazy_column({ .state                   = scroll,
+                                  .padding                 = { inset, top, inset, 2 * top },
                                   .spacing                 = mat::list_item_segment_gap(),
                                   .estimated_extent        = 64,
                                   .max_materialized        = 160,
                                   .retained_slots_per_type = 4 },
-                                scroll)
+                                rstd::move(content))
                     .style(NodeStyleBuilder {}
                                .width(width)
                                .height(viewport.height)

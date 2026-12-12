@@ -60,7 +60,7 @@ auto settings_destination(vui::Size window, vui::Size pane, const Rc<const Setti
                            back,
                            page_scrollbar(rstd::move(body), scroll),
                            page.actions.clone(),
-                           cx::read(scrolled).value(),
+                           cx::read(scrolled),
                            fit_height);
 }
 } // namespace
@@ -82,9 +82,9 @@ export [[vui::compose]]
 auto settings_panel(vui::Size window, vui::Size pane, const cx::NavSnapshot& snapshot,
                     cx::PopAction on_pop, mat::ClickAction dismiss, vui::SpringSpec settle,
                     bool compact) -> cx::Element {
-    const auto edge       = *cx::require(cx::remember<NavEdgeBack>([] {
-                                       return NavEdgeBack {};
-                                         }).get());
+    const auto edge       = cx::remember([] {
+        return NavEdgeBack {};
+    });
     auto       decorators = make_rc<Vec<cx::PageDecorator>>();
     decorators.get()->push(nav_edge_back_decorator(edge));
     auto body = cx::nav_display(

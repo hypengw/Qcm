@@ -16,25 +16,26 @@ using OpenDescription = cx::Action<void(String)>;
 
 [[vui::compose]]
 auto description_preview(ref<str> text, mat::ClickAction open) -> cx::Element {
-    return mat::list_item(
-        { .headline         = String::make(text),
-          .headline_content = Some(
-              mat::ListItemSlot { [label = String::make(text)](const mat::ListItemScope& scope) {
-                  const auto theme = cx::require(mat::current_theme());
-                  auto format      = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-                  format.max_lines = 3;
-                  format.overflow  = vui::TextOverflow::Ellipsis;
-                  return cx::text(label.as_str()).format(format).color(scope.color);
-              } }) },
-        open,
-        { .variant = mat::ListItemVariant::Baseline });
+    return mat::list_item({
+        .headline = String::make(text),
+        .on_click = rstd::move(open),
+        .variant  = mat::ListItemVariant::Baseline,
+        .content =
+            [](const mat::ListItemScope& scope) {
+                const auto theme  = mat::current_theme();
+                auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
+                format.max_lines  = 3;
+                format.overflow   = vui::TextOverflow::Ellipsis;
+                return scope.text(scope.headline()).format(format);
+            },
+    });
 }
 
 [[vui::compose]]
 auto description_popup(ref<str> text, vui::Size size, mat::ClickAction close) -> cx::Element {
     using namespace vui;
-    const auto theme       = cx::require(mat::current_theme());
-    const auto edit        = cx::remember<TextEdit>({ cx::Key { text } }, [&] {
+    const auto theme       = mat::current_theme();
+    const auto edit        = cx::remember_ref<TextEdit>({ cx::Key { text } }, [&] {
         return TextEdit::create(text, { .single_line = false }).unwrap();
     });
     const auto pane        = page_popup_size(size, 400, size.height);
@@ -51,22 +52,19 @@ auto description_popup(ref<str> text, vui::Size size, mat::ClickAction close) ->
                                                     .semantic_label   = l10n::playback::description(),
                                                     .read_only        = true,
                                                     .propagate_escape = true })
-                                 .style(NodeStyleBuilder {}
-                                            .width(body.width - 2 * inset)
-                                            .horizontal(Alignment::Center)
-                                            .build());
+                                 .width(body.width - 2 * inset)
+                                 .align_x(Alignment::Center);
     auto viewport          = NodeStyleBuilder {}.width(body.width);
     if (fit)
         viewport.max_height(body.height);
     else
         viewport.height(body.height);
     auto scroll =
-        cx::scroll_view(
-            cx::Column { rstd::move(field),
-                         cx::native(LayoutKind::Leaf)
-                             .style(NodeStyleBuilder {}.height(16).hit_self(false).build()) }
-                .style(NodeStyleBuilder {}.width(body.width).hit_self(false).build()),
-            { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit } })
+        cx::scroll_view(cx::Column { rstd::move(field),
+                                     cx::native(LayoutKind::Leaf).height(16).hit_self(false) }
+                            .width(body.width)
+                            .hit_self(false),
+                        { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit } })
             .style(viewport.build())
             .reference(scroll_node);
     return page_popup(size,

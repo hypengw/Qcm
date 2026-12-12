@@ -77,42 +77,45 @@ auto status_label(ref<str> text, const mat::DialogContentStyle& style) -> cx::El
 auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activate, bool enabled,
                 bool show_cover) -> cx::Element {
     const auto&        entry = (*rows)[usize(index)];
-    mat::ListItemSlots slots { .headline   = browse_title(entry),
-                               .supporting = browse_subtitle(entry) };
-    slots.headline_content =
-        Some(mat::ListItemSlot { [name = entry.title.clone()](const auto& scope) {
-            auto format      = scope.text_style.view();
-            format.wrap      = TextWrap::WordOrCharacter;
-            format.max_lines = 2;
-            format.overflow  = TextOverflow::Ellipsis;
-            return cx::text(name.as_str())
-                .format(format)
-                .color(scope.color)
-                .style(NodeStyleBuilder {}.hit_test_visible(false).build());
-        } });
+    mat::ListItemArgs  args {
+        .headline   = browse_title(entry),
+        .supporting = browse_subtitle(entry),
+        .on_click =
+            [key = entry.key, activate] {
+                activate({ .key = key });
+            },
+        .enabled = enabled,
+        .segment = mat::list_item_segment(index, count),
+        .content =
+            [](const mat::ListItemScope& scope) {
+                auto format      = scope.text_style.view();
+                format.wrap      = TextWrap::WordOrCharacter;
+                format.max_lines = 2;
+                format.overflow  = TextOverflow::Ellipsis;
+                return cx::text(scope.headline())
+                    .format(format)
+                    .color(scope.color)
+                    .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+            },
+    };
     if (show_cover) {
-        const auto theme = cx::require(mat::current_theme());
-        slots.leading    = Some(mat::ListItemSlot {
-            [key = entry.key, color = theme.colors.surface_container_highest] [[vui::compose]] (
-                const mat::ListItemScope&) {
-                constexpr Scalar side = 48;
-                return cover_art(key,
-                                 side,
-                                 cx::native(LayoutKind::Leaf)
-                                     .style(NodeStyleBuilder {}
-                                                .width(side)
-                                                .height(side)
-                                                .radius(8)
-                                                .background(color)
-                                                .hit_test_visible(false)
-                                                .build()));
-            } });
+        const auto theme = mat::current_theme();
+        args.leading = [key   = entry.key,
+                        color = theme.colors.surface_container_highest](const mat::ListItemScope&) {
+            constexpr Scalar side = 48;
+            return cover_art(key,
+                             side,
+                             cx::native(LayoutKind::Leaf)
+                                 .style(NodeStyleBuilder {}
+                                            .width(side)
+                                            .height(side)
+                                            .radius(8)
+                                            .background(color)
+                                            .hit_test_visible(false)
+                                            .build()));
+        };
     }
-    return mat::list_item(rstd::move(slots),
-                          mat::ClickAction { [key = entry.key, activate] {
-                              activate({ .key = key });
-                          } },
-                          { .enabled = enabled, .segment = mat::list_item_segment(index, count) });
+    return mat::list_item(rstd::move(args));
 }
 
 [[vui::compose]]
@@ -126,16 +129,20 @@ auto choice_footer(const MixChoiceList& choices, cx::Action<void()> load,
                        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
     } else if (choices.load_error) {
         parts.push(status_label(present_message(*choices.load_error).as_str(), style));
-        parts.push(
-            mat::button(l10n::browse::retry(),
-                        load,
-                        { .variant = mat::ButtonVariant::Text, .enabled = ! choices.submitting }));
+        parts.push(mat::button({
+            .label    = l10n::browse::retry(),
+            .on_click = load,
+            .enabled  = ! choices.submitting,
+            .variant  = mat::ButtonVariant::Text,
+        }));
     } else if (empty) {
         if (choices.unrequested || choices.has_more)
-            parts.push(mat::button(
-                choices.has_more ? l10n::browse::load_more() : l10n::browse::load_mixes(),
-                load,
-                { .variant = mat::ButtonVariant::Text, .enabled = ! choices.submitting }));
+            parts.push(mat::button({
+                .label = choices.has_more ? l10n::browse::load_more() : l10n::browse::load_mixes(),
+                .on_click = load,
+                .enabled  = ! choices.submitting,
+                .variant  = mat::ButtonVariant::Text,
+            }));
         else
             parts.push(status_label(choices.show_covers ? l10n::browse::no_linkable_mixes().as_str()
                                                         : l10n::browse::no_playlists().as_str(),
@@ -146,19 +153,16 @@ auto choice_footer(const MixChoiceList& choices, cx::Action<void()> load,
 }
 
 [[vui::compose]]
-auto observe_choice_end(cx::LazyState scroll, bool enabled, Index expected, cx::Action<void()> load)
-    -> cx::Element {
-    if (! enabled) return {};
-    const auto layout = cx::read(scroll.layout_info_value().unwrap());
-    if (layout.value().item_count == expected && layout.value().near_end(prefetch_rows)) {
-        cx::on_commit([scroll, expected, load](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-            const auto current = scroll.current_layout_info();
-            if (current && current->item_count == expected && current->near_end(prefetch_rows))
-                load();
-            return Ok(empty {});
-        });
-    }
-    return {};
+void observe_choice_end(cx::LazyState scroll, bool enabled, Index expected,
+                        cx::Action<void()> load) {
+    if (! enabled) return;
+    const auto held = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
+    const auto& layout = held.value();
+    if (layout.item_count != expected || ! layout.near_end(prefetch_rows)) return;
+    cx::on_commit([scroll, expected, load] {
+        const auto current = scroll.current_layout_info();
+        if (current && current->item_count == expected && current->near_end(prefetch_rows)) load();
+    });
 }
 
 [[vui::compose]]
@@ -177,40 +181,45 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
     const auto height    = min(preferred, limits.max_height.unwrap_or(Scalar(320)));
     if (width <= 0 || height <= 0) return {};
 
-    cx::LazyContent content;
-    if (header) cx::require(content.item(*header, Some(cx::Key { "mix-choices-header"_str })));
-    cx::require(content.items(
-        count,
-        [rows        = choices.rows,
-         enabled     = choices.enabled && ! choices.submitting,
-         show_covers = choices.show_covers,
-         activate,
-         count] [[vui::compose]] (Index index) {
-            return choice_row(rows, index, count, activate, enabled, show_covers);
-        },
-        [rows = choices.rows](Index index) {
-            return cx::LazyItemInfo { .key =
-                                          Some(cx::Key { (*rows)[usize(index)].key.id.as_str() }) };
-        }));
-    if (footer)
-        cx::require(content.item(
-            [choices, load, style] [[vui::compose]] () {
-                return choice_footer(choices, load, style);
+    const auto node = cx::node();
+    auto       list =
+        cx::lazy_column(
+            {
+                .state            = scroll,
+                .padding          = { 0, list_padding, 0, list_padding },
+                .spacing          = mat::list_item_segment_gap(),
+                .estimated_extent = row_estimate,
             },
-            Some(cx::Key { "mix-choices-footer"_str })));
-
-    const auto node    = cx::node();
-    auto       list    = cx::lazy_column(rstd::move(content),
-                                         { .padding          = { 0, list_padding, 0, list_padding },
-                                           .spacing          = mat::list_item_segment_gap(),
-                                           .estimated_extent = row_estimate },
-                                         scroll)
-                             .reference(node)
-                             .style(NodeStyleBuilder {}.width(width).height(height).build());
+            [&](cx::LazyListScope& list) {
+                if (header)
+                    list.item({ .key = Some(cx::Key { "mix-choices-header"_str }) }, *header);
+                list.items(count,
+                           {
+                               .key =
+                                   [rows = choices.rows](Index index) {
+                                       return cx::Key { (*rows)[usize(index)].key.id.as_str() };
+                                   },
+                           },
+                           [rows        = choices.rows,
+                            enabled     = choices.enabled && ! choices.submitting,
+                            show_covers = choices.show_covers,
+                            activate,
+                            count](Index index) {
+                               return choice_row(
+                                   rows, index, count, activate, enabled, show_covers);
+                           });
+                if (footer)
+                    list.item({ .key = Some(cx::Key { "mix-choices-footer"_str }) },
+                              [choices, load, style] {
+                                  return choice_footer(choices, load, style);
+                              });
+            })
+            .reference(node)
+            .style(NodeStyleBuilder {}.width(width).height(height).build());
     const bool advance = choices.has_more && count && ! choices.loading && ! choices.submitting &&
                          ! choices.load_error;
-    return cx::Stack { page_scrollbar(rstd::move(list), node),
-                       observe_choice_end(scroll, advance, count + Index(extra), load) }
+    observe_choice_end(scroll, advance, count + Index(extra), load);
+    return page_scrollbar(rstd::move(list), node)
         .style(NodeStyleBuilder {}.width(width).height(height).hit_self(false).build());
 }
 } // namespace
@@ -219,15 +228,13 @@ export [[vui::compose]]
 auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate, cx::Action<void()> load,
                      const mat::DialogContentStyle& style,
                      const Rc<const cx::RemountContent>& header = {}) -> cx::Element {
-    const auto       scroll = *cx::require(cx::remember<cx::LazyState>([] {
-                                         return cx::LazyState {};
-                                           }).get());
+    const auto       scroll = cx::remember_lazy_state();
     Vec<cx::Element> status;
     if (choices.submitting)
         status.push(mat::linear_progress_indicator({ .label = l10n::browse::updating_mix() }));
     else if (choices.write_error) {
         auto error  = style;
-        error.color = cx::require(mat::current_theme()).colors.error;
+        error.color = mat::current_theme().colors.error;
         status.push(status_label(choices.write_error->as_str(), error));
     }
     return cx::element(ChoiceBodyLayout {},

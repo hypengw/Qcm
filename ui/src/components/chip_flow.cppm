@@ -67,7 +67,6 @@ struct ChipFlow {
 
 export auto chip_flow(Vec<cx::Element> chips, vui::Scalar width, vui::Scalar gap = 8)
     -> cx::Element {
-    return cx::element(ChipFlow { gap }, rstd::move(chips))
-        .style(vui::NodeStyleBuilder {}.width(width).hit_self(false).build());
+    return cx::element(ChipFlow { gap }, rstd::move(chips)).width(width).hit_self(false);
 }
 } // namespace qcm::vui_ui

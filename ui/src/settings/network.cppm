@@ -494,6 +494,7 @@ using Dispatch = cx::Action<void(LiveNetworkCommand)>;
 using Action   = LiveNetworkAction;
 using Route    = LiveNetworkRoute;
 
+[[vui::compose]]
 auto error_label(const LiveNetworkError& error) -> String {
     using enum LiveNetworkError::Kind;
     switch (error.kind) {
@@ -540,23 +541,27 @@ auto label(ref<str> text, const mat::Theme& theme, bool heading = false, bool er
 [[vui::compose]]
 auto icon_button(String title, mat::VectorIcon icon, Dispatch dispatch, Action action, bool enabled,
                  bool busy = false) -> cx::Element {
-    auto button = mat::icon_button(
-        title.clone(),
-        mat::ButtonSlot { [icon, busy] [[vui::compose]] (const mat::ButtonContentScope& scope) {
-            if (busy)
-                return mat::circular_progress_indicator(
-                    { .extent    = Some(Scalar(20)),
-                      .thickness = Some(Scalar(2)),
-                      .label     = l10n::settings::proxy_saving() });
-            return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-        } },
-        click(dispatch, action),
-        { .enabled = enabled });
-    return mat::tooltip_box(
-        rstd::move(button),
-        mat::TooltipContent { [title = rstd::move(title)](const mat::TooltipScope&) {
-            return mat::plain_tooltip(title.clone());
-        } });
+    auto button = mat::icon_button({
+        .label    = title.clone(),
+        .on_click = click(dispatch, action),
+        .enabled  = enabled,
+        .content =
+            [icon, busy](const mat::ButtonContentScope& scope) {
+                if (busy)
+                    return mat::circular_progress_indicator(
+                        { .extent    = Some(Scalar(20)),
+                          .thickness = Some(Scalar(2)),
+                          .label     = l10n::settings::proxy_saving() });
+                return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
+            },
+    });
+    return mat::tooltip_box({
+        .anchor = rstd::move(button),
+        .content =
+            [title = rstd::move(title)] {
+                return mat::plain_tooltip({ .label = title.clone() });
+            },
+    });
 }
 
 [[vui::compose]]
@@ -592,25 +597,29 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
                 : l10n::settings::proxy_endpoint_provider_count(proxy.endpoint.as_str(), n);
         items.push(
             mat::list_item(
-                { .headline = proxy.name.clone(),
-                  .trailing = Some(mat::ListItemSlot { [](const mat::ListItemScope& scope) {
-                      return mat::symbol(icons::chevron_right(), scope.icon_size, scope.color)
-                          .unwrap();
-                  } }),
-                  .footer   = Some(mat::ListItemSlot {
-                      [supporting = rstd::move(supporting)](const mat::ListItemScope& scope) {
-                          auto format      = scope.text_style.view();
-                          format.wrap      = TextWrap::WordOrCharacter;
-                          format.max_lines = 0;
-                          return cx::text(supporting.as_str())
-                              .format(format)
-                              .color(scope.color)
-                              .style(NodeStyleBuilder {}.hit_test_visible(false).build());
-                      } }) },
-                mat::ClickAction { [dispatch, id = proxy.id.clone()] {
-                    dispatch({ .action = Action::BeginEdit, .proxy_id = id.clone() });
-                } },
-                { .enabled = snapshot->ready, .segment = mat::list_item_segment(i, count) })
+                {
+                    .headline = proxy.name.clone(),
+                    .on_click =
+                        [dispatch, id = proxy.id.clone()] {
+                            dispatch({ .action = Action::BeginEdit, .proxy_id = id.clone() });
+                        },
+                    .enabled = snapshot->ready,
+                    .segment = mat::list_item_segment(i, count),
+                    .trailing =
+                        [](const mat::ListItemScope& scope) {
+                            return mat::symbol(icons::chevron_right(), scope.icon_size, scope.color)
+                                .unwrap();
+                        },
+                    .footer =
+                        [supporting = rstd::move(supporting)](const mat::ListItemScope& scope) {
+                            auto format      = scope.text_style.view();
+                            format.wrap      = TextWrap::WordOrCharacter;
+                            format.max_lines = 0;
+                            return scope.text(supporting.as_str())
+                                .format(format)
+                                .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+                        },
+                })
                 .key(key));
     }
     rows.push(cx::column(rstd::move(items)).gap(mat::list_item_segment_gap()));
@@ -638,26 +647,29 @@ auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapsho
                 break;
             }
         const bool checked = contains(snapshot->draft->provider_ids, id);
-        auto       marker =
-            mat::ListItemSlot { [checked, enabled] [[vui::compose]] (const mat::ListItemScope&) {
-                return mat::checkbox(checked, { .enabled = enabled });
-            } };
         rows.push(mat::toggleable_list_item(
-                      { .headline   = provider.name.clone(),
-                        .supporting = rstd::move(status),
-                        .leading    = Some(mat::ListItemSlot {
-                            [picture = provider_kind_icon(kinds, provider.type.as_str())](
-                                const mat::ListItemScope& scope) {
-                                return provider_logo(picture, 24, scope.color);
-                            } }),
-                        .trailing   = Some(rstd::move(marker)) },
-                      checked,
-                      cx::Action<void(bool)> { [dispatch, id](bool selected) {
-                          dispatch({ .action      = Action::SetProvider,
-                                     .provider_id = id,
-                                     .checked     = selected });
-                      } },
-                      { .enabled = enabled, .segment = mat::list_item_segment(i, count) })
+                      {
+                          .headline   = provider.name.clone(),
+                          .supporting = rstd::move(status),
+                          .checked    = checked,
+                          .on_change =
+                              [dispatch, id](bool selected) {
+                                  dispatch({ .action      = Action::SetProvider,
+                                             .provider_id = id,
+                                             .checked     = selected });
+                              },
+                          .enabled = enabled,
+                          .segment = mat::list_item_segment(i, count),
+                          .leading =
+                              [picture = provider_kind_icon(kinds, provider.type.as_str())](
+                                  const mat::ListItemScope& scope) {
+                                  return provider_logo(picture, 24, scope.color);
+                              },
+                          .trailing =
+                              [checked, enabled] {
+                                  return mat::checkbox({ .checked = checked, .enabled = enabled });
+                              },
+                      })
                       .key(key));
     }
     return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
@@ -676,13 +688,19 @@ auto proxy_form(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot p
                                : l10n::settings::proxy_saved_endpoint(draft.endpoint.as_str());
     return cx::Column {
         label(l10n::settings::proxy().as_str(), theme, true),
-        mat::text_field(
-            draft.name, { .label = l10n::settings::proxy_name() }, { .enabled = enabled })
+        mat::text_field({
+                            .model   = draft.name.clone(),
+                            .label   = l10n::settings::proxy_name(),
+                            .enabled = enabled,
+                        })
             .style(stretch),
-        mat::text_field(
-            draft.url,
-            { .label = l10n::settings::proxy_url(), .supporting = rstd::move(endpoint) },
-            { .enabled = enabled, .input = { .secure = true } })
+        mat::text_field({
+                            .model      = draft.url.clone(),
+                            .label      = l10n::settings::proxy_url(),
+                            .supporting = rstd::move(endpoint),
+                            .enabled    = enabled,
+                            .input      = { .secure = true },
+                        })
             .style(stretch),
         label(l10n::settings::proxy_url_help().as_str(), theme),
         label(l10n::settings::proxy_providers().as_str(), theme, true),
@@ -707,8 +725,8 @@ auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> Optio
     return Some(
         mat::ButtonSlot { [snapshot, dispatch] [[vui::compose]] (const mat::ButtonContentScope&) {
             const auto& draft     = *snapshot->draft;
-            const auto  name_read = cx::read(draft.name.value());
-            const auto  url_read  = cx::read(draft.url.value());
+            const auto  name_read = cx::snapshot(draft.name.value());
+            const auto  url_read  = cx::snapshot(draft.url.value());
             const auto  name      = *name_read.value().text.text();
             const auto  url       = *url_read.value().text.text();
             const bool  enabled   = snapshot->ready && ! snapshot->saving;
@@ -743,7 +761,7 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
     const auto route      = snapshot->route;
     const auto size       = viewport.size;
     const auto inset      = rstd::cmp::min(Scalar(16), size.width / 8);
-    const auto theme      = cx::require(mat::current_theme());
+    const auto theme      = mat::current_theme();
     const bool fit_height = viewport.fit_height;
 
     Vec<cx::Element> rows;
@@ -757,10 +775,12 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
     if (! error.is_empty()) {
         rows.push(label(error.as_str(), theme, false, true));
         if (! snapshot->loading && ! snapshot->saving)
-            rows.push(mat::button(route == Route::Network ? l10n::settings::retry()
-                                                          : l10n::settings::reload(),
-                                  click(dispatch, Action::Reload),
-                                  { .variant = mat::ButtonVariant::Outlined }));
+            rows.push(mat::button({
+                .label =
+                    route == Route::Network ? l10n::settings::retry() : l10n::settings::reload(),
+                .on_click = click(dispatch, Action::Reload),
+                .variant  = mat::ButtonVariant::Outlined,
+            }));
     }
 
     auto style = NodeStyleBuilder {}.width(size.width);
@@ -777,20 +797,19 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
 }
 } // namespace live_network
 
-export auto live_network_page(Rc<const LiveNetworkSnapshot> snapshot,
-                              ProviderStatusSnapshot providers, ProviderKinds kinds,
-                              cx::Action<void(LiveNetworkCommand)> dispatch) -> SettingsPanelPage {
+export [[vui::compose]]
+auto live_network_page(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot providers,
+                       ProviderKinds kinds, cx::Action<void(LiveNetworkCommand)> dispatch)
+    -> SettingsPanelPage {
     using namespace live_network;
     const auto route = snapshot->route;
     auto       title = route == Route::Network ? settings_title(SettingsRoute::Network)
                        : route == Route::Edit  ? l10n::settings::proxy_edit_title()
                                                : l10n::settings::proxy_add_title();
     return { rstd::move(title),
-             cx::ContentFor<SettingsPanelViewport> {
-                 [snapshot, providers, kinds, dispatch] [[vui::compose]] (
-                     SettingsPanelViewport viewport) {
-                     return network_body(snapshot, providers, kinds, viewport, dispatch);
-                 } },
+             [snapshot, providers, kinds, dispatch](SettingsPanelViewport viewport) {
+                 return network_body(snapshot, providers, kinds, viewport, dispatch);
+             },
              actions(snapshot, dispatch),
              route != Route::Network || ! snapshot->loading || bool(snapshot->proxies) };
 }

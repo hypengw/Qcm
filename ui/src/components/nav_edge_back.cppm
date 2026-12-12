@@ -289,27 +289,22 @@ struct EdgeBehavior {
 } // namespace
 
 auto nav_edge_back_decorator(const NavEdgeBack& adapter) -> cx::PageDecorator {
-    return { .wrap = cx::ContentFor<const cx::PageScope&, cx::Content> {
-                 [registration = adapter.registration_](cx::CompositionContext& context,
-                                                        const cx::PageScope&    page,
-                                                        cx::Content             inner) {
-                     if (page.phase == cx::PagePhase::Current) {
-                         cx::require(context.effect(
-                             cx::Key { 1 },
-                             { cx::Key { registration->id }, cx::Key { page.id.value } },
-                             [registration, page](cx::CommittedContext&) mutable {
-                                 const auto token = new_session();
-                                 registration.get()->current =
-                                     Some(nav_edge_detail::CurrentPage { token, page });
-                                 return cx::ComposeResult<cx::EffectLease>(
-                                     Ok(cx::EffectLease([registration, token]() mutable {
-                                         auto& current = registration.get()->current;
-                                         if (current && current->token == token) current = None();
-                                     })));
-                             }));
-                     }
-                     return inner.compose(cx::Key { 2 });
-                 } } };
+    return { .wrap = [registration = adapter.registration_](const cx::PageScope& page,
+                                                            cx::Content          inner) {
+        if (page.phase == cx::PagePhase::Current) {
+            cx::effect({ registration->id, page.id.value },
+                       [registration, page](cx::CommittedContext&) mutable {
+                           const auto token = new_session();
+                           registration.get()->current =
+                               Some(nav_edge_detail::CurrentPage { token, page });
+                           return cx::EffectLease([registration, token]() mutable {
+                               auto& current = registration.get()->current;
+                               if (current && current->token == token) current = None();
+                           });
+                       });
+        }
+        return inner();
+    } };
 }
 
 auto nav_edge_back(const NavEdgeBack& adapter, Scalar width, bool mirrored, cx::Element content,

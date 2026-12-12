@@ -83,12 +83,19 @@ struct PopupRequest {
 };
 using PopupState = cx::State<PopupRequest>;
 
-constexpr String (*sort_labels[])() {
-    l10n::browse::field_title,      l10n::browse::field_sort_title,
-    l10n::browse::field_year,       l10n::browse::field_track_count,
-    l10n::browse::field_disc_count, l10n::browse::field_publish_time,
-    l10n::browse::field_added_time
-};
+[[vui::compose]]
+auto sort_label(ArtistAlbumSort field) -> String {
+    switch (field) {
+    case ArtistAlbumSort::Title: return l10n::browse::field_title();
+    case ArtistAlbumSort::SortTitle: return l10n::browse::field_sort_title();
+    case ArtistAlbumSort::Year: return l10n::browse::field_year();
+    case ArtistAlbumSort::TrackCount: return l10n::browse::field_track_count();
+    case ArtistAlbumSort::DiscCount: return l10n::browse::field_disc_count();
+    case ArtistAlbumSort::PublishTime: return l10n::browse::field_publish_time();
+    case ArtistAlbumSort::AddedTime: return l10n::browse::field_added_time();
+    }
+    rstd::unreachable();
+}
 
 auto direction_mark(Scalar side, Color color, bool ascending) -> cx::Element {
     return mat::symbol(ascending ? icons::arrow_upward() : icons::arrow_downward(), side, color)
@@ -146,8 +153,14 @@ auto artist_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> 
     style.shape             = mat::ShapeSpec::rounded(side / 2);
     style.colors.container  = theme.colors.surface_container_highest;
     style.elevation.resting = 3;
-    return mat::card(cover_art(key, side, rstd::move(placeholder), side / 2),
-                     { .variant = mat::CardVariant::Elevated, .style = Some(style) })
+    return mat::card({
+                         .variant = mat::CardVariant::Elevated,
+                         .style   = Some(style),
+                         .content =
+                             [key, side, placeholder = rstd::move(placeholder)] {
+                                 return cover_art(key, side, placeholder, side / 2);
+                             },
+                     })
         .style(NodeStyleBuilder {}
                    .width(side)
                    .height(side)
@@ -159,7 +172,7 @@ auto artist_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> 
 [[vui::compose]]
 auto artist_profile(ArtistDetailsData artist, Scalar width, bool wide, bool compact,
                     OpenDescription open) -> cx::Element {
-    const auto theme       = cx::require(mat::current_theme());
+    const auto theme       = mat::current_theme();
     const auto inner       = rstd::cmp::max(Scalar(0), width - 2 * header_inset);
     const auto side        = rstd::cmp::min(cover_extent, inner);
     const auto text_width  = rstd::cmp::max(Scalar(0), inner - (wide ? side + profile_gap : 0));
@@ -195,29 +208,35 @@ auto artist_profile(ArtistDetailsData artist, Scalar width, bool wide, bool comp
 auto favorite_button(Option<bool> favorite, bool pending, cx::Action<void()> toggle)
     -> cx::Element {
     const auto selected = favorite && *favorite;
-    const auto label =
-        selected ? l10n::browse::remove_from_favorites : l10n::browse::add_to_favorites;
-    auto button = mat::icon_toggle_button(
-        label(),
-        mat::ButtonSlot { [selected, pending](const mat::ButtonContentScope& scope) {
-            if (pending)
-                return mat::circular_progress_indicator(
-                    { .extent    = Some(Scalar(18)),
-                      .thickness = Some(Scalar(2)),
-                      .label     = l10n::browse::saving_favorite() });
-            return mat::symbol(icons::favorite(), scope.icon_size, scope.color, selected ? 1 : 0)
-                .unwrap();
-        } },
-        selected,
-        cx::Action<void(bool)> { [toggle](bool) {
-            toggle();
-        } },
-        { .enabled = favorite.is_some() && ! pending });
-    return mat::tooltip_box(
-        rstd::move(button),
-        mat::TooltipContent { [label] [[vui::compose]] (const mat::TooltipScope&) {
-            return mat::plain_tooltip(label());
-        } });
+    auto       label =
+        selected ? l10n::browse::remove_from_favorites() : l10n::browse::add_to_favorites();
+    auto button = mat::icon_toggle_button({
+        .label   = label.clone(),
+        .checked = selected,
+        .on_change =
+            [toggle](bool) {
+                toggle();
+            },
+        .enabled = favorite.is_some() && ! pending,
+        .content =
+            [selected, pending](const mat::ButtonContentScope& scope) {
+                if (pending)
+                    return mat::circular_progress_indicator(
+                        { .extent    = Some(Scalar(18)),
+                          .thickness = Some(Scalar(2)),
+                          .label     = l10n::browse::saving_favorite() });
+                return mat::symbol(
+                           icons::favorite(), scope.icon_size, scope.color, selected ? 1 : 0)
+                    .unwrap();
+            },
+    });
+    return mat::tooltip_box({
+        .anchor = rstd::move(button),
+        .content =
+            [label = rstd::move(label)] {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
+    });
 }
 
 [[vui::compose]]
@@ -225,7 +244,7 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
                     ArtistDetailsData artist, PopupState popup, cx::NodeRef sort_anchor,
                     cx::NodeRef display_anchor, cx::Action<void()> toggle, bool pending)
     -> cx::Element {
-    const auto button       = mat::icon_button_style(cx::require(mat::current_theme()));
+    const auto button       = mat::icon_button_style(mat::current_theme());
     const auto button_width = rstd::cmp::max(button.minimum_width, button.minimum_interactive_size);
     const auto row_height =
         rstd::cmp::max(button.container_height, button.minimum_interactive_size);
@@ -235,33 +254,43 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
     const auto sort_width    = stack_toolbar ? width : width - actions_width - toolbar_gap;
     auto       order_chip =
         mat::assist_chip(
-            { .label    = sort_labels[static_cast<unsigned>(order.sort)](),
-              .trailing = Some(mat::ChipSlot {
-                  [ascending = order.ascending](const mat::ChipContentScope& scope) {
-                      return direction_mark(scope.icon_size, scope.color, ascending);
-                  } }) },
-            open_popup(popup, ArtistPopup::Sort, Some(cx::NodeRef(sort_anchor))),
-            { .content_padding = Some(Insets { 8, 0, 8, 0 }), .spacing = Some(Scalar(4)) })
+            {
+                .label    = sort_label(order.sort),
+                .on_click = open_popup(popup, ArtistPopup::Sort, Some(cx::NodeRef(sort_anchor))),
+                .content_padding = Some(Insets { 8, 0, 8, 0 }),
+                .spacing         = Some(Scalar(4)),
+                .trailing =
+                    [ascending = order.ascending](const mat::ChipContentScope& scope) {
+                        return direction_mark(scope.icon_size, scope.color, ascending);
+                    },
+            })
             .reference(sort_anchor)
             .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
     auto sort_slot = cx::Stack { rstd::move(order_chip) }.style(
         NodeStyleBuilder {}.width(sort_width).height(row_height).hit_self(false).build());
-    auto layout =
-        mat::icon_button(l10n::browse::display_mode(),
-                         mat::ButtonSlot { [icon = library_display_icon(display.layout)](
-                                               const mat::ButtonContentScope& scope) {
-                             return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-                         } },
-                         open_popup(popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))))
-            .reference(display_anchor);
+    auto layout = mat::icon_button(
+                      {
+                          .label    = l10n::browse::display_mode(),
+                          .on_click = open_popup(
+                              popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))),
+                          .content =
+                              [icon = library_display_icon(display.layout)](
+                                  const mat::ButtonContentScope& scope) {
+                                  return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
+                              },
+                      })
+                      .reference(display_anchor);
     auto actions =
         cx::native(stack_actions ? LayoutKind::Column : LayoutKind::Row,
                    cx::elements({
-                       mat::tooltip_box(
-                           rstd::move(layout),
-                           mat::TooltipContent { [] [[vui::compose]] (const mat::TooltipScope&) {
-                               return mat::plain_tooltip(l10n::browse::change_display_mode());
-                           } }),
+                       mat::tooltip_box({
+                           .anchor = rstd::move(layout),
+                           .content =
+                               [] {
+                                   return mat::plain_tooltip(
+                                       { .label = l10n::browse::change_display_mode() });
+                               },
+                       }),
                        favorite_button(artist->favorite, pending, toggle),
                    }))
             .style(NodeStyleBuilder {}
@@ -288,23 +317,31 @@ auto artist_sort_menu(ArtistAlbumOrder order, SortAlbums sort, PopupState popup)
     for (Index i {}; i < 7; ++i) {
         const auto                 field   = static_cast<ArtistAlbumSort>(i);
         const bool                 current = field == order.sort;
-        mat::DropdownMenuItemSlots slots { .label = sort_labels[i]() };
-        slots.leading = Some(mat::ButtonSlot { [current, ascending = order.ascending](
-                                                   const mat::ButtonContentScope& scope) {
-            if (current) return direction_mark(scope.icon_size, scope.color, ascending);
-            return cx::native(LayoutKind::Leaf)
-                .style(NodeStyleBuilder {}.width(scope.icon_size).height(scope.icon_size).build());
-        } });
-        items.push(mat::dropdown_menu_item(
-                       rstd::move(slots),
-                       mat::ClickAction { [current, order, field, sort, popup] {
-                           if (close_popup(popup, ArtistPopup::Sort))
-                               sort({ field, current ? ! order.ascending : order.ascending });
-                       } },
-                       { .position = { i, 7 } })
-                       .key(cx::Key { Serial(i) }));
+        items.push(
+            mat::dropdown_menu_item(
+                {
+                    .label = sort_label(field),
+                    .on_click =
+                        [current, order, field, sort, popup] {
+                            if (close_popup(popup, ArtistPopup::Sort))
+                                sort({ field, current ? ! order.ascending : order.ascending });
+                        },
+                    .position = { i, 7 },
+                    .leading =
+                        [current,
+                         ascending = order.ascending](const mat::ButtonContentScope& scope) {
+                            if (current)
+                                return direction_mark(scope.icon_size, scope.color, ascending);
+                            return cx::native(LayoutKind::Leaf)
+                                .style(NodeStyleBuilder {}
+                                           .width(scope.icon_size)
+                                           .height(scope.icon_size)
+                                           .build());
+                        },
+                })
+                .key(cx::Key { Serial(i) }));
     }
-    return mat::dropdown_menu_group(rstd::move(items));
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
 }
 
 [[vui::compose]]
@@ -341,9 +378,9 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                    cx::Action<void()> toggle_favorite, bool favorite_pending,
                    AlbumLibraryFooter footer, RetryAlbumAppend retry, vui::Size size, bool compact,
                    OpenDescription description, MediaFocusTarget focus = {}) -> cx::Element {
-    const auto page_margins = cx::read(page_context).value().value.margins();
+    const auto page_margins = cx::read(page_context).value.margins();
     const auto popup        = cx::state(PopupRequest {});
-    const auto active       = cx::read(popup.value()).value();
+    const auto active       = popup.get();
     auto       options      = AlbumLibraryOptions {
         .mode =
             display.layout == LibraryLayout::List ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
@@ -396,7 +433,7 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                     });
             }
         };
-        const auto theme = cx::require(mat::current_theme());
+        const auto theme = mat::current_theme();
         options.detail_header =
             rstd::rc::make_rc<AlbumLibraryOptions::DetailHeader>(
                 rstd::move(profile), rstd::move(controls), detail_pane_decoration(theme, compact))
@@ -406,23 +443,28 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
     Vec<cx::Element> overlays;
     if (active && active->anchor && active->anchor->id().is_ok()) {
         if (active->kind == ArtistPopup::Sort)
-            overlays.push(mat::dropdown_menu(true,
-                                             *active->anchor,
-                                             cx::Content { [order, sort, popup] [[vui::compose]] {
-                                                 return artist_sort_menu(order, sort, popup);
-                                             } },
-                                             dismiss_request(popup, ArtistPopup::Sort)));
+            overlays.push(mat::dropdown_menu({
+                .expanded           = true,
+                .anchor             = *active->anchor,
+                .on_dismiss_request = dismiss_request(popup, ArtistPopup::Sort),
+                .content =
+                    [order, sort, popup] {
+                        return artist_sort_menu(order, sort, popup);
+                    },
+            }));
         else
-            overlays.push(
-                mat::dropdown_menu(true,
-                                   *active->anchor,
-                                   cx::Content { [display, change_display, popup] [[vui::compose]] {
-                                       return library_display_menu(
-                                           display, change_display, cx::Action<bool()> { [popup] {
-                                               return close_popup(popup, ArtistPopup::Display);
-                                           } });
-                                   } },
-                                   dismiss_request(popup, ArtistPopup::Display)));
+            overlays.push(mat::dropdown_menu({
+                .expanded           = true,
+                .anchor             = *active->anchor,
+                .on_dismiss_request = dismiss_request(popup, ArtistPopup::Display),
+                .content =
+                    [display, change_display, popup] {
+                        return library_display_menu(
+                            display, change_display, cx::Action<bool()> { [popup] {
+                                return close_popup(popup, ArtistPopup::Display);
+                            } });
+                    },
+            }));
     }
     return cx::window_popup_host(album_library(rstd::move(albums), scroll, open, size, options),
                                  rstd::move(overlays));

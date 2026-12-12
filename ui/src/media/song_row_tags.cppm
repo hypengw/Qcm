@@ -154,11 +154,8 @@ auto uppercase_tag(ref<str> text) -> String {
 
 auto song_label(ref<str> text, TextFormat format, Color color, Option<Color> outline)
     -> cx::Element {
-    auto label = cx::text(text)
-                     .format(format)
-                     .color(color)
-                     .style(NodeStyleBuilder {}.hit_test_visible(false).build())
-                     .behavior(SongLabelFrame { outline });
+    auto label = cx::text(text).format(format).color(color).hit_test_visible(false).behavior(
+        SongLabelFrame { outline });
     return cx::with_semantics(rstd::move(label),
                               { .role = SemanticsRole::Text, .label = String::make(text) });
 }
@@ -190,7 +187,6 @@ export auto song_row_tags(ref<str> subtitle, slice<rstd::string::SmallStr> tags,
         children.push(song_label(subtitle, format, scope.color, None<Color>()));
     }
 
-    return cx::element(SongSupportingLayout {}, rstd::move(children))
-        .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+    return cx::element(SongSupportingLayout {}, rstd::move(children)).hit_test_visible(false);
 }
 } // namespace qcm::vui_ui
