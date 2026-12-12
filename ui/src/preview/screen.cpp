@@ -601,7 +601,7 @@ constexpr PlaybackIcons playback_icons {
     .mute         = icons::volume_off,
     .volume_down  = icons::volume_down,
     .volume_up    = icons::volume_up,
-    .sequential   = icons::arrow_forward,
+    .sequential   = icons::trending_flat,
     .repeat_queue = icons::repeat,
     .repeat_track = icons::repeat_one,
     .shuffle      = icons::shuffle,
