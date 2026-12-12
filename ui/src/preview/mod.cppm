@@ -463,12 +463,12 @@ struct MediaWrites {
 };
 
 class MediaWriter {
-    using Completion = vui::compose::Action<void(MediaWriteError)>;
+    using Completion = vui::compose::OptionalAction<void(MediaWriteError)>;
 
     vui::state::Cell<MediaWrites>  state_;
     LibraryData                    library_;
     rstd::rc::Rc<const MediaWrite> rendered_;
-    Option<Completion>             completion_;
+    Completion                     completion_;
 
 public:
     MediaWriter(vui::state::Cell<MediaWrites> state, LibraryData library)
@@ -476,7 +476,7 @@ public:
 
     auto value() const -> vui::state::Value<MediaWrites> { return state_.value(); }
 
-    void submit(MediaWrite request, Option<Completion> completion = {}) {
+    void submit(MediaWrite request, Completion completion = {}) {
         const auto current = vui::state::read(value());
         if (! current || current->value().status == MediaWriteStatus::Pending) return;
         auto next    = current->value();
@@ -508,7 +508,7 @@ public:
                                                           : MediaWriteStatus::Failed;
         const auto error = next.error;
         if (state_.set(rstd::move(next)).is_err()) return false;
-        auto completion = rstd::exchange(completion_, Option<Completion> {});
+        auto completion = rstd::exchange(completion_, Completion {});
         if (completion) (*completion)(error);
         return true;
     }

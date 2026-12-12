@@ -86,6 +86,6 @@ export auto main_chrome_layout(vui::Size size, Option<cx::Element> rail, cx::Ele
     if (has_rail) children.push(rstd::move(rail).unwrap());
     children.push(rstd::move(body));
     return cx::element(MainChromeLayout { size, navigation_height, has_rail }, rstd::move(children))
-        .style(vui::NodeStyleBuilder {}.hit_self(false).build());
+        .hit_self(false);
 }
 } // namespace qcm::vui_ui

@@ -37,11 +37,11 @@ struct LyricsError {
 struct LyricsFeedback {
     bool                         loading {};
     Rc<const LyricsError>        error;
-    Rc<const cx::Action<void()>> retry;
+    cx::OptionalAction<void()>   retry;
 };
 
 [[vui::compose]]
 auto lyrics_pane(LyricsData lyrics, vui::compose::Key entry, Scalar position, Size size,
-                 bool visible, Option<Action<void(Scalar)>> seek, LyricsFeedback feedback = {},
+                 bool visible, OptionalAction<void(Scalar)> seek, LyricsFeedback feedback = {},
                  bool playback_busy = false) -> Element;
 } // namespace qcm::vui_ui

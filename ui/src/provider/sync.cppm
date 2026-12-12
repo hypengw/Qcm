@@ -48,19 +48,19 @@ auto status_text(ref<str> text, const mat::Theme& theme, mat::TypographyRole rol
                  Scalar width, Alignment horizontal = Alignment::Start) -> cx::Element {
     auto format = theme.typography.get(role).format();
     format.wrap = TextWrap::WordOrCharacter;
-    auto label  = cx::text(text).format(format).color(color).style(NodeStyleBuilder {}
-                                                                       .width(width)
-                                                                       .horizontal(horizontal)
-                                                                       .vertical(Alignment::Center)
-                                                                       .hit_test_visible(false)
-                                                                       .build());
+    auto label  = cx::text(text)
+                      .format(format)
+                      .color(color)
+                      .width(width)
+                      .align_x(horizontal)
+                      .align_y(Alignment::Center)
+                      .hit_test_visible(false);
     return cx::with_semantics(rstd::move(label),
                               { .role = SemanticsRole::Text, .label = String::make(text) });
 }
 
 auto vertical_space(Scalar height) -> cx::Element {
-    return cx::native(LayoutKind::Leaf)
-        .style(NodeStyleBuilder {}.height(height).hit_test_visible(false).build());
+    return cx::native(LayoutKind::Leaf).height(height).hit_test_visible(false);
 }
 
 struct SyncCountsSurface {
@@ -107,11 +107,9 @@ auto sync_counts(ProviderStatusSnapshot providers, Index index, Scalar width) ->
                                                           theme.colors.on_primary,
                                                           width - 2 * inset,
                                                           Alignment::Center) }
-                               .style(NodeStyleBuilder {}
-                                          .width(width)
-                                          .padding(min(Scalar(4), inset))
-                                          .hit_self(false)
-                                          .build())
+                               .width(width)
+                               .padding(min(Scalar(4), inset))
+                               .hit_self(false)
                                .behavior(SyncCountsSurface { theme.colors.primary });
                        },
                })
@@ -198,12 +196,10 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
                            theme.colors.on_surface,
                            inline_logo ? title_width - logo_extent - header_gap : title_width));
     auto title_layout = (inline_logo ? cx::row(rstd::move(title)) : cx::column(rstd::move(title)))
-                            .style(NodeStyleBuilder {}
-                                       .width(title_width)
-                                       .gap(header_gap)
-                                       .vertical(Alignment::Center)
-                                       .hit_self(false)
-                                       .build());
+                            .width(title_width)
+                            .gap(header_gap)
+                            .align_y(Alignment::Center)
+                            .hit_self(false);
 
     Vec<cx::Element> header;
     header.push(rstd::move(title_layout));
@@ -211,25 +207,25 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
         sync_button(provider.id, provider.syncing || provider.sync_pending, button_width, sync));
 
     Vec<cx::Element> content;
-    content.push(
-        (inline_button ? cx::row(rstd::move(header)) : cx::column(rstd::move(header)))
-            .style(NodeStyleBuilder {}.width(inner).gap(header_gap).hit_self(false).build())
-            .key(cx::Key { "provider-header"_str }));
+    content.push((inline_button ? cx::row(rstd::move(header)) : cx::column(rstd::move(header)))
+                     .width(inner)
+                     .gap(header_gap)
+                     .hit_self(false)
+                     .key(cx::Key { "provider-header"_str }));
 
     if (! provider.syncing && ! provider.error.is_empty()) {
         constexpr Scalar icon_size = 16;
         content.push(cx::Row { mat::symbol(icons::info(), icon_size, theme.colors.error)
                                    .unwrap()
-                                   .style(NodeStyleBuilder {}
-                                              .vertical(Alignment::Center)
-                                              .hit_test_visible(false)
-                                              .build()),
+                                   .align_y(Alignment::Center)
+                                   .hit_test_visible(false),
                                status_text(issue_label(provider.error).as_str(),
                                            theme,
                                            mat::TypographyRole::BodyMedium,
                                            theme.colors.error,
                                            max(Scalar(0), inner - icon_size - 8)) }
-                         .style(NodeStyleBuilder {}.gap(8).hit_self(false).build())
+                         .gap(8)
+                         .hit_self(false)
                          .key(cx::Key { "provider-error"_str }));
     }
     if (! provider.libraries.is_empty())
@@ -237,12 +233,10 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
                          .key(cx::Key { "provider-libraries"_str }));
 
     auto body = cx::column(rstd::move(content))
-                    .style(NodeStyleBuilder {}
-                               .width(inner)
-                               .horizontal(Alignment::Center)
-                               .gap(4)
-                               .hit_self(false)
-                               .build());
+                    .width(inner)
+                    .align_x(Alignment::Center)
+                    .gap(4)
+                    .hit_self(false);
     return cx::Column { sync_counts(providers, index, width),
                         vertical_space(provider.syncing ? Scalar(8) : card_padding),
                         rstd::move(body),
@@ -259,31 +253,35 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
 auto provider_list(ProviderStatusSnapshot providers, ProviderKinds kinds, Size size,
                    cx::LazyState scroll, cx::Action<void(i64)> sync,
                    cx::Action<void(i64, bool)> toggle_library) -> cx::Element {
-    auto       content  = cx::lazy_content([&](cx::LazyListScope& list) {
-        if (! providers || providers->is_empty()) return;
-        const auto width = max(Scalar(0), size.width - 2 * list_margin);
-        list.items(Index(providers->len().to_primitive()),
-                   { .key =
-                         [providers](Index i) {
-                             return cx::Key { Serial((*providers)[usize(i)].id.to_primitive()) };
-                         },
-                     .content_type =
-                         [](Index) {
-                             return cx::Key { "provider-card"_str };
-                         } },
-                   [providers, kinds, width, sync, toggle_library](Index i) {
-                       return provider_card(providers, kinds, i, width, sync, toggle_library);
-                   });
-    });
+    const auto width   = max(Scalar(0), size.width - 2 * list_margin);
+    auto       content = cx::remember_lazy_content(
+        { cx::by_identity(providers), cx::by_identity(kinds), width, sync, toggle_library },
+        [&](cx::LazyListScope& list) {
+            if (! providers || providers->is_empty()) return;
+            list.items(
+                Index(providers->len().to_primitive()),
+                { .key =
+                      [providers](Index i) {
+                          return cx::Key { Serial((*providers)[usize(i)].id.to_primitive()) };
+                      },
+                  .content_type =
+                      [](Index) {
+                          return cx::Key { "provider-card"_str };
+                      } },
+                [providers, kinds, width, sync, toggle_library](Index i) {
+                    return provider_card(providers, kinds, i, width, sync, toggle_library);
+                });
+        });
     const auto viewport = cx::node();
-    auto       list = cx::lazy_column({ .state            = rstd::move(scroll),
-                                        .padding          = { list_margin, 8, list_margin, 8 },
-                                        .spacing          = 8,
-                                        .estimated_extent = 120 },
-                                      rstd::move(content))
-                          .style(NodeStyleBuilder {}.width(size.width).height(size.height).build())
-                          .key(cx::Key { "provider-sync-list"_str })
-                          .reference(viewport);
+    auto       list     = cx::lazy_column({ .state            = rstd::move(scroll),
+                                            .padding          = { list_margin, 8, list_margin, 8 },
+                                            .spacing          = 8,
+                                            .estimated_extent = 120 },
+                                          rstd::move(content))
+                              .width(size.width)
+                              .height(size.height)
+                              .key(cx::Key { "provider-sync-list"_str })
+                              .reference(viewport);
     return page_scrollbar(rstd::move(list), viewport);
 }
 

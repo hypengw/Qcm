@@ -96,9 +96,9 @@ auto issue_label(const ProviderAdminIssue& issue) -> String {
 }
 
 auto admin_click(AdminDispatch dispatch, ProviderAdminCommand command) -> mat::ClickAction {
-    return mat::ClickAction { [dispatch, command] {
+    return [dispatch, command] {
         dispatch(command);
-    } };
+    };
 }
 
 auto admin_text(ref<str> text, const mat::Theme& theme,
@@ -110,10 +110,12 @@ auto admin_text(ref<str> text, const mat::Theme& theme,
     auto color = error                                     ? theme.colors.error
                  : role == mat::TypographyRole::BodyMedium ? theme.colors.on_surface_variant
                                                            : theme.colors.on_surface;
-    return cx::with_semantics(
-        cx::text(text).format(format).color(color).style(
-            NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build()),
-        { .role = SemanticsRole::Text, .label = String::make(text) });
+    return cx::with_semantics(cx::text(text)
+                                  .format(format)
+                                  .color(color)
+                                  .align_x(Alignment::Stretch)
+                                  .hit_test_visible(false),
+                              { .role = SemanticsRole::Text, .label = String::make(text) });
 }
 
 auto row_icon(mat::VectorIcon icon) -> mat::ListItemSlot {
@@ -152,8 +154,8 @@ auto admin_button(String label, AdminDispatch dispatch, ProviderAdminAction acti
 }
 
 [[vui::compose]]
-auto settings_main(cx::Action<void(SettingsRoute)> open_category,
-                   const Option<mat::ClickAction>& manage, bool backend_available) -> cx::Element {
+auto settings_main(cx::Action<void(SettingsRoute)> open_category, cx::OptionalAction<void()> manage,
+                   bool backend_available) -> cx::Element {
     const auto theme        = mat::current_theme();
     auto       colors       = mat::list_item_colors(theme, true);
     colors.normal.container = theme.colors.surface_container;
@@ -364,8 +366,9 @@ auto qr_panel(AdminForm owner, Scalar width, const mat::Theme& theme) -> cx::Ele
                                      .vertical(Alignment::Center)
                                      .build())
                     : provider_qr_code(qr.url.as_str(), side);
-    auto panel = cx::Stack { rstd::move(tile) }.style(
-        NodeStyleBuilder {}.width(extent).height(extent).padding(padding).hit_self(false).build());
+    auto panel =
+        cx::Stack { rstd::move(tile) }.width(extent).height(extent).padding(padding).hit_self(
+            false);
 
     auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
     style.shape             = mat::ShapeSpec::rounded(12);
@@ -437,8 +440,7 @@ auto qr_auth(AdminForm owner, AdminDispatch dispatch, bool enabled, bool editing
     }
     }
     auto column = cx::column(rstd::move(rows));
-    return editing ? rstd::move(column).style(NodeStyleBuilder {}.width(width).gap(12).build())
-                   : rstd::move(column).gap(8);
+    return editing ? rstd::move(column).width(width).gap(12) : rstd::move(column).gap(8);
 }
 
 auto field_label(const ProviderAdminFieldView& field) -> ref<str> {
@@ -456,8 +458,7 @@ auto field_caption(ref<str> value, mat::ListItemScope scope, Index lines = 0) ->
     auto format      = scope.text_style.view();
     format.wrap      = TextWrap::WordOrCharacter;
     format.max_lines = lines;
-    return scope.text(value).format(format).style(
-        NodeStyleBuilder {}.hit_test_visible(false).build());
+    return scope.text(value).format(format).hit_test_visible(false);
 }
 
 auto field_footer(AdminForm form, Index index, Color error_color) -> mat::OptionalListItemSlot {
@@ -643,14 +644,14 @@ auto provider_form_heading(const ProviderAdminFormView& form, Scalar width, cons
     auto name = cx::with_semantics(cx::text(form.type.as_str())
                                        .format(format)
                                        .color(theme.colors.on_surface)
-                                       .style(NodeStyleBuilder {}
-                                                  .max_width(width - side - gap)
-                                                  .vertical(Alignment::Center)
-                                                  .hit_test_visible(false)
-                                                  .build()),
+                                       .max_width(width - side - gap)
+                                       .align_y(Alignment::Center)
+                                       .hit_test_visible(false),
                                    { .role = SemanticsRole::Text, .label = form.type.clone() });
     return cx::Row { provider_logo(form.icon, side, theme.colors.on_surface), rstd::move(name) }
-        .style(NodeStyleBuilder {}.gap(gap).horizontal(Alignment::Center).hit_self(false).build());
+        .gap(gap)
+        .align_x(Alignment::Center)
+        .hit_self(false);
 }
 
 auto provider_section_title(ref<str> title, Scalar width, const mat::Theme& theme) -> cx::Element {
@@ -768,27 +769,26 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                 .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
     }
     auto column = cx::column(rstd::move(rows));
-    return editing ? rstd::move(column).style(
-                         NodeStyleBuilder {}.width(width).gap(12).horizontal(Alignment::Center).build())
+    return editing ? rstd::move(column).width(width).gap(12).align_x(Alignment::Center)
                    : rstd::move(column).gap(12);
 }
 
 auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch dispatch)
-    -> Option<mat::ButtonSlot> {
+    -> mat::OptionalButtonSlot {
     const auto busy = snapshot.busy;
     if (snapshot.route == ProviderAdminRoute::Manage) {
-        return Some(
-            mat::ButtonSlot { [dispatch, busy] [[vui::compose]] (const mat::ButtonContentScope&) {
+        return
+            [dispatch, busy](const mat::ButtonContentScope&) {
                 return admin_icon_button(l10n::provider::add_provider(),
                                          icons::add(),
                                          admin_click(dispatch, { Add }),
                                          ! busy);
-            } });
+            };
     }
     if (snapshot.route == ProviderAdminRoute::Edit && snapshot.form) {
         const bool ready = snapshot.form->settings_ready;
-        return Some(mat::ButtonSlot {
-            [dispatch, busy, ready] [[vui::compose]] (const mat::ButtonContentScope&) {
+        return
+            [dispatch, busy, ready](const mat::ButtonContentScope&) {
                 return cx::Row { admin_icon_button(l10n::provider::reset_changes(),
                                                    icons::restart_alt(),
                                                    admin_click(dispatch, { Reset }),
@@ -797,7 +797,7 @@ auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch
                                                    icons::save(),
                                                    admin_click(dispatch, { Save }),
                                                    ! busy && ready) };
-            } });
+            };
     }
     return {};
 }
@@ -819,7 +819,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
     switch (route) {
     case ProviderAdminRoute::Closed: break;
     case ProviderAdminRoute::Main:
-        rows.push(settings_main(open_category, Some(admin_click(dispatch, { Manage })), true));
+        rows.push(settings_main(open_category, admin_click(dispatch, { Manage }), true));
         break;
     case ProviderAdminRoute::Manage:
         rows.push(provider_rows(providers, snapshot->kinds, dispatch, snapshot->busy, theme));
@@ -853,8 +853,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
         style.height(size.height);
     auto layers = cx::elements(
         { cx::scroll_view(
-              cx::column(rstd::move(rows))
-                  .style(NodeStyleBuilder {}.width(size.width).padding(inset).gap(12).build()),
+              cx::column(rstd::move(rows)).width(size.width).padding(inset).gap(12),
               { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
               .reference(viewport.scroll)
               .style(style.build()) });
@@ -863,7 +862,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
             mat::linear_progress_indicator({ .extent = Some(Scalar(size.width)),
                                              .label  = l10n::provider::request_in_progress() }));
     }
-    return cx::stack(rstd::move(layers)).style(NodeStyleBuilder {}.hit_self(false).build());
+    return cx::stack(rstd::move(layers)).hit_self(false);
 }
 
 struct WelcomeContentLayout {
@@ -972,11 +971,9 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
         layers.push(cx::Stack {
             mat::circular_progress_indicator(
                 { .extent = Some(Scalar(32)), .label = l10n::provider::loading_providers() }) }
-                        .style(NodeStyleBuilder {}
-                                   .horizontal(Alignment::Center)
-                                   .vertical(Alignment::Center)
-                                   .hit_self(false)
-                                   .build()));
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .hit_self(false));
     } else if (scroll_height > 0) {
         auto             group = cx::group(source);
         Vec<cx::Element> rows;
@@ -1004,14 +1001,13 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
         }
         auto content = cx::element(WelcomeContentLayout { width, height, scroll_height, ! setup },
                                    rstd::move(rows))
-                           .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
-        auto body = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
-                        .style(NodeStyleBuilder {}
-                                   .width(width)
-                                   .height(scroll_height)
-                                   .horizontal(Alignment::Center)
-                                   .vertical(Alignment::Start)
-                                   .build());
+                           .width(width)
+                           .hit_self(false);
+        auto body    = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
+                           .width(width)
+                           .height(scroll_height)
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Start);
         if (setup) {
             const auto scroll = cx::node();
             body              = page_scrollbar(rstd::move(body).reference(scroll), scroll);
@@ -1022,47 +1018,38 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
                 mat::linear_progress_indicator({ .extent = Some(Scalar(viewport.width)),
                                                  .label = l10n::provider::request_in_progress() }));
     }
-    page.push(
-        cx::stack(rstd::move(layers))
-            .style(
-                NodeStyleBuilder {}.width(viewport.width).height(height).hit_self(false).build()));
+    page.push(cx::stack(rstd::move(layers)).width(viewport.width).height(height).hit_self(false));
 
     auto current = cx::column(rstd::move(page))
                        .key(source)
-                       .style(NodeStyleBuilder {}
-                                  .width(viewport.width)
-                                  .height(viewport.height)
-                                  .hit_self(false)
-                                  .build());
-    auto pages = cx::animated_content(source,
-                                      cx::Content { [content = rstd::move(current)] { return content; } },
-                                      { .transition = Some(page_replacement_motion()) })
-                     .key(cx::Key { "welcome-page-change"_str });
-    return cx::Stack {
-        rstd::move(pages),
-        cx::Stack { admin_icon_button(settings_title(SettingsRoute::Main), icons::settings(),
-                                      open_settings) }.style(
-            NodeStyleBuilder {}
-                .horizontal(Alignment::Start)
-                .vertical(Alignment::End)
-                .padding(margin)
-                .hit_self(false)
-                .build())
-    }
-        .style(NodeStyleBuilder {}
-                   .width(viewport.width)
-                   .height(viewport.height)
-                   .background(theme.colors.surface)
-                   .build());
+                       .width(viewport.width)
+                       .height(viewport.height)
+                       .hit_self(false);
+    auto pages   = cx::animated_content(source,
+                                        [content = rstd::move(current)] {
+                                          return content;
+                                        },
+                                        { .transition = Some(page_replacement_motion()) })
+                       .key(cx::Key { "welcome-page-change"_str });
+    return cx::Stack { rstd::move(pages),
+                       cx::Stack { admin_icon_button(settings_title(SettingsRoute::Main),
+                                                     icons::settings(),
+                                                     open_settings) }
+                           .align_x(Alignment::Start)
+                           .align_y(Alignment::End)
+                           .padding(margin)
+                           .hit_self(false) }
+        .width(viewport.width)
+        .height(viewport.height)
+        .background(theme.colors.surface);
 }
 
 [[vui::compose]]
 auto startup_settings_page(cx::Action<void(SettingsRoute)> open_category,
-                           const Option<mat::ClickAction>& manage, bool backend_available)
+                           cx::OptionalAction<void()> manage, bool backend_available)
     -> SettingsPanelPage {
     return { settings_title(SettingsRoute::Main),
-             [open_category, manage = manage.clone(), backend_available](
-                 SettingsPanelViewport viewport) {
+             [open_category, manage, backend_available](SettingsPanelViewport viewport) {
                  return settings_scroll(SettingsRoute::Main,
                                         settings_main(open_category, manage, backend_available),
                                         viewport.size,

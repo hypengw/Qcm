@@ -88,27 +88,20 @@ auto radio_section(RadioCards radio, ActivateRadio activate, vui::Scalar width, 
     auto heading             = cx::text(l10n::browse::radio().as_str())
                                    .format(format)
                                    .color(theme.colors.on_surface)
-                                   .style(NodeStyleBuilder {}
-                                              .height(32)
-                                              .horizontal(Alignment::Stretch)
-                                              .hit_test_visible(false)
-                                              .build());
+                                   .height(32)
+                                   .align_x(Alignment::Stretch)
+                                   .hit_test_visible(false);
     auto rows    = cx::Column { radio_row(RadioKind::Personal, radio, activate, show_icon),
                                 radio_row(RadioKind::Similar, radio, activate, show_icon) }
-                       .style(NodeStyleBuilder {}
-                                  .horizontal(Alignment::Stretch)
-                                  .gap(mat::list_item_segment_gap())
-                                  .hit_self(false)
-                                  .build());
-    auto section = cx::with_semantics(cx::Column { rstd::move(heading), rstd::move(rows) }.style(
-                                          NodeStyleBuilder {}
-                                              .width(inner_width)
-                                              .horizontal(Alignment::Center)
-                                              .gap(8)
-                                              .hit_self(false)
-                                              .build()),
+                       .align_x(Alignment::Stretch)
+                       .gap(mat::list_item_segment_gap())
+                       .hit_self(false);
+    auto section = cx::with_semantics(cx::Column { rstd::move(heading), rstd::move(rows) }
+                                          .width(inner_width)
+                                          .align_x(Alignment::Center)
+                                          .gap(8)
+                                          .hit_self(false),
                                       { .label = l10n::browse::radio() });
-    return cx::Stack { rstd::move(section) }.style(
-        NodeStyleBuilder {}.width(width).hit_self(false).build());
+    return cx::Stack { rstd::move(section) }.width(width).hit_self(false);
 }
 } // namespace qcm::vui_ui

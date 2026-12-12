@@ -162,8 +162,7 @@ auto project_link(ProjectLink link, String label, mat::ButtonSlot icon) -> cx::E
 }
 
 auto space(Scalar height) -> cx::Element {
-    return cx::native(LayoutKind::Leaf)
-        .style(NodeStyleBuilder {}.height(height).hit_test_visible(false).build());
+    return cx::native(LayoutKind::Leaf).height(height).hit_test_visible(false);
 }
 
 auto about_text(ref<str> value, const mat::Theme& theme, mat::TypographyRole role,
@@ -174,7 +173,7 @@ auto about_text(ref<str> value, const mat::Theme& theme, mat::TypographyRole rol
     return cx::text(value)
         .format(format)
         .color(theme.colors.on_surface.opacity(opacity))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch);
 }
 } // namespace
 
@@ -200,7 +199,7 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
     rows.push(cx::Column { space(8).key(cx::Key { "before-summary"_str }),
                            about_text(window_text::summary().as_str(), theme, Role::BodyLarge),
                            space(8).key(cx::Key { "after-summary"_str }) }
-                  .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
+                  .align_x(Alignment::Stretch));
     rows.push(
         project_link(ProjectLink::Website, window_text::project_website(), link_icon<globe_icon>())
             .key(cx::Key { "website"_str }));
@@ -209,15 +208,13 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
 
     const auto inset   = rstd::cmp::min(Scalar(24), body.width / 4);
     auto       column  = cx::column(rstd::move(rows))
-                             .style(NodeStyleBuilder {}
-                                        .width(body.width - 2 * inset)
-                                        .horizontal(Alignment::Center)
-                                        .gap(8)
-                                        .build());
+                             .width(body.width - 2 * inset)
+                             .align_x(Alignment::Center)
+                             .gap(8);
     auto       content = cx::Column { space(4).key(cx::Key { "content-top"_str }),
                                       rstd::move(column),
                                       space(4).key(cx::Key { "content-bottom"_str }) }
-                             .style(NodeStyleBuilder {}.width(body.width).build());
+                             .width(body.width);
     auto       style   = NodeStyleBuilder {}.width(body.width);
     if (fit_height)
         style.max_height(body.height - bottom);

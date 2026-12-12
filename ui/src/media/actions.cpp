@@ -51,23 +51,23 @@ struct ActionPopup {
 using PopupState = cx::State<ActionPopup>;
 
 auto make_mount(PopupState popup, SongRowHandle song_rows) -> MediaActionsMount {
-    using Open = decltype(MediaActionsMount::open);
-    return { Open { [popup](MediaKey subject,
-                            Option<MediaKey>
-                                               source,
-                            cx::NodeRef        anchor,
-                            cx::FocusRequester focus,
-                            MediaMenuPlacement placement) {
-                 if (anchor.id().is_err()) return;
-                 (void)focus.request_focus();
-                 auto origin = rstd::rc::make_rc<PopupOrigin>(PopupOrigin { rstd::move(subject),
-                                                                            rstd::move(source),
-                                                                            rstd::move(anchor),
-                                                                            rstd::move(focus),
-                                                                            placement });
-                 (void)popup.set({ origin.to_const(), PopupPane::Menu });
-             } },
-             rstd::move(song_rows) };
+    return { .open =
+                 [popup](MediaKey subject,
+                         Option<MediaKey>
+                                            source,
+                         cx::NodeRef        anchor,
+                         cx::FocusRequester focus,
+                         MediaMenuPlacement placement) {
+                     if (anchor.id().is_err()) return;
+                     (void)focus.request_focus();
+                     auto origin = rstd::rc::make_rc<PopupOrigin>(PopupOrigin { rstd::move(subject),
+                                                                                rstd::move(source),
+                                                                                rstd::move(anchor),
+                                                                                rstd::move(focus),
+                                                                                placement });
+                     (void)popup.set({ origin.to_const(), PopupPane::Menu });
+                 },
+             .song_rows = rstd::move(song_rows) };
 }
 
 auto transition(PopupState popup, const ActionPopup& from, PopupPane to) -> bool {
@@ -150,9 +150,9 @@ auto feedback(const MediaActionOption& option) -> String {
 
 auto request_dismiss(PopupState popup, ActionPopup active, PopupPane to)
     -> cx::Action<void(PopupCloseReason)> {
-    return cx::Action<void(PopupCloseReason)> { [popup, active, to](PopupCloseReason) {
+    return [popup, active, to](PopupCloseReason) {
         (void)transition(popup, active, to);
-    } };
+    };
 }
 
 auto read_active_snapshot(PopupState popup, const ActionPopup& active, ReadMediaActions read)
@@ -169,7 +169,7 @@ auto read_active_snapshot(PopupState popup, const ActionPopup& active, ReadMedia
 auto submit_action(PopupState popup, const ActionPopup& active, ReadMediaActions read,
                    DispatchMediaAction dispatch, MediaActionKind kind,
                    Option<MediaKey> playlist = {}, bool collected = false,
-                   Option<cx::Action<void(String)>> on_error = {}) -> void {
+                   cx::OptionalAction<void(String)> on_error = {}) -> void {
     const auto snapshot = read_active_snapshot(popup, active, read);
     if (! snapshot) return;
     const auto&              origin = *active.origin.get();
@@ -226,11 +226,10 @@ auto submit_action(PopupState popup, const ActionPopup& active, ReadMediaActions
         .source     = copy_key(origin.source),
         .playlist   = rstd::move(playlist),
         .collected  = collected,
-        .on_success = close_on_success
-                          ? Some(cx::Action<void()> { [popup, active] {
-                                (void)transition(popup, active, PopupPane::RestoreFocus);
-                            } })
-                          : None<cx::Action<void()>>(),
+        .on_success = cx::action_if(close_on_success,
+                                    [popup, active] {
+                                        (void)transition(popup, active, PopupPane::RestoreFocus);
+                                    }),
         .on_error   = rstd::move(on_error) });
 }
 
@@ -318,8 +317,8 @@ struct CopyTrigger {
 [[vui::compose]]
 auto media_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPopup active,
                       ReadMediaActions read, DispatchMediaAction dispatch,
-                      const Option<OpenMediaComments>&      comments,
-                      const Option<cx::Action<void()>>&     load_editable_mixes,
+                      const OptionalOpenMediaComments&      comments,
+                      const cx::OptionalAction<void()>&     load_editable_mixes,
                       const Option<RelatedMediaNavigation>& related, const CopyTrigger& copy)
     -> cx::Element {
     const bool  song          = snapshot.subject.kind == MediaKind::Song;
@@ -383,7 +382,7 @@ auto media_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Ac
         items.push(menu_item(
                        l10n::playback::add_to_mix(),
                        snapshot.add_to_playlist,
-                       [popup, active, read, load = load_editable_mixes.clone()] {
+                       [popup, active, read, load = load_editable_mixes] {
                            if (active.origin->anchor.id().is_err()) return;
                            const auto& subject = active.origin->subject;
                            const auto  latest  = read(subject);
@@ -542,8 +541,8 @@ struct CopyMenuState {
 [[vui::compose]]
 auto media_menu(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPopup active,
                 ReadMediaActions read, DispatchMediaAction dispatch,
-                const Option<OpenMediaComments>&      comments,
-                const Option<cx::Action<void()>>&     load_editable_mixes,
+                const OptionalOpenMediaComments&      comments,
+                const cx::OptionalAction<void()>&     load_editable_mixes,
                 const Option<RelatedMediaNavigation>& related) -> cx::Element {
     auto group =
         cx::group(cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(active.origin.get())) });
@@ -636,9 +635,9 @@ auto media_menu(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPo
              active,
              read,
              dispatch,
-             comments            = comments.clone(),
-             load_editable_mixes = load_editable_mixes.clone(),
-             related             = related.clone(),
+             comments,
+             load_editable_mixes,
+             related = related.clone(),
              copy] {
                 return media_menu_items(snapshot,
                                         popup,
@@ -705,26 +704,30 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
     const bool pending        = option.state == MediaActionState::Pending;
     rstd::rc::Rc<const cx::RemountContent> header;
     if (source && source->management) {
-        auto read_subject = cx::Action<Option<MediaKey>()> {
-            [popup, active, read]() -> Option<MediaKey> {
-                auto latest = read_active_snapshot(popup, active, read);
-                if (! latest || ! available(latest->add_to_playlist)) return None();
-                return Some(rstd::move(latest->subject));
-            } };
-        auto content =
-            cx::RemountContent { [management = *source->management, enabled, read_subject] {
-                return cx::Row { playlist_management_button(l10n::playback::create_mix(),
-                                                             icons::add(),
-                                                             enabled,
-                                                             read_subject,
-                                                             management.create),
-                                 playlist_management_button(l10n::playback::link_mix(),
-                                                             icons::add_link(),
-                                                             enabled,
-                                                             read_subject,
-                                                             management.link) };
-            } };
-        header = rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+        const auto& management = *source->management;
+        header                 = cx::remember(
+            { cx::by_identity(active.origin), enabled, read, management.create, management.link },
+            [&] {
+                cx::Action<Option<MediaKey>()> read_subject =
+                    [popup, active, read]() -> Option<MediaKey> {
+                    auto latest = read_active_snapshot(popup, active, read);
+                    if (! latest || ! available(latest->add_to_playlist)) return None();
+                    return Some(rstd::move(latest->subject));
+                };
+                cx::RemountContent content = [management, enabled, read_subject] {
+                    return cx::Row { playlist_management_button(l10n::playback::create_mix(),
+                                                                icons::add(),
+                                                                enabled,
+                                                                read_subject,
+                                                                management.create),
+                                     playlist_management_button(l10n::playback::link_mix(),
+                                                                icons::add_link(),
+                                                                enabled,
+                                                                read_subject,
+                                                                management.link) };
+                };
+                return rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+            });
     }
     const MixChoiceList choices { .rows = playlists,
                                   .load_error =
@@ -735,22 +738,24 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                                   .submitting  = pending,
                                   .unrequested = source && ! playlists,
                                   .enabled     = enabled };
-    const auto          load = source ? source->load : cx::Action<void()> { [] {
-    } };
-    const auto          choose =
-        ActivateMedia { [popup, active, read, dispatch, feedback_state](MediaActivation item) {
-            (void)feedback_state.set({});
-            submit_action(popup,
-                          active,
-                          read,
-                          dispatch,
-                          MediaActionKind::AddToPlaylist,
-                          Some(rstd::move(item.key)),
-                          false,
-                          Some(cx::Action<void(String)> { [feedback_state](String message) {
-                              (void)feedback_state.set({ share_store_text(message.as_str()) });
-                          } }));
-        } };
+    cx::OptionalAction<void()> load;
+    if (source) load = source->load;
+    const auto choose =
+        cx::remember({ cx::by_identity(active.origin), read, dispatch }, [&]() -> ActivateMedia {
+            return [popup, active, read, dispatch, feedback_state](MediaActivation item) {
+                (void)feedback_state.set({});
+                submit_action(popup,
+                              active,
+                              read,
+                              dispatch,
+                              MediaActionKind::AddToPlaylist,
+                              Some(rstd::move(item.key)),
+                              false,
+                              [feedback_state](String message) {
+                                  (void)feedback_state.set({ share_store_text(message.as_str()) });
+                              });
+            };
+        });
     return mat::alert_dialog({
         .on_dismiss_request = request_dismiss(popup, active, PopupPane::RestoreFocus),
         .options            = { .width = Some(Scalar(360)) },
@@ -827,9 +832,9 @@ auto media_action_overlays(PopupState popup, const MediaActionsHostArgs& args) -
         return {};
     }
 
-    Option<cx::Action<void()>> load;
+    cx::OptionalAction<void()> load;
     if (args.source && ! args.playlists && ! args.source->loading && ! args.source->error)
-        load = Some(cx::Action<void()>(args.source->load));
+        load = args.source->load;
     return cx::elements({ media_menu(*snapshot,
                                      popup,
                                      current,

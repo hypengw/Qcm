@@ -2,6 +2,7 @@ export module qcm.vui_ui:pages.home;
 import :media.browse;
 import :pages.home.radio;
 import :pages.home.recommendations;
+import rstd;
 import vui.compose;
 
 namespace cx = vui::compose;
@@ -30,15 +31,15 @@ struct HomeViewport {
 };
 
 struct LiveHomePageArgs {
-    HomeData            home;
-    HomeRecommendations feed;
-    ActivateMedia       open;
-    ActivateMedia       play;
-    ActivateHomeCard    activate;
-    OpenHomeRadioMenu   radio_menu;
-    vui::Size           viewport;
-    HomeViewport*       scrolling;
-    MediaFocusTarget    focus {};
+    HomeData                                home;
+    rstd::rc::Rc<const HomeRecommendations> feed;
+    ActivateMedia                           open;
+    ActivateMedia                           play;
+    ActivateHomeCard                        activate;
+    OpenHomeRadioMenu                       radio_menu;
+    vui::Size                               viewport;
+    HomeViewport*                           scrolling;
+    MediaFocusTarget                        focus {};
 };
 
 [[vui::compose]]

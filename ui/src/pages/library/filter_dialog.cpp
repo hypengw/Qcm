@@ -285,7 +285,8 @@ auto menu_chip(ref<str> label, Serial row, MenuKind kind, MenuState state, Scala
                                .content_padding = Some(Insets { 16, 0, 16, 0 }),
                            })
         .reference(anchor)
-        .style(NodeStyleBuilder {}.max_width(width).vertical(Alignment::Center).build());
+        .max_width(width)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -370,7 +371,8 @@ auto caption(ref<str> text, const mat::Theme& theme, mat::TypographyRole role) -
     return cx::text(text)
         .format(theme.typography.get(role).format())
         .color(theme.colors.on_surface)
-        .style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_test_visible(false).build());
+        .align_y(Alignment::Center)
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -394,12 +396,10 @@ auto tool_icon(MessageLabel label, mat::VectorIcon icon, mat::ClickAction clicke
                                             { .label = (l10n::browse::messages().*label)() });
                                     },
                             })
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .height(40)
-                   .horizontal(alignment)
-                   .vertical(Alignment::Center)
-                   .build());
+        .width(width)
+        .height(40)
+        .align_x(alignment)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -431,35 +431,31 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
                    DraftState state, const mat::Theme& theme, Scalar width) -> cx::Element {
     auto controls = cx::elements({});
     if (previous) controls.push(logic_control(*previous, group, any, state));
-    controls.push(tool_icon(
-        &Messages::add_rule, icons::add(), mat::ClickAction { [state, group, first_field] {
+    controls.push(
+        tool_icon(&Messages::add_rule, icons::add(), [state, group, first_field] {
             change_draft(state, [&](FilterDraft& next) {
                 auto pos = next.rows.len();
                 while (pos != usize() && next.rows[pos - usize(1)].rule.group != group) --pos;
                 if (pos != usize())
                     next.rows.insert(pos, draft_rule(next.next_id++, new_rule(group, first_field)));
             });
-        } }));
-    controls.push(
-        tool_icon(&Messages::delete_group,
-                  icons::icon_delete(),
-                  mat::ClickAction { [state, group] {
-                      change_draft(state, [&](FilterDraft& next) {
-                          next.rows.retain([group](const DraftRule& row) {
-                              return row.rule.group != group;
-                          });
-                          next.prune_links(group);
-                      });
-                  } }));
+        }));
+    controls.push(tool_icon(&Messages::delete_group, icons::icon_delete(), [state, group] {
+        change_draft(state, [&](FilterDraft& next) {
+            next.rows.retain([group](const DraftRule& row) {
+                return row.rule.group != group;
+            });
+            next.prune_links(group);
+        });
+    }));
     const auto name  = l10n::browse::group_number(i64(ordinal.to_primitive()));
     auto       title = caption(name.as_str(), theme, mat::TypographyRole::LabelMedium);
-    auto tools = cx::row(rstd::move(controls))
-                     .style(NodeStyleBuilder {}.horizontal(Alignment::End).hit_self(false).build());
+    auto       tools = cx::row(rstd::move(controls)).align_x(Alignment::End).hit_self(false);
     if (width < 290 && previous)
-        return cx::Column { rstd::move(title), rstd::move(tools) }.style(
-            NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
-    return cx::Stack { rstd::move(title), rstd::move(tools) }.style(
-        NodeStyleBuilder {}.width(width).hit_self(false).build());
+        return cx::Column { rstd::move(title), rstd::move(tools) }
+            .align_x(Alignment::Stretch)
+            .hit_self(false);
+    return cx::Stack { rstd::move(title), rstd::move(tools) }.width(width).hit_self(false);
 }
 
 [[vui::compose]]
@@ -488,7 +484,7 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
         semantics.value = String::make(text);
         return cx::focus_requester(cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
                                    chip_focus)
-            .style(NodeStyleBuilder {}.max_width(width).build());
+            .max_width(width);
     }
 
     const auto extent = min(Scalar(156), width);
@@ -521,11 +517,9 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
                   if (editing.set(false).is_ok()) (void)chip_focus.request_focus_when_ready();
               } }) });
     field        = cx::focus_requester(rstd::move(field), input_focus)
-                       .style(NodeStyleBuilder {}
-                                  .width(max(Scalar(0), extent - 16))
-                                  .horizontal(Alignment::Center)
-                                  .vertical(Alignment::Stretch)
-                                  .build());
+                       .width(max(Scalar(0), extent - 16))
+                       .align_x(Alignment::Center)
+                       .align_y(Alignment::Stretch);
     auto surface = cx::Stack { rstd::move(field) }.style(NodeStyleBuilder {}
                                                              .horizontal(Alignment::Stretch)
                                                              .vertical(Alignment::Stretch)
@@ -542,8 +536,7 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
                                                                .background(ink)
                                                                .hit_self(false)
                                                                .build());
-    return cx::Stack { rstd::move(face) }.style(
-        NodeStyleBuilder {}.width(extent).height(48).hit_self(false).build());
+    return cx::Stack { rstd::move(face) }.width(extent).height(48).hit_self(false);
 }
 
 [[vui::compose]]
@@ -568,20 +561,21 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
                                MenuKind::Condition,
                                menu,
                                body);
-    auto remove    = tool_icon(&Messages::remove_rule,
-                               icons::close(),
-                               mat::ClickAction { [draft, id = row.id] {
-                                change_draft(draft, [&](FilterDraft& next) {
-                                    const auto index = next.index_of(id);
-                                    if (! index) return;
-                                    const auto group = next.rows[*index].rule.group;
-                                    (void)next.rows.remove(*index);
-                                    next.prune_links(group);
-                                });
-                               } },
-                               true,
-                               Alignment::End,
-                               tools);
+    auto remove    = tool_icon(
+        &Messages::remove_rule,
+        icons::close(),
+        [draft, id = row.id] {
+            change_draft(draft, [&](FilterDraft& next) {
+                const auto index = next.index_of(id);
+                if (! index) return;
+                const auto group = next.rows[*index].rule.group;
+                (void)next.rows.remove(*index);
+                next.prune_links(group);
+            });
+        },
+        true,
+        Alignment::End,
+        tools);
 
     auto selectors = cx::elements({ rstd::move(field), rstd::move(condition) });
     if (row.rule.condition != Condition::Any) {
@@ -630,18 +624,19 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
     const auto       inner       = width - 2 * padding;
     constexpr Scalar gap         = 8;
 
-    auto clear = tool_icon(&Messages::clear_all_rules,
-                           icons::clear_all(),
-                           mat::ClickAction { [draft, menu] {
-                               (void)menu.set({});
-                               change_draft(draft, [](FilterDraft& next) {
-                                   next.rows.clear();
-                                   next.links.clear();
-                               });
-                           } },
-                           ! current.rows.is_empty());
+    auto clear = tool_icon(
+        &Messages::clear_all_rules,
+        icons::clear_all(),
+        [draft, menu] {
+            (void)menu.set({});
+            change_draft(draft, [](FilterDraft& next) {
+                next.rows.clear();
+                next.links.clear();
+            });
+        },
+        ! current.rows.is_empty());
     auto add_group =
-        tool_icon(&Messages::add_group, icons::add(), mat::ClickAction { [draft, first_field] {
+        tool_icon(&Messages::add_group, icons::add(), [draft, first_field] {
             change_draft(draft, [&](FilterDraft& next) {
                 i32 group {};
                 for (const auto& row : next.rows.as_slice()) group = max(group, row.rule.group);
@@ -657,12 +652,14 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                 }
                 next.rows.push(draft_rule(next.next_id++, new_rule(group, first_field)));
             });
-        } });
+        });
     auto toolbar =
         cx::Stack { caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
-                    cx::Row { rstd::move(clear), rstd::move(add_group) }.style(
-                        NodeStyleBuilder {}.horizontal(Alignment::End).hit_self(false).build()) }
-            .style(NodeStyleBuilder {}.width(inner).hit_self(false).build());
+                    cx::Row { rstd::move(clear), rstd::move(add_group) }
+                        .align_x(Alignment::End)
+                        .hit_self(false) }
+            .width(inner)
+            .hit_self(false);
 
     Vec<cx::Element> rows;
     Option<i32>      previous;
@@ -737,8 +734,10 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         .enabled = dirty && readable && library_valid_rules(category, edited),
         .variant = mat::ButtonVariant::Text,
     });
-    auto actions = cx::Row { rstd::move(reset), rstd::move(confirm) }.style(
-        NodeStyleBuilder {}.horizontal(Alignment::End).gap(gap).hit_self(false).build());
+    auto       actions = cx::Row { rstd::move(reset), rstd::move(confirm) }
+                             .align_x(Alignment::End)
+                             .gap(gap)
+                             .hit_self(false);
 
     auto body = cx::elements(
         { caption(l10n::browse::filter().as_str(), theme, mat::TypographyRole::HeadlineSmall),
@@ -747,13 +746,13 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         const auto list_node = cx::node();
         const auto list_height =
             min(Scalar(480), max(Scalar(0), size.height - 32 - 2 * padding - 152));
-        auto list = cx::scroll_view(
-                        cx::column(rstd::move(rows))
-                            .style(NodeStyleBuilder {}.width(inner).gap(2).hit_self(false).build()),
-                        { .motion          = { .enabled = true },
-                          .viewport_layout = { .fit_width = true, .fit_height = true } })
-                        .style(NodeStyleBuilder {}.width(inner).max_height(list_height).build())
-                        .reference(list_node);
+        auto list =
+            cx::scroll_view(cx::column(rstd::move(rows)).width(inner).gap(2).hit_self(false),
+                            { .motion          = { .enabled = true },
+                              .viewport_layout = { .fit_width = true, .fit_height = true } })
+                .width(inner)
+                .max_height(list_height)
+                .reference(list_node);
         body.push(page_scrollbar(rstd::move(list), list_node));
     }
     body.push(rstd::move(actions));

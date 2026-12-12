@@ -366,7 +366,7 @@ void BackendStore::offline(ClientMessage error) {
 void BackendStore::offline(ref<str> error) { offline({ ClientMessageKind::Disconnected, error }); }
 
 void BackendStore::write_favorite(i64 id, MediaKind kind, bool collected,
-                                  Option<cx::Action<void()>> on_success) {
+                                  cx::OptionalAction<void()> on_success) {
     if (media_favorite_.serial != i32()) return;
     auto request = favorite_request(id, kind, collected);
     if (! request) return;
@@ -465,8 +465,8 @@ void BackendStore::start_mix_management(MixManagementMode mode, MixManagementOri
 }
 
 void BackendStore::write_mix(BackendMixRequest request, bool dialog, i64 target,
-                             Option<cx::Action<void()>>       on_success,
-                             Option<cx::Action<void(String)>> on_error  ) {
+                             cx::OptionalAction<void()>       on_success,
+                             cx::OptionalAction<void(String)> on_error) {
     if (mix_write_.serial != i32()) return;
     auto serial = send(request.type, rstd::move(request.payload));
     if (serial.is_ok()) {
@@ -543,7 +543,7 @@ void BackendStore::reset_media_requests() {
     media_play_            = {};
     song_favorite_activity_.set({}).unwrap();
     media_share_           = {};
-    share_copy_            = None();
+    share_copy_            = {};
     publish_mix_management();
     publish_editable_mixes();
 }
@@ -1028,7 +1028,7 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     }
     if (! push && serial == media_share_) {
         media_share_ = {};
-        auto copy    = rstd::exchange(share_copy_, None<cx::Action<void(String)>>());
+        auto copy    = rstd::exchange(share_copy_, decltype(share_copy_) {});
         auto url     = project_share_link(message);
         if (url.is_err()) {
             auto error = rstd::move(url).unwrap_err();
@@ -1633,7 +1633,7 @@ void BackendStore::dispatch_media_action(MediaActionCommand command, cx::Action<
         auto serial = send(request->type, rstd::move(request->payload));
         if (serial.is_ok()) {
             media_share_ = *serial;
-            share_copy_  = Some(rstd::move(copy));
+            share_copy_  = rstd::move(copy);
         } else {
             player_error(rstd::move(serial).unwrap_err());
         }

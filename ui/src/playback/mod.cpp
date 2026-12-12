@@ -114,9 +114,9 @@ auto icon_button(const PlaybackIcons& icons, Icon icon, String label, bool enabl
 }
 
 auto dispatch(const PlaybackActions& actions, PlaybackControl command) -> mat::ClickAction {
-    return mat::ClickAction { [control = actions.control.clone(), command] {
+    return [control = actions.control, command] {
         if (control) (*control)(command);
-    } };
+    };
 }
 
 auto unit_value(Scalar value) -> Scalar {
@@ -140,12 +140,11 @@ struct PlaybackTimeline {
 
     auto refresh_keys() const -> cx::EffectKeys { return { entry.value, epoch, duration }; }
 
-    auto seek(const PlaybackActions& actions) const -> Option<mat::ValueAction> {
-        if (! can_seek || ! actions.seek) return None();
-        return Some(mat::ValueAction {
-            [send = *actions.seek, entry = entry, epoch = epoch](Scalar seconds) {
-                send({ entry, { seconds }, epoch });
-            } });
+    auto seek(const PlaybackActions& actions) const -> OptionalAction<void(Scalar)> {
+        if (! can_seek || ! actions.seek) return {};
+        return [send = *actions.seek, entry = entry, epoch = epoch](Scalar seconds) {
+            send({ entry, { seconds }, epoch });
+        };
     }
 };
 
@@ -568,7 +567,7 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
         .label = l10n::playback::volume(),
         .value = volume,
         .on_change =
-            [set = actions.set_volume.clone()](Scalar value) {
+            [set = actions.set_volume](Scalar value) {
                 if (set) (*set)({ unit_value(value) });
             },
         .input   = { .keyboard_step = .05 },
@@ -615,7 +614,7 @@ auto bar_text_button(Element content, String label, mat::ClickAction click, cons
 [[vui::compose]]
 auto bar_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
                Scalar width, Scalar height, String action_label,
-               const Option<mat::ClickAction>& click) -> Element {
+               const OptionalAction<void()>& click) -> Element {
     auto label = cx::Stack { ink(value, theme, role, color) }
                      .layout({ .width = Some(width), .height = Some(height) })
                      .hit_self(false);
@@ -1047,8 +1046,8 @@ auto remember_queue_list(const QueueSnapshot& snapshot, const PlaybackActions& a
         return rstd::rc::make_rc<Option<QueueDragStart>>();
     });
     QueueRowActions events;
-    if (snapshot.connected && snapshot.can_jump) events.select = actions.select_entry.clone();
-    if (can_remove) events.remove = actions.remove_entry.clone();
+    if (snapshot.connected && snapshot.can_jump) events.select = actions.select_entry;
+    if (can_remove) events.remove = actions.remove_entry;
     if (can_move) {
         events.move  = *actions.move_entry;
         events.press = press;
@@ -1223,9 +1222,24 @@ auto queue_drag_preview(const QueueList& queue) -> Element {
                           { .exclude_subtree = true });
 }
 
-auto queue_items(const QueueList& queue, const Rc<const RemountContent>& radio_header)
+[[vui::compose]]
+auto remember_queue_items(const QueueList& queue, const Rc<const RemountContent>& radio_header)
     -> cx::LazyContent {
-    return cx::lazy_content([&](LazyListScope& list) {
+    const auto& rows    = queue.rows;
+    const auto& actions = queue.actions;
+    const auto  inputs  = EffectKeys { by_identity(rows.entries),
+                                       StableValue { rows.current },
+                                       rows.width,
+                                       rows.marker_width,
+                                       StableValue { rows.current_icon },
+                                       StableValue { rows.drag_handle },
+                                       StableValue { rows.remove_icon },
+                                       actions.select,
+                                       actions.remove,
+                                       actions.move,
+                                       queue.scroll,
+                                       by_identity(radio_header) };
+    return remember_lazy_content(inputs, [&](LazyListScope& list) {
         if (radio_header)
             list.item({ .key = Some(cx::Key { queue_radio_header_key }) }, *radio_header);
         const auto count = queue.rows.count();
@@ -1546,12 +1560,10 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
     }
     detail.push(
         cx::Stack { row(rstd::move(detail_actions)).align_x(Alignment::End).gap(control_gap) }
-            .style(NodeStyleBuilder {}
-                       .width(min(control_width, content_width))
-                       .height(target)
-                       .horizontal(Alignment::Center)
-                       .hit_self(false)
-                       .build()));
+            .width(min(control_width, content_width))
+            .height(target)
+            .align_x(Alignment::Center)
+            .hit_self(false));
     Vec<Element> body;
     if (options.show_lyrics && ! wide && ! lyrics_only && actions.control) {
         // Secondary pointer target; the visible Lyrics button owns keyboard and semantics.
@@ -1594,16 +1606,19 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                         wide || lyrics_only,
                         snapshot.track ? rstd::move(options.lyrics_feedback) : LyricsFeedback {})
             .align_x(Alignment::End);
-    auto page_style = NodeStyleBuilder {}.width(width).height(height);
-    if (! options.transparent_background) page_style.background(theme.colors.surface);
-    return cx::Column {
-        stack(rstd::move(header))
-            .width(header_width)
-            .height(header_height)
-            .align_x(Alignment::Center),
-        cx::Stack { rstd::move(playback_pane), rstd::move(lyrics) }.width(width).height(body_height)
-    }
-        .style(page_style.build());
+    auto page =
+        cx::Column {
+            stack(rstd::move(header))
+                .width(header_width)
+                .height(header_height)
+                .align_x(Alignment::Center),
+            cx::Stack { rstd::move(playback_pane), rstd::move(lyrics) }.width(width).height(
+                body_height)
+        }
+            .width(width)
+            .height(height);
+    if (! options.transparent_background) page = rstd::move(page).background(theme.colors.surface);
+    return page;
 }
 
 auto now_playing_page(PlaybackSnapshot snapshot, PlaybackActions actions,
@@ -1673,7 +1688,7 @@ auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOption
     auto       list        = lazy_column({ .state            = queue.scroll,
                                            .padding          = { 0, inset, 0, inset },
                                            .estimated_extent = queue_row_height },
-                                         queue_items(queue, options.radio_header))
+                                         remember_queue_items(queue, options.radio_header))
                                  .key(cx::Key { "queue-viewport"_str })
                                  .reference(viewport)
                                  .width(width)

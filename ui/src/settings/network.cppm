@@ -519,9 +519,9 @@ auto error_label(const LiveNetworkError& error) -> String {
 }
 
 auto click(Dispatch dispatch, Action action) -> mat::ClickAction {
-    return mat::ClickAction { [dispatch, action] {
+    return [dispatch, action] {
         dispatch({ action });
-    } };
+    };
 }
 
 auto label(ref<str> text, const mat::Theme& theme, bool heading = false, bool error = false)
@@ -534,8 +534,11 @@ auto label(ref<str> text, const mat::Theme& theme, bool heading = false, bool er
     auto color  = error     ? theme.colors.error
                   : heading ? theme.colors.on_surface
                             : theme.colors.on_surface_variant;
-    return cx::text(text).format(format).color(color).style(
-        NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build());
+    return cx::text(text)
+        .format(format)
+        .color(color)
+        .align_x(Alignment::Stretch)
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -617,7 +620,7 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
                             format.max_lines = 0;
                             return scope.text(supporting.as_str())
                                 .format(format)
-                                .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+                                .hit_test_visible(false);
                         },
                 })
                 .key(key));
@@ -726,20 +729,20 @@ auto proxy_actions(const LiveNetworkSnapshot& snapshot) -> ProxyActions {
     return { draft.modified(name, url), true, ! composing && draft.savable(name, url) };
 }
 
-auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> Option<mat::ButtonSlot> {
+auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> mat::OptionalButtonSlot {
     if (snapshot->route == Route::Network) {
-        return Some(mat::ButtonSlot {
-            [ready = snapshot->ready, dispatch] [[vui::compose]] (const mat::ButtonContentScope&) {
+        return
+            [ready = snapshot->ready, dispatch](const mat::ButtonContentScope&) {
                 return icon_button(l10n::settings::proxy_add_action(),
                                    icons::add(),
                                    dispatch,
                                    Action::BeginAdd,
                                    ready);
-            } });
+            };
     }
     if (! snapshot->draft) return {};
-    return Some(
-        mat::ButtonSlot { [snapshot, dispatch] [[vui::compose]] (const mat::ButtonContentScope&) {
+    return
+        [snapshot, dispatch](const mat::ButtonContentScope&) {
             const auto controls = proxy_actions(*snapshot);
             auto       buttons  = cx::elements({
                 icon_button(l10n::settings::proxy_reset(),
@@ -761,7 +764,7 @@ auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> Optio
                                      controls.save,
                                      snapshot->saving));
             return cx::row(rstd::move(buttons));
-        } });
+        };
 }
 [[vui::compose]]
 auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot providers,
@@ -799,8 +802,7 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
     else
         style.height(size.height);
     return cx::scroll_view(
-               cx::column(rstd::move(rows))
-                   .style(NodeStyleBuilder {}.width(size.width).padding(inset).gap(12).build()),
+               cx::column(rstd::move(rows)).width(size.width).padding(inset).gap(12),
                { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
         .reference(viewport.scroll)
         .style(style.build());

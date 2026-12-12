@@ -36,7 +36,7 @@ auto header_text(ref<str> label, const mat::Theme& theme, mat::TypographyRole ro
     format.overflow  = TextOverflow::Ellipsis;
     return cx::with_semantics(cx::text(label).format(format).color(theme.colors.on_surface_variant),
                               { .role = SemanticsRole::Text, .label = String::make(label) })
-        .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -46,12 +46,10 @@ auto group_header(ref<str> name, ref<str> description) -> cx::Element {
     const auto theme = mat::current_theme();
     return cx::Column { header_text(name, theme, mat::TypographyRole::LabelLarge),
                         header_text(description, theme, mat::TypographyRole::BodySmall) }
-        .style(NodeStyleBuilder {}
-                   .horizontal(Alignment::Stretch)
-                   .padding(12)
-                   .gap(2)
-                   .hit_test_visible(false)
-                   .build());
+        .align_x(Alignment::Stretch)
+        .padding(12)
+        .gap(2)
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -153,7 +151,7 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
     });
     return cx::Column { cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
                         rstd::move(menu) }
-        .style(NodeStyleBuilder {}.hit_self(false).build());
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -208,7 +206,9 @@ auto home_radio_chips(const HomeRadioState& radio, vui::Scalar width, ConfigureH
         chips.push(radio_field_chip(radio, index, configure).key(key));
     }
     return cx::Column { chip_flow(rstd::move(chips), rstd::cmp::max(Scalar(0), width - 2 * inset)) }
-        .style(NodeStyleBuilder {}.width(width).padding(inset).hit_self(false).build());
+        .width(width)
+        .padding(inset)
+        .hit_self(false);
 }
 
 export [[vui::compose]]

@@ -78,11 +78,10 @@ auto usable(Size size) -> bool {
 }
 
 auto content_viewport(Vec<cx::Element> content, Size viewport) -> cx::Element {
-    auto list =
-        cx::column(rstd::move(content))
-            .style(NodeStyleBuilder {}.width(viewport.width).padding(page_inset).gap(8).build());
+    auto list = cx::column(rstd::move(content)).width(viewport.width).padding(page_inset).gap(8);
     return cx::scroll_view(rstd::move(list), { .motion = { .enabled = true } })
-        .style(NodeStyleBuilder {}.width(viewport.width).height(viewport.height).build());
+        .width(viewport.width)
+        .height(viewport.height);
 }
 
 auto label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
@@ -110,8 +109,7 @@ auto comment_row(const CommentRow& row, const mat::Theme& theme) -> cx::Element 
                            1));
     content.push(
         label(row.body.as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.on_surface));
-    return cx::column(rstd::move(content))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).padding(8).gap(4).build());
+    return cx::column(rstd::move(content)).align_x(Alignment::Stretch).padding(8).gap(4);
 }
 
 [[vui::compose]]
@@ -153,11 +151,8 @@ auto sync_row(SyncSnapshotRef snapshot, usize index, Scalar width, RequestProvid
     constexpr Scalar gap          = 8;
     const auto       name_width   = width - Scalar(24) - action_width - gap;
     if (name_width >= 64) {
-        content.push(cx::Row {
-            rstd::move(name).style(
-                NodeStyleBuilder {}.width(name_width).vertical(Alignment::Center).build()),
-            cx::Stack { rstd::move(sync_button) }.style(
-                NodeStyleBuilder {}.width(action_width).build()) }
+        content.push(cx::Row { rstd::move(name).width(name_width).align_y(Alignment::Center),
+                               cx::Stack { rstd::move(sync_button) }.width(action_width) }
                          .gap(gap));
     } else {
         content.push(rstd::move(name));
@@ -204,7 +199,7 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
         content.push(
             cx::Stack { mat::circular_progress_indicator(
                             { .extent = Some(Scalar(24)), .label = "Loading comments"_Str }) }
-                .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+                .align_x(Alignment::Center));
     } else if (snapshot.status == CommentStatus::Error) {
         content.push(label("Couldn't load comments"_str,
                            theme,
@@ -220,7 +215,7 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
                                      .on_click = retry,
                                      .variant  = mat::ButtonVariant::Outlined,
                                  })
-                         .style(NodeStyleBuilder {}.horizontal(Alignment::Start).build()));
+                         .align_x(Alignment::Start));
     } else if (snapshot.status == CommentStatus::Empty || snapshot.rows.is_empty()) {
         content.push(label("No comments yet"_str,
                            theme,

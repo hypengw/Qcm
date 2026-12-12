@@ -71,7 +71,10 @@ auto library_display_menu(LibraryDisplay display, ChangeLibraryDisplay change,
                          .label_visibility = mat::SliderLabelVisibility::Never,
                          .enabled          = display.layout != LibraryLayout::List,
                      }) }
-            .style(NodeStyleBuilder {}.width(240).padding(16).gap(8).hit_self(false).build());
+            .width(240)
+            .padding(16)
+            .gap(8)
+            .hit_self(false);
     return cx::fragment({ mat::dropdown_menu_group(
                               { .items = rstd::move(modes), .options = { .position = { 0, 2 } } }),
                           mat::dropdown_menu_group({

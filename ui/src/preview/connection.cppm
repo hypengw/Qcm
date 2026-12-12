@@ -30,31 +30,28 @@ auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction ret
     constexpr Scalar inset   = 16;
     const auto       width =
         rstd::cmp::min(Scalar(380), rstd::cmp::max(Scalar(0), size.width - 2 * inset));
-    const auto centered = NodeStyleBuilder {}.horizontal(Alignment::Center).build();
-    auto       label    = cx::with_semantics(
+    auto label = cx::with_semantics(
         cx::text(title.as_str())
             .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
             .color(waiting ? theme.colors.on_surface : theme.colors.error)
-            .style(centered),
+            .align_x(Alignment::Center),
         { .role = SemanticsRole::Text, .label = title.clone() });
     auto control =
         waiting
             ? cx::Stack { mat::circular_progress_indicator(
                               { .extent = Some(Scalar(32)), .label = l10n::window::connecting() }) }
-                  .style(centered)
+                  .align_x(Alignment::Center)
             : mat::button({
                               .label    = l10n::window::retry_connection(),
                               .on_click = retry,
                               .variant  = mat::ButtonVariant::Text,
                           })
-                  .style(centered);
-    auto body = cx::Column { rstd::move(label), rstd::move(control) }.style(
-        NodeStyleBuilder {}
-            .width(width)
-            .gap(12)
-            .horizontal(Alignment::Center)
-            .vertical(Alignment::Center)
-            .build());
+                  .align_x(Alignment::Center);
+    auto body = cx::Column { rstd::move(label), rstd::move(control) }
+                    .width(width)
+                    .gap(12)
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center);
     if (waiting) return cx::Stack { rstd::move(body) };
     auto settings = mat::icon_button({
         .label    = l10n::settings::settings(),
@@ -65,11 +62,10 @@ auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction ret
             },
     });
     return cx::Stack { rstd::move(body),
-                       cx::Stack { rstd::move(settings) }.style(NodeStyleBuilder {}
-                                                                    .horizontal(Alignment::Start)
-                                                                    .vertical(Alignment::End)
-                                                                    .padding(inset)
-                                                                    .build()) };
+                       cx::Stack { rstd::move(settings) }
+                           .align_x(Alignment::Start)
+                           .align_y(Alignment::End)
+                           .padding(inset) };
 }
 } // namespace qcm::vui_ui
 

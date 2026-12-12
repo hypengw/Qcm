@@ -241,19 +241,17 @@ export auto media_grid_caption(ref<str> title, ref<str> subtitle, Scalar side,
         row(title, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
         row(subtitle, mat::TypographyRole::BodySmall, theme.colors.on_surface.opacity(.6f))
     }
-        .style(NodeStyleBuilder {}
-                   .width(rstd::cmp::max(Scalar(0), side - 2 * inset))
-                   .height(2 * line_height + gap + bottom)
-                   .horizontal(Alignment::Center)
-                   .gap(gap)
-                   .hit_self(false)
-                   .build());
+        .width(rstd::cmp::max(Scalar(0), side - 2 * inset))
+        .height(2 * line_height + gap + bottom)
+        .align_x(Alignment::Center)
+        .gap(gap)
+        .hit_self(false);
 }
 
 export [[vui::compose]]
-auto card_play_overlay(cx::Element card, Scalar side, ref<str> title, Option<mat::ClickAction> play,
-                       bool small, bool always = false, Vec<cx::Element> foreground = {},
-                       cx::Element idle = {}) -> cx::Element {
+auto card_play_overlay(cx::Element card, Scalar side, ref<str> title,
+                       cx::OptionalAction<void()> play, bool small, bool always = false,
+                       Vec<cx::Element> foreground = {}, cx::Element idle = {}) -> cx::Element {
     const auto target   = cx::node();
     const auto hover    = cx::state(false);
     const auto focus    = cx::state(false);
@@ -280,9 +278,8 @@ auto card_play_overlay(cx::Element card, Scalar side, ref<str> title, Option<mat
             .hit_self(false)
             .reference(target);
     if (! watch) return result;
-    return cx::on_focus_changed(rstd::move(result),
-                                cx::FocusChangedAction { [focus](FocusState state) {
-                                    (void)focus.set(state.has_focus);
-                                } });
+    return cx::on_focus_changed(rstd::move(result), [focus](FocusState state) {
+        (void)focus.set(state.has_focus);
+    });
 }
 } // namespace qcm::vui_ui

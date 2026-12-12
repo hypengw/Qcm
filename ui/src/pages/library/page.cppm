@@ -29,9 +29,9 @@ struct [[pmacro::derive("rstd::Clone")]] LiveLibraryPageArgs {
     vui::Size                         size;
     bool                              compact;
     MediaActionsHandle                actions {};
-    Option<OpenAlbum>                 play_album {};
-    Option<mat::ClickAction>          create_mix {};
-    Option<mat::ClickAction>          link_mix {};
+    cx::OptionalAction<void(String)>  play_album {};
+    cx::OptionalAction<void()>        create_mix {};
+    cx::OptionalAction<void()>        link_mix {};
     MediaFocusTarget                  focus {};
 };
 

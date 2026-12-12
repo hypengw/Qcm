@@ -183,14 +183,11 @@ auto no_results(Size size) -> cx::Element {
     auto label = cx::with_semantics(cx::text(message.as_str())
                                         .format(format)
                                         .color(theme.colors.on_surface_variant)
-                                        .style(NodeStyleBuilder {}
-                                                   .horizontal(Alignment::Center)
-                                                   .vertical(Alignment::Center)
-                                                   .hit_test_visible(false)
-                                                   .build()),
+                                        .align_x(Alignment::Center)
+                                        .align_y(Alignment::Center)
+                                        .hit_test_visible(false),
                                     { .role = SemanticsRole::Text, .label = message.clone() });
-    return cx::Stack { rstd::move(label) }.style(
-        NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    return cx::Stack { rstd::move(label) }.width(size.width).height(size.height).hit_self(false);
 }
 
 [[vui::compose]]
@@ -215,14 +212,14 @@ auto search_results(SearchSource source, ref<str> query, SearchCategory category
     const auto matches = remember_search_matches(source, query, category);
     if (matches->is_empty()) return no_results(size);
     const auto count = Index(matches->len().to_primitive());
-    return cx::lazy_column(
-               { .state            = scroll,
-                 .padding          = { 0, 0, 0, 16 },
-                 .spacing          = mat::list_item_segment_gap(),
-                 .estimated_extent = 64 },
-               [&](cx::LazyListScope& list) {
-                   list.items(
-                       count,
+    auto       content = cx::remember_lazy_content(
+        { cx::by_identity(source.albums),
+          cx::by_identity(source.rows),
+          cx::by_identity(matches),
+          activate,
+          cx::by_identity(focus) },
+        [&](cx::LazyListScope& list) {
+            list.items(count,
                        {
                            .key =
                                [source, matches](Index index) {
@@ -252,8 +249,14 @@ auto search_results(SearchSource source, ref<str> query, SearchCategory category
                            return focus ? focus->attach(row.kind, row.id, 0, rstd::move(item))
                                         : rstd::move(item);
                        });
-               })
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+        });
+    return cx::lazy_column({ .state            = scroll,
+                             .padding          = { 0, 0, 0, 16 },
+                             .spacing          = mat::list_item_segment_gap(),
+                             .estimated_extent = 64 },
+                           rstd::move(content))
+        .width(size.width)
+        .height(size.height);
 }
 
 constexpr Scalar search_bar_height = 56;
@@ -335,7 +338,8 @@ auto search_filters(SearchCategory category, SubmitSearch submit, Scalar width) 
     return cx::scroll_view(
                cx::row(rstd::move(chips)).gap(4),
                { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
-        .style(NodeStyleBuilder {}.width(width).height(filter_height).build());
+        .width(width)
+        .height(filter_height);
 }
 
 [[vui::compose]]
@@ -412,7 +416,7 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
                 return cx::text(scope.headline())
                     .format(format)
                     .color(scope.color)
-                    .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+                    .hit_test_visible(false);
             },
     };
     if (row.key.kind == MediaKind::Album && actions) {
@@ -433,11 +437,9 @@ auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx
                                { .extent = Some(Scalar(32)),
                                  .label  = l10n::browse::loading_search_results() })
                                .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()) }
-            .style(NodeStyleBuilder {}
-                       .horizontal(Alignment::Stretch)
-                       .padding(4)
-                       .hit_self(false)
-                       .build());
+            .align_x(Alignment::Stretch)
+            .padding(4)
+            .hit_self(false);
 
     const auto theme  = mat::current_theme();
     auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
@@ -445,25 +447,22 @@ auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx
     format.wrap       = TextWrap::WordOrCharacter;
     format.max_lines  = 3;
     format.overflow   = TextOverflow::Ellipsis;
-    auto label =
-        cx::text(error)
-            .format(format)
-            .color(theme.colors.on_surface_variant)
-            .style(
-                NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build());
+    auto label        = cx::text(error)
+                            .format(format)
+                            .color(theme.colors.on_surface_variant)
+                            .align_x(Alignment::Stretch)
+                            .hit_test_visible(false);
     auto button = mat::button({
                                   .label    = l10n::browse::retry(),
                                   .on_click = retry,
                                   .variant  = mat::ButtonVariant::FilledTonal,
                               })
                       .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-    return cx::Column { rstd::move(label), rstd::move(button) }.style(
-        NodeStyleBuilder {}
-            .horizontal(Alignment::Stretch)
-            .padding(8)
-            .gap(4)
-            .hit_self(false)
-            .build());
+    return cx::Column { rstd::move(label), rstd::move(button) }
+        .align_x(Alignment::Stretch)
+        .padding(8)
+        .gap(4)
+        .hit_self(false);
 }
 
 struct SearchLayout {
@@ -498,12 +497,17 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
                 "Too many search results"_str);
     const auto      count = Index(len.to_primitive());
     const auto      viewport = cx::node();
-    auto            list =
-        cx::lazy_column(
-            { .state            = rstd::move(scroll),
-              .padding          = insets,
-              .spacing          = mat::list_item_segment_gap(),
-              .estimated_extent = 72 },
+    auto            content =
+        cx::remember_lazy_content(
+            { cx::by_identity(page.rows),
+              page.loading,
+              cx::by_identity(page.error),
+              open,
+              retry,
+              current_song_identity(current_song),
+              cx::by_identity(actions),
+              cx::by_identity(focus),
+              wide },
             [&](cx::LazyListScope& list) {
                 list.items(
                     count,
@@ -536,9 +540,15 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
                                   return search_status(
                                       loading, error ? error->as_str() : ""_str, retry);
                               });
-            })
-            .reference(viewport)
-            .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+            });
+    auto list   = cx::lazy_column({ .state            = rstd::move(scroll),
+                                    .padding          = insets,
+                                    .spacing          = mat::list_item_segment_gap(),
+                                    .estimated_extent = 72 },
+                                  rstd::move(content))
+                      .reference(viewport)
+                      .width(size.width)
+                      .height(size.height);
     auto layers = cx::elements({ page_scrollbar(rstd::move(list), viewport) });
     if (! has_status && page.submitted && ! count && ! page.has_more)
         layers.push(
@@ -607,13 +617,11 @@ auto search_page(SearchPageArgs args) -> cx::Element {
                                      focus));
 
     return cx::column(rstd::move(children))
-        .style(NodeStyleBuilder {}
-                   .width(viewport.width)
-                   .height(viewport.height)
-                   .padding(padding)
-                   .gap(gap)
-                   .hit_self(false)
-                   .build());
+        .width(viewport.width)
+        .height(viewport.height)
+        .padding(padding)
+        .gap(gap)
+        .hit_self(false);
 }
 
 export struct [[pmacro::derive("rstd::Clone")]] LiveSearchPageArgs {
@@ -637,9 +645,7 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
     if (size.width <= 0 || size.height <= 0) return {};
     const auto [top, header, results, padding] = search_layout(size);
     Vec<cx::Element> children;
-    if (top > 0)
-        children.push(cx::native(LayoutKind::Leaf)
-                          .style(NodeStyleBuilder {}.height(top).hit_test_visible(false).build()));
+    if (top > 0) children.push(cx::native(LayoutKind::Leaf).height(top).hit_test_visible(false));
     children.push(
         cx::Column { editable_search_bar(args.edit, args.category, args.submit, header.width),
                      search_filters(args.category, args.submit, header.width) }
@@ -651,9 +657,7 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
                        .hit_self(false)
                        .build()));
     if (results.height > 0) {
-        children.push(
-            cx::native(LayoutKind::Leaf)
-                .style(NodeStyleBuilder {}.height(results_gap).hit_test_visible(false).build()));
+        children.push(cx::native(LayoutKind::Leaf).height(results_gap).hit_test_visible(false));
         children.push(live_results({ .page         = args.page,
                                      .open         = args.open,
                                      .scroll       = args.scroll,
@@ -665,7 +669,6 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
                                      .actions      = rstd::move(args.actions),
                                      .focus        = rstd::move(args.focus) }));
     }
-    return cx::column(rstd::move(children))
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    return cx::column(rstd::move(children)).width(size.width).height(size.height).hit_self(false);
 }
 } // namespace qcm::vui_ui

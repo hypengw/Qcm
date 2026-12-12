@@ -31,18 +31,16 @@ auto startup_loading(vui::Size size) -> cx::Element {
     rows.push(
         cx::Stack { mat::circular_progress_indicator(
                         { .extent = Some(Scalar(32)), .label = l10n::window::loading_qcm() }) }
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
-    return cx::Stack { cx::column(rstd::move(rows))
-                           .style(NodeStyleBuilder {}
-                                      .gap(12)
-                                      .horizontal(Alignment::Center)
-                                      .vertical(Alignment::Center)
-                                      .build()) }
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+            .align_x(Alignment::Center));
+    return cx::Stack {
+        cx::column(rstd::move(rows)).gap(12).align_x(Alignment::Center).align_y(Alignment::Center)
+    }
+        .width(size.width)
+        .height(size.height);
 }
 
 export [[vui::compose]]
-auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickAction>& retry,
+auto startup_retry(vui::Size size, ref<str> message, cx::OptionalAction<void()> retry,
                    mat::ClickAction open_settings) -> cx::Element {
     if (size.width <= 0 || size.height <= 0) return {};
 
@@ -61,10 +59,8 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
             cx::text(message)
                 .format(format)
                 .color(theme.colors.error)
-                .style(NodeStyleBuilder {}
-                           .horizontal(Alignment::Stretch)
-                           .hit_test_visible(false)
-                           .build()),
+                .align_x(Alignment::Stretch)
+                .hit_test_visible(false),
             { .role = SemanticsRole::Text, .label = String::make(message) }) });
         if (retry)
             rows.push(mat::button({ .label = l10n::window::retry(),
@@ -72,16 +68,13 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
                                     .variant = mat::ButtonVariant::Text,
                                     .leading = mat::button_icon_slot(icons::refresh()) })
                           .align_x(Alignment::Center));
-        layers.push(
-            cx::scroll_view(
-                cx::column(rstd::move(rows)).style(NodeStyleBuilder {}.width(width).gap(8).build()),
-                { .motion = { .enabled = true }, .viewport_layout = { .fit_height = true } })
-                .style(NodeStyleBuilder {}
-                           .width(width)
-                           .max_height(height)
-                           .horizontal(Alignment::Center)
-                           .vertical(Alignment::Center)
-                           .build()));
+        layers.push(cx::scroll_view(cx::column(rstd::move(rows)).width(width).gap(8),
+                                    { .motion          = { .enabled = true },
+                                      .viewport_layout = { .fit_height = true } })
+                        .width(width)
+                        .max_height(height)
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center));
     }
 
     const auto settings_label = l10n::settings::settings();
@@ -91,13 +84,11 @@ auto startup_retry(vui::Size size, ref<str> message, const Option<mat::ClickActi
                                      .content = mat::button_icon_slot(icons::settings()) }),
         .content = [label = settings_label.clone()] { return mat::plain_tooltip({ .label = label.clone() }); },
     });
-    layers.push(cx::Stack { rstd::move(settings) }.style(NodeStyleBuilder {}
-                                                             .horizontal(Alignment::Start)
-                                                             .vertical(Alignment::End)
-                                                             .padding(margin)
-                                                             .hit_self(false)
-                                                             .build()));
-    return cx::stack(rstd::move(layers))
-        .style(NodeStyleBuilder {}.width(size.width).height(size.height).build());
+    layers.push(cx::Stack { rstd::move(settings) }
+                    .align_x(Alignment::Start)
+                    .align_y(Alignment::End)
+                    .padding(margin)
+                    .hit_self(false));
+    return cx::stack(rstd::move(layers)).width(size.width).height(size.height);
 }
 } // namespace qcm::vui_ui

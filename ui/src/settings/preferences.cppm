@@ -259,9 +259,9 @@ export auto apply_preferences(Preferences& model, SettingsRoute route, Preferenc
 namespace
 {
 auto pick(PreferencesActions send, PreferencesAction action, unsigned value) -> mat::ClickAction {
-    return mat::ClickAction { [send, action, value] {
+    return [send, action, value] {
         send({ action, value });
-    } };
+    };
 }
 
 [[vui::compose]]
@@ -297,10 +297,12 @@ auto text(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Col
     -> cx::Element {
     auto format = theme.typography.get(role).format();
     format.wrap = TextWrap::WordOrCharacter;
-    return cx::with_semantics(
-        cx::text(value).format(format).color(color).style(
-            NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build()),
-        { .role = SemanticsRole::Text, .label = String::make(value) });
+    return cx::with_semantics(cx::text(value)
+                                  .format(format)
+                                  .color(color)
+                                  .align_x(Alignment::Stretch)
+                                  .hit_test_visible(false),
+                              { .role = SemanticsRole::Text, .label = String::make(value) });
 }
 
 auto title(ref<str> value, const mat::Theme& theme) -> cx::Element {
@@ -546,22 +548,22 @@ auto quality_setting(StreamingQuality current, SettingsMenu menu) -> cx::Element
     String label;
     for (auto choice : streaming_qualities)
         if (choice.value == current) label = (messages.*choice.label)();
-    return mat::list_item(
-               {
-                   .headline          = l10n::settings::streaming_quality(),
-                   .state_description = label.clone(),
-                   .on_click          = menu.show(),
-                   .segment           = mat::ListItemSegment::Single,
-                   .trailing =
-                       [label = rstd::move(label)](const mat::ListItemScope& scope) {
-                           return cx::Row { scope.text(label.as_str()),
-                                            mat::symbol(
-                                                icons::expand_more(), scope.icon_size, scope.color)
-                                                .unwrap() }
-                               .style(
-                                   NodeStyleBuilder {}.gap(4).vertical(Alignment::Center).build());
-                       },
-               })
+    return mat::list_item({
+                              .headline          = l10n::settings::streaming_quality(),
+                              .state_description = label.clone(),
+                              .on_click          = menu.show(),
+                              .segment           = mat::ListItemSegment::Single,
+                              .trailing =
+                                  [label = rstd::move(label)](const mat::ListItemScope& scope) {
+                                      return cx::Row { scope.text(label.as_str()),
+                                                       mat::symbol(icons::expand_more(),
+                                                                   scope.icon_size,
+                                                                   scope.color)
+                                                           .unwrap() }
+                                          .gap(4)
+                                          .align_y(Alignment::Center);
+                                  },
+                          })
         .reference(menu.anchor);
 }
 
@@ -677,15 +679,13 @@ auto cache_setting(String caption, String label, String help, unsigned value, Ra
 [[vui::compose]]
 auto performance_page(const Preferences& model, PreferencesActions send, Scalar width,
                       const mat::Theme& theme, bool gpu_enabled) -> cx::Element {
-    auto heading = cx::Stack { text(l10n::settings::image_memory_cache().as_str(),
-                                    theme,
-                                    mat::TypographyRole::TitleMedium,
-                                    theme.colors.primary) }
-                       .style(NodeStyleBuilder {}
-                                  .width(rstd::cmp::max(Scalar(0), width - 24))
-                                  .horizontal(Alignment::Center)
-                                  .hit_self(false)
-                                  .build());
+    auto heading     = cx::Stack { text(l10n::settings::image_memory_cache().as_str(),
+                                        theme,
+                                        mat::TypographyRole::TitleMedium,
+                                        theme.colors.primary) }
+                           .width(rstd::cmp::max(Scalar(0), width - 24))
+                           .align_x(Alignment::Center)
+                           .hit_self(false);
     auto image_cache = cx::Column {
         rstd::move(heading),
         cache_setting(l10n::settings::decode_cache_capacity(i64(model.decode_cache_mib)),
@@ -768,8 +768,10 @@ auto storage_pane(String caption, Message loading_label, Option<u64> bytes, bool
         value           = title(size.as_str(), theme);
     }
     auto items = cx::elements({
-        cx::Column { support(caption.as_str(), theme), rstd::move(value) }.style(
-            NodeStyleBuilder {}.width(stats_width).gap(4).vertical(Alignment::Center).build()),
+        cx::Column { support(caption.as_str(), theme), rstd::move(value) }
+            .width(stats_width)
+            .gap(4)
+            .align_y(Alignment::Center),
     });
     if (cache) {
         auto style             = mat::button_style(theme, mat::ButtonVariant::Filled);
@@ -791,12 +793,10 @@ auto storage_pane(String caption, Message loading_label, Option<u64> bytes, bool
     }
 
     auto content = (inline_clear ? cx::row(rstd::move(items)) : cx::column(rstd::move(items)))
-                       .style(NodeStyleBuilder {}
-                                  .width(content_width)
-                                  .horizontal(Alignment::Center)
-                                  .gap(gap)
-                                  .hit_self(false)
-                                  .build());
+                       .width(content_width)
+                       .align_x(Alignment::Center)
+                       .gap(gap)
+                       .hit_self(false);
     return cx::Column { rstd::move(content) }.style(NodeStyleBuilder {}
                                                         .width(width)
                                                         .padding(min(Scalar(8), inset))

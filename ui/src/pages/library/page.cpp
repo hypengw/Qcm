@@ -129,17 +129,17 @@ struct LibraryTool {
 };
 
 auto category_tools(Category category, PlayLibrary play, bool has_scope, Option<bool> bulk_shuffle,
-                    const Option<mat::ClickAction>& create_mix,
-                    const Option<mat::ClickAction>& link_mix) -> Vec<LibraryTool> {
+                    const cx::OptionalAction<void()>& create_mix,
+                    const cx::OptionalAction<void()>& link_mix) -> Vec<LibraryTool> {
     Vec<LibraryTool> tools;
     if (category == Category::Albums) {
         for (bool shuffle : { false, true }) {
             tools.push({ shuffle ? "shuffle all"_str : "play all"_str,
                          shuffle ? &Messages::shuffle_all : &Messages::play_all,
                          shuffle ? icons::shuffle() : icons::play_arrow(),
-                         mat::ClickAction { [play, shuffle] {
+                         [play, shuffle] {
                              play(shuffle);
-                         } },
+                         },
                          has_scope && ! bulk_shuffle,
                          bulk_shuffle && *bulk_shuffle == shuffle });
         }
@@ -189,15 +189,15 @@ auto close_popup(PopupState popup, LibraryPopup kind) -> bool {
 }
 
 auto dismiss_popup(PopupState popup, LibraryPopup kind) -> cx::Action<void(PopupCloseReason)> {
-    return cx::Action<void(PopupCloseReason)> { [popup, kind](PopupCloseReason) {
+    return [popup, kind](PopupCloseReason) {
         (void)close_popup(popup, kind);
-    } };
+    };
 }
 
 auto toggle_popup(PopupState popup, LibraryPopup kind) -> mat::ClickAction {
-    return mat::ClickAction { [popup, kind] {
+    return [popup, kind] {
         if (! close_popup(popup, kind)) (void)popup.set(kind);
-    } };
+    };
 }
 
 auto label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role, Color color)
@@ -205,8 +205,7 @@ auto label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role, Col
     auto format      = theme.typography.get(role).format();
     format.max_lines = 1;
     format.overflow  = TextOverflow::Ellipsis;
-    return cx::text(text).format(format).color(color).style(
-        NodeStyleBuilder {}.hit_test_visible(false).build());
+    return cx::text(text).format(format).color(color).hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -252,16 +251,16 @@ auto category_strip(Category category, SelectCategory select, PopupState popup, 
     for (const auto& item : categories) {
         const auto next     = item.category;
         const bool selected = category == next;
-        auto       action   = mat::ClickAction { [popup, select, next, selected] {
+        auto       action   = [popup, select, next, selected] {
             if (! selected) {
                 (void)popup.set(LibraryPopup::None);
                 select(next);
             }
-        } };
+        };
         if (compact) {
             tabs.push(
                 category_tab((messages.*item.label)().as_str(), index, selected, action, theme)
-                    .style(NodeStyleBuilder {}.vertical(Alignment::Center).build())
+                    .align_y(Alignment::Center)
                     .key(cx::Key { Serial(next) }));
         } else {
             tabs.push(
@@ -272,12 +271,10 @@ auto category_strip(Category category, SelectCategory select, PopupState popup, 
         ++index;
     }
     auto strip = cx::row(rstd::move(tabs))
-                     .style(NodeStyleBuilder {}
-                                .height(toolbar_height)
-                                .padding(compact ? 4 : 8)
-                                .gap(8)
-                                .hit_self(false)
-                                .build());
+                     .height(toolbar_height)
+                     .padding(compact ? 4 : 8)
+                     .gap(8)
+                     .hit_self(false);
     if (compact)
         strip = cx::with_semantics(
             rstd::move(strip),
@@ -325,8 +322,8 @@ auto toolbar_button(MessageLabel name, MessageLabel tooltip, mat::VectorIcon ico
                                             { .label = (l10n::browse::messages().*tooltip)() });
                                     },
                             })
-        .style(
-            NodeStyleBuilder {}.width(toolbar_button_width).height(toolbar_button_width).build());
+        .width(toolbar_button_width)
+        .height(toolbar_button_width);
 }
 
 struct LibraryMenus {
@@ -372,16 +369,12 @@ auto toolbar(const LiveLibraryPage& page, SelectCategory select, LibraryMenus me
     });
     auto             order          = cx::Stack { rstd::move(chip)
                                                       .reference(order_anchor)
-                                                      .style(NodeStyleBuilder {}
-                                                                 .max_width(layout.order_width)
-                                                                 .horizontal(Alignment::End)
-                                                                 .vertical(Alignment::Center)
-                                                                 .build()) }
-                                          .style(NodeStyleBuilder {}
-                                                     .width(layout.order_width)
-                                                     .height(toolbar_height)
-                                                     .hit_self(false)
-                                                     .build());
+                                                      .max_width(layout.order_width)
+                                                      .align_x(Alignment::End)
+                                                      .align_y(Alignment::Center) }
+                                          .width(layout.order_width)
+                                          .height(toolbar_height)
+                                          .hit_self(false);
     auto             display_button = toolbar_button(&Messages::display_mode,
                                                      &Messages::change_display_mode,
                                                      library_display_icon(page.display.layout),
@@ -428,30 +421,24 @@ auto toolbar(const LiveLibraryPage& page, SelectCategory select, LibraryMenus me
     buttons.push(rstd::move(display_button).key(cx::Key { "display-mode"_str }));
     buttons.push(rstd::move(filter_button).key(cx::Key { "filter"_str }));
     auto tools    = cx::row(rstd::move(buttons))
-                        .style(NodeStyleBuilder {}
-                                   .width(layout.tools_width)
-                                   .vertical(Alignment::Center)
-                                   .hit_self(false)
-                                   .build());
-    auto controls =
-        cx::Row { rstd::move(order), rstd::move(tools) }.style(NodeStyleBuilder {}
-                                                                   .height(toolbar_height)
-                                                                   .gap(toolbar_gap)
-                                                                   .horizontal(Alignment::End)
-                                                                   .vertical(Alignment::End)
-                                                                   .hit_self(false)
-                                                                   .build());
+                        .width(layout.tools_width)
+                        .align_y(Alignment::Center)
+                        .hit_self(false);
+    auto controls = cx::Row { rstd::move(order), rstd::move(tools) }
+                        .height(toolbar_height)
+                        .gap(toolbar_gap)
+                        .align_x(Alignment::End)
+                        .align_y(Alignment::End)
+                        .hit_self(false);
     auto rows =
         cx::Stack { category_strip(
                         page.category, select, popup, layout.category_width, compact, theme),
                     rstd::move(controls) }
-            .style(NodeStyleBuilder {}
-                       .width(layout.inner_width)
-                       .height(layout.height)
-                       .horizontal(Alignment::Center)
-                       .vertical(Alignment::End)
-                       .hit_self(false)
-                       .build());
+            .width(layout.inner_width)
+            .height(layout.height)
+            .align_x(Alignment::Center)
+            .align_y(Alignment::End)
+            .hit_self(false);
     const auto corners = theme.shapes.medium.radii;
     return cx::Stack { rstd::move(rows) }
         .style(NodeStyleBuilder {}
@@ -481,8 +468,7 @@ auto order_menu(Category category, LibraryOrder order, SetOrder change, PopupSta
             if (current)
                 return mat::symbol(direction_icon(ascending), scope.icon_size, scope.color)
                     .unwrap();
-            return cx::native(LayoutKind::Leaf)
-                .style(NodeStyleBuilder {}.width(scope.icon_size).height(scope.icon_size).build());
+            return cx::native(LayoutKind::Leaf).width(scope.icon_size).height(scope.icon_size);
         } };
         items.push(mat::dropdown_menu_item(
                        {
@@ -541,9 +527,9 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
                  const MediaFocusTarget& focus) -> cx::Element {
     const auto& item  = (*rows.get())[usize(index)];
     const auto  theme = mat::current_theme();
-    const auto  open  = mat::ClickAction { [rows, index, activate] {
+    const auto  open  = [rows, index, activate] {
         activate({ .key = (*rows.get())[usize(index)].key, .section = 0 });
-    } };
+    };
     if (layout == LibraryLayout::List) {
         mat::ListItemArgs args {
             .headline   = browse_title(item),
@@ -593,15 +579,14 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
                                                               browse_subtitle(entry).as_str(),
                                                               side,
                                                               theme) }
-                                          .style(NodeStyleBuilder {}
-                                                     .width(side)
-                                                     .gap(8)
-                                                     .hit_self(false)
-                                                     .build());
+                                          .width(side)
+                                          .gap(8)
+                                          .hit_self(false);
                                   });
                           },
                   })
-            .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
+            .align_x(Alignment::Stretch)
+            .hit_self(false);
     if (focus) return focus->attach(item.key.kind, item.key.id.as_str(), 0, rstd::move(card), true);
     return card;
 }
@@ -624,31 +609,27 @@ auto append_status(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Ele
     if (status == AlbumLibraryFooter::Loading) {
         children.push(mat::circular_progress_indicator(
                           { .extent = Some(Scalar(24)), .label = l10n::browse::loading_library() })
-                          .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+                          .align_x(Alignment::Center));
     } else {
         children.push(label(l10n::browse::could_not_load_library().as_str(),
                             theme,
                             mat::TypographyRole::BodyMedium,
                             theme.colors.on_surface_variant)
-                          .style(NodeStyleBuilder {}
-                                     .horizontal(Alignment::Center)
-                                     .hit_test_visible(false)
-                                     .build()));
+                          .align_x(Alignment::Center)
+                          .hit_test_visible(false));
         if (retry)
             children.push(mat::button({
                                           .label    = l10n::browse::retry(),
-                                          .on_click = *retry.get(),
+                                          .on_click = *retry,
                                           .variant  = mat::ButtonVariant::FilledTonal,
                                       })
-                              .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+                              .align_x(Alignment::Center));
     }
     return cx::column(rstd::move(children))
-        .style(NodeStyleBuilder {}
-                   .horizontal(Alignment::Stretch)
-                   .padding(16)
-                   .gap(4)
-                   .hit_self(false)
-                   .build());
+        .align_x(Alignment::Stretch)
+        .padding(16)
+        .gap(4)
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -661,16 +642,15 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
     const auto      count = Index(len.to_primitive());
     const bool      grid  = display.layout != LibraryLayout::List;
     const auto viewport_node = cx::node();
-    auto            viewport =
-        cx::lazy_vertical_grid(
-            grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
-            { .state                   = scroll,
-              .padding                 = padding,
-              .spacing                 = grid ? display.spacing : mat::list_item_segment_gap(),
-              .cross_spacing           = grid ? Scalar(display.spacing) : Scalar(0),
-              .estimated_extent        = grid ? Scalar(200) : Scalar(72),
-              .max_materialized        = 256,
-              .retained_slots_per_type = 4 },
+    auto            content =
+        cx::remember_lazy_content(
+            { cx::by_identity(rows),
+              activate,
+              display.layout,
+              cx::by_identity(actions),
+              cx::by_identity(focus),
+              status,
+              retry },
             [&](cx::LazyListScope& list) {
                 list.items(
                     count,
@@ -698,8 +678,19 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
                               [status, retry]() -> cx::Element {
                                   return append_status(status, retry);
                               });
-            })
-            .style(NodeStyleBuilder {}.width(size.width).height(size.height).build())
+            });
+    auto viewport =
+        cx::lazy_vertical_grid(grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
+                               { .state   = scroll,
+                                 .padding = padding,
+                                 .spacing = grid ? display.spacing : mat::list_item_segment_gap(),
+                                 .cross_spacing    = grid ? Scalar(display.spacing) : Scalar(0),
+                                 .estimated_extent = grid ? Scalar(200) : Scalar(72),
+                                 .max_materialized = 256,
+                                 .retained_slots_per_type = 4 },
+                               rstd::move(content))
+            .width(size.width)
+            .height(size.height)
             .reference(viewport_node);
     auto layers = cx::elements({ page_scrollbar(rstd::move(viewport), viewport_node) });
     if (! count && status == AlbumLibraryFooter::None) {
@@ -708,14 +699,11 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
                           theme,
                           mat::TypographyRole::BodyMedium,
                           theme.colors.on_surface_variant)
-                        .style(NodeStyleBuilder {}
-                                   .horizontal(Alignment::Center)
-                                   .vertical(Alignment::Center)
-                                   .hit_test_visible(false)
-                                   .build()));
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .hit_test_visible(false));
     }
-    return cx::stack(rstd::move(layers)).style(
-        NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    return cx::stack(rstd::move(layers)).width(size.width).height(size.height).hit_self(false);
 }
 
 struct LibraryPageLayout {
@@ -767,10 +755,9 @@ auto library_menus(const LiveLibraryPage& page, LibraryMenus menus, SetOrder set
             .on_dismiss_request = dismiss_popup(popup, LibraryPopup::Display),
             .content =
                 [display, change_display, popup] {
-                    return library_display_menu(
-                        display, change_display, cx::Action<bool()> { [popup] {
-                            return close_popup(popup, LibraryPopup::Display);
-                        } });
+                    return library_display_menu(display, change_display, [popup] {
+                        return close_popup(popup, LibraryPopup::Display);
+                    });
                 },
         }),
     });
@@ -819,27 +806,29 @@ auto live_library_page(LiveLibraryPageArgs args) -> cx::Element {
         const bool   list = display.layout == LibraryLayout::List;
         const auto   side = list ? Scalar(0) : Scalar(8);
         const Insets padding { side, 0, side, page_margins.bottom + 16 };
+        const auto   open_album = cx::remember({ args.activate }, [activate = args.activate] {
+            return OpenAlbum { [activate](String id) {
+                activate({ .key = { MediaKind::Album, id.as_str() }, .section = 0 });
+            } };
+        });
         auto         view =
             albums && page.albums && ! page.albums->is_empty()
-                ? album_library(
-                      page.albums,
-                      args.scroll,
-                      OpenAlbum { [activate = args.activate](String id) {
-                          activate({ .key = { MediaKind::Album, id.as_str() }, .section = 0 });
-                      } },
-                      body_size,
-                      { .mode              = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
-                        .footer            = status,
-                        .bottom_padding    = padding.bottom,
-                        .focus             = args.focus,
-                        .retry             = args.retry,
-                        .grid_spacing      = Scalar(display.spacing),
-                        .card_background   = display.layout == LibraryLayout::CardGrid,
-                        .actions           = args.actions,
-                        .play_album        = rstd::move(args.play_album),
-                        .horizontal_insets = Some(
-                            AlbumLibraryOptions::HorizontalInsets { padding.left, padding.right }),
-                        .list_joins_toolbar = true })
+                ? album_library(page.albums,
+                                args.scroll,
+                                open_album,
+                                body_size,
+                                { .mode   = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
+                                  .footer = status,
+                                  .bottom_padding     = padding.bottom,
+                                  .focus              = args.focus,
+                                  .retry              = args.retry,
+                                  .grid_spacing       = Scalar(display.spacing),
+                                  .card_background    = display.layout == LibraryLayout::CardGrid,
+                                  .actions            = args.actions,
+                                  .play_album         = rstd::move(args.play_album),
+                                  .horizontal_insets  = Some(AlbumLibraryOptions::HorizontalInsets {
+                                      padding.left, padding.right }),
+                                  .list_joins_toolbar = true })
                 : library_rows(page.category,
                                albums ? BrowseRows {} : page.rows,
                                args.scroll,
@@ -877,8 +866,8 @@ auto live_library_page(LiveLibraryPageArgs args) -> cx::Element {
                                   .transform({ .tx = page_margins.left, .ty = page_margins.top })
                                   .hit_self(false)
                                   .build());
-    auto scaffold = cx::Stack { rstd::move(content) }.style(
-        NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    auto scaffold =
+        cx::Stack { rstd::move(content) }.width(size.width).height(size.height).hit_self(false);
     auto overlays = library_menus(
         page, menus, args.set_order, args.change_display, rstd::move(commands), layout.overflow);
     return cx::window_popup_host(rstd::move(scaffold), rstd::move(overlays));

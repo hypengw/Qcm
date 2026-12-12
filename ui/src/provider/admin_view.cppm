@@ -23,7 +23,7 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
                            cx::Action<void()>                       open_settings) -> cx::Element;
 
 [[vui::compose]]
-auto startup_settings_page(cx::Action<void(SettingsRoute)>   open_category,
-                           const Option<cx::Action<void()>>& manage, bool backend_available)
+auto startup_settings_page(cx::Action<void(SettingsRoute)> open_category,
+                           cx::OptionalAction<void()> manage, bool backend_available)
     -> SettingsPanelPage;
 } // namespace qcm::vui_ui

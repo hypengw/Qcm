@@ -19,6 +19,11 @@ export namespace qcm::vui_ui
 {
 using CurrentSong = vui::state::Value<i64>;
 
+auto current_song_identity(const Option<CurrentSong>& current)
+    -> cx::StableValue<vui::state::NodeId> {
+    return { current ? current->id() : vui::state::NodeId {} };
+}
+
 struct SongRowModel {
     i64                   id {};
     Rc<const SongTags>    tags;

@@ -210,15 +210,15 @@ class BackendStore {
         MessageType                      type { MessageType::v_UNKNOWN };
         i64                              target;
         bool                             dialog {};
-        Option<cx::Action<void()>>       on_success;
-        Option<cx::Action<void(String)>> on_error;
+        cx::OptionalAction<void()>       on_success;
+        cx::OptionalAction<void(String)> on_error;
     };
 
     struct FavoriteWrite {
         i32                        serial {};
         i64                        target {};
         MediaKind                  kind { MediaKind::Song };
-        Option<cx::Action<void()>> on_success;
+        cx::OptionalAction<void()> on_success;
     };
 
     struct MediaPlay {
@@ -227,7 +227,7 @@ class BackendStore {
         MediaKind                  kind { MediaKind::Song };
         bool                       lookup {};
         u64                        queue_revision {};
-        Option<cx::Action<void()>> on_success;
+        cx::OptionalAction<void()> on_success;
     };
 
     vui::state::Graph&                     graph_;
@@ -307,7 +307,7 @@ class BackendStore {
     FavoriteWrite                          media_favorite_;
     MediaPlay                              media_play_;
     i32                                    media_share_ {};
-    Option<cx::Action<void(String)>>       share_copy_;
+    cx::OptionalAction<void(String)>       share_copy_;
 
     template<class T>
     auto cell(Rc<const T> value = make_store_rc<T>().to_const()) -> Cell<T> {
@@ -485,7 +485,7 @@ class BackendStore {
     void publish_lyrics() { lyrics_view_.set(make_store_rc<BackendLyrics>(lyrics_).to_const()).unwrap(); }
 
     void write_favorite(i64 id, MediaKind kind, bool collected,
-                        Option<cx::Action<void()>> on_success = {});
+                        cx::OptionalAction<void()> on_success = {});
 
     void load_lyrics(bool retry = false);
 
@@ -546,8 +546,8 @@ class BackendStore {
     }
 
     void write_mix(BackendMixRequest request, bool dialog, i64 target = {},
-                   Option<cx::Action<void()>>       on_success = {},
-                   Option<cx::Action<void(String)>> on_error   = {});
+                   cx::OptionalAction<void()>       on_success = {},
+                   cx::OptionalAction<void(String)> on_error   = {});
 
     void finish_mix_write(const wire::M_QcmMessage& message);
 
@@ -1193,7 +1193,7 @@ private:
         return Some(rstd::move(request));
     }
 
-    void start_media_play(i64 id, MediaKind kind, Option<cx::Action<void()>> on_success) {
+    void start_media_play(i64 id, MediaKind kind, cx::OptionalAction<void()> on_success) {
         if (media_play_.serial != i32()) return;
         const auto* queue = current_queue();
         if (! queue) {

@@ -33,9 +33,9 @@ auto close_popup(PopupState popup, ToolsPopup kind) -> bool {
 }
 
 auto dismiss_request(PopupState popup, ToolsPopup kind) -> cx::Action<void(PopupCloseReason)> {
-    return cx::Action<void(PopupCloseReason)> { [popup, kind](PopupCloseReason) {
+    return [popup, kind](PopupCloseReason) {
         (void)close_popup(popup, kind);
-    } };
+    };
 }
 
 [[vui::compose]]
@@ -156,13 +156,11 @@ auto filter_dialog(const LibraryCriteria& criteria, ChangeLibraryCriteria change
                                                  },
                                              .variant = mat::ButtonVariant::Text,
                                          })
-                                 .style(NodeStyleBuilder {}.horizontal(Alignment::End).build());
-                return cx::Column { rstd::move(field), rstd::move(clear) }.style(
-                    NodeStyleBuilder {}
-                        .gap(4)
-                        .horizontal(Alignment::Stretch)
-                        .hit_self(false)
-                        .build());
+                                 .align_x(Alignment::End);
+                return cx::Column { rstd::move(field), rstd::move(clear) }
+                    .gap(4)
+                    .align_x(Alignment::Stretch)
+                    .hit_self(false);
             },
         .dismiss_button =
             [popup] {
@@ -198,20 +196,18 @@ auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change
                                      popup,
                                      ToolsPopup::Sort)
                              .reference(anchor)
-                             .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
+                             .align_y(Alignment::Center);
     auto       filter  = tool_button(window_text::filter_library(),
                                      icons::filter_list(),
                                      ! criteria.filter.is_empty(),
                                      popup,
                                      ToolsPopup::Filter)
-                             .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
-    auto toolbar = cx::Row { rstd::move(sort), rstd::move(filter) }.style(
-        NodeStyleBuilder {}
-            .width(rstd::cmp::max(Scalar(0), width))
-            .height(48)
-            .gap(width >= 104 ? 8 : 0)
-            .hit_self(false)
-            .build());
+                             .align_y(Alignment::Center);
+    auto       toolbar = cx::Row { rstd::move(sort), rstd::move(filter) }
+                             .width(rstd::cmp::max(Scalar(0), width))
+                             .height(48)
+                             .gap(width >= 104 ? 8 : 0)
+                             .hit_self(false);
 
     auto overlays = cx::elements({ mat::dropdown_menu({
         .expanded           = visible == ToolsPopup::Sort,

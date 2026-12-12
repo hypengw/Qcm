@@ -29,8 +29,7 @@ auto collection_label(ref<str> value, const mat::Theme& theme, mat::TypographyRo
     format.overflow  = TextOverflow::Ellipsis;
     if (alignment == Alignment::Center) format.alignment = TextAlignment::Center;
     return cx::with_semantics(
-        cx::text(value).format(format).color(color).style(
-            NodeStyleBuilder {}.horizontal(alignment).hit_test_visible(false).build()),
+        cx::text(value).format(format).color(color).align_x(alignment).hit_test_visible(false),
         { .role = SemanticsRole::Text, .label = String::make(value) });
 }
 
@@ -74,15 +73,15 @@ auto collection_header(CollectionData data, Scalar width) -> cx::Element {
                                    alignment));
     }
     auto words = cx::column(rstd::move(text))
-                     .style(NodeStyleBuilder {}
-                                .width(wide ? width - extent - gap : width)
-                                .vertical(Alignment::Center)
-                                .gap(8)
-                                .hit_self(false)
-                                .build());
+                     .width(wide ? width - extent - gap : width)
+                     .align_y(Alignment::Center)
+                     .gap(8)
+                     .hit_self(false);
     return cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
                       cx::elements({ rstd::move(cover), rstd::move(words) }))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(gap).hit_self(false).build());
+        .align_x(Alignment::Stretch)
+        .gap(gap)
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -142,48 +141,58 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
     const auto length = rows ? rows->len() : usize {};
     cx::require(length <= usize(~Index {}), "Too many collection items"_str);
     const auto count = Index(length.to_primitive());
-    auto       content = cx::lazy_content([&](cx::LazyListScope& list) {
-        if (detail) {
-            list.item({ .key          = Some(cx::Key { Serial(0) }),
-                        .content_type = Some(cx::Key { "collection-header"_str }) },
-                      [detail, inner_width = width - 2 * inset] {
-                          return collection_header(detail, inner_width);
-                      });
-        }
-        if (! count) {
-            list.item(
-                { .key          = Some(cx::Key { Serial(1) }),
-                  .content_type = Some(cx::Key { "collection-empty"_str }) },
-                [detail] {
-                    const auto theme = mat::current_theme();
-                    return cx::Stack { collection_label(collection_empty_message(detail).as_str(),
-                                                        theme,
-                                                        mat::TypographyRole::BodyMedium,
-                                                        theme.colors.on_surface_variant,
-                                                        2,
-                                                        Alignment::Center) }
-                        .style(NodeStyleBuilder {}.padding(8).hit_self(false).build());
-                });
-            return;
-        }
-        list.items(count,
-                   {
-                       .key =
-                           [rows](Index index) {
-                               const auto& key = (*rows.get())[usize(index)].key;
-                               const auto  name =
-                                   rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-                               return cx::Key { name.as_str() };
-                           },
-                       .content_type =
-                           [](Index) {
-                               return cx::Key { "collection-row"_str };
-                           },
-                   },
-                   [rows, detail, count, activate, focus, actions](Index index) {
-                       return collection_row(rows, detail, index, count, activate, focus, actions);
-                   });
-    });
+    const auto header_width = detail ? width - 2 * inset : Scalar(0);
+    auto       content      = cx::remember_lazy_content(
+        { cx::by_identity(rows),
+          cx::by_identity(detail),
+          header_width,
+          activate,
+          cx::by_identity(focus),
+          cx::by_identity(actions) },
+        [&](cx::LazyListScope& list) {
+            if (detail) {
+                list.item({ .key          = Some(cx::Key { Serial(0) }),
+                            .content_type = Some(cx::Key { "collection-header"_str }) },
+                          [detail, header_width] {
+                              return collection_header(detail, header_width);
+                          });
+            }
+            if (! count) {
+                list.item({ .key          = Some(cx::Key { Serial(1) }),
+                            .content_type = Some(cx::Key { "collection-empty"_str }) },
+                          [detail] {
+                              const auto theme = mat::current_theme();
+                              return cx::Stack { collection_label(
+                                                     collection_empty_message(detail).as_str(),
+                                                     theme,
+                                                     mat::TypographyRole::BodyMedium,
+                                                     theme.colors.on_surface_variant,
+                                                     2,
+                                                     Alignment::Center) }
+                                  .padding(8)
+                                  .hit_self(false);
+                          });
+                return;
+            }
+            list.items(count,
+                       {
+                           .key =
+                               [rows](Index index) {
+                                   const auto& key = (*rows.get())[usize(index)].key;
+                                   const auto  name =
+                                       rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
+                                   return cx::Key { name.as_str() };
+                               },
+                           .content_type =
+                               [](Index) {
+                                   return cx::Key { "collection-row"_str };
+                               },
+                       },
+                       [rows, detail, count, activate, focus, actions](Index index) {
+                           return collection_row(
+                               rows, detail, index, count, activate, focus, actions);
+                       });
+        });
 
     auto list = cx::lazy_column({ .state                   = scroll,
                                   .padding                 = { inset, top, inset, 2 * top },
@@ -192,13 +201,13 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
                                   .max_materialized        = 160,
                                   .retained_slots_per_type = 4 },
                                 rstd::move(content))
-                    .style(NodeStyleBuilder {}
-                               .width(width)
-                               .height(viewport.height)
-                               .horizontal(Alignment::Center)
-                               .build());
-    return cx::Stack { rstd::move(list) }.style(
-        NodeStyleBuilder {}.width(viewport.width).height(viewport.height).hit_self(false).build());
+                    .width(width)
+                    .height(viewport.height)
+                    .align_x(Alignment::Center);
+    return cx::Stack { rstd::move(list) }
+        .width(viewport.width)
+        .height(viewport.height)
+        .hit_self(false);
 }
 } // namespace
 

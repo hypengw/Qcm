@@ -35,7 +35,7 @@ struct SettingsPanelArgs {
 struct SettingsPanelPage {
     String                                title;
     cx::ContentFor<SettingsPanelViewport> content;
-    Option<mat::ButtonSlot>               actions;
+    mat::OptionalButtonSlot               actions {};
     bool                                  content_ready { true };
 };
 } // namespace qcm::vui_ui
@@ -84,7 +84,7 @@ auto settings_destination(vui::Size window, vui::Size pane,
         .back_label  = l10n::settings::back(),
         .back        = state.back,
         .content     = page_scrollbar(rstd::move(body), state.viewport.scroll),
-        .actions     = model->actions.clone(),
+        .actions     = model->actions,
         .scrolled    = state.scrolled,
         .fit_content = state.viewport.fit_height,
     });
@@ -95,13 +95,13 @@ export auto settings_panel_entry(vui::PageId id, vui::Size window, vui::Size pan
                                  SettingsPanelPage page, bool has_parent, mat::ClickAction dismiss)
     -> cx::PageEntry {
     return { id,
-             cx::Content { [window,
-                            pane,
-                            page = make_rc<SettingsPanelPage>(rstd::move(page)).to_const(),
-                            has_parent,
-                            dismiss] [[vui::compose]] {
+             [window,
+              pane,
+              page = make_rc<SettingsPanelPage>(rstd::move(page)).to_const(),
+              has_parent,
+              dismiss] {
                  return settings_destination(window, pane, page, has_parent, dismiss);
-             } } };
+             } };
 }
 
 export [[vui::compose]]
@@ -122,15 +122,14 @@ auto settings_panel(SettingsPanelArgs args) -> cx::Element {
         pane,
         l10n::settings::settings(),
         rstd::move(body),
-        cx::Action<void(vui::PopupCloseReason)> {
-            [edge, dismiss, back = snapshot.back.clone()](vui::PopupCloseReason reason) {
-                if (back == Some(cx::BackDisposition::Block)) return;
-                if (reason == vui::PopupCloseReason::Escape) {
-                    const auto handled = edge.request_back(cx::BackSource::Keyboard);
-                    if (! handled || *handled) return;
-                }
-                dismiss();
-            } },
+        [edge, dismiss, back = snapshot.back.clone()](vui::PopupCloseReason reason) {
+            if (back == Some(cx::BackDisposition::Block)) return;
+            if (reason == vui::PopupCloseReason::Escape) {
+                const auto handled = edge.request_back(cx::BackSource::Keyboard);
+                if (! handled || *handled) return;
+            }
+            dismiss();
+        },
         page_popup_corner_radius(window) > 0);
 }
 } // namespace qcm::vui_ui

@@ -902,8 +902,7 @@ auto playing_background_frame(const BackdropTarget& target, vui::Size window, cx
     layers.push(rstd::move(mask).key(cx::Key { "playing-background-mask"_str }));
     layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playing-background-controls"_str }));
-    return cx::stack(rstd::move(layers))
-        .style(NodeStyleBuilder {}.width(window.width).height(window.height).build());
+    return cx::stack(rstd::move(layers)).width(window.width).height(window.height);
 }
 
 auto playing_background(MediaKey key, vui::Size window, cx::Content content) -> cx::Element {

@@ -195,9 +195,9 @@ using SettingsActions = cx::Action<void(SettingsCommand)>;
 auto settings_back_action(SettingsRoute route, SettingsActions send, mat::ClickAction close)
     -> mat::ClickAction {
     if (route == SettingsRoute::Main) return close;
-    return mat::ClickAction { [send] {
+    return [send] {
         send({ SettingsAction::Back });
-    } };
+    };
 }
 } // namespace qcm::vui_ui
 
@@ -208,20 +208,19 @@ namespace
 using namespace vui;
 
 auto click(SettingsActions send, SettingsCommand command) -> mat::ClickAction {
-    return mat::ClickAction { [send, command] {
+    return [send, command] {
         send(command);
-    } };
+    };
 }
 
 auto label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color)
     -> cx::Element {
-    return cx::with_semantics(
-        cx::text(value)
-            .format(theme.typography.get(role).format())
-            .color(color)
-            .style(
-                NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build()),
-        { .role = SemanticsRole::Text, .label = String::make(value) });
+    return cx::with_semantics(cx::text(value)
+                                  .format(theme.typography.get(role).format())
+                                  .color(color)
+                                  .align_x(Alignment::Stretch)
+                                  .hit_test_visible(false),
+                              { .role = SemanticsRole::Text, .label = String::make(value) });
 }
 
 auto heading(ref<str> value, const mat::Theme& theme) -> cx::Element {
@@ -432,11 +431,10 @@ auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport,
     else
         style.height(viewport.height);
     return cx::scroll_view(
-               cx::Column { rstd::move(body) }.style(NodeStyleBuilder {}
-                                                         .width(width)
-                                                         .horizontal(Alignment::Center)
-                                                         .padding(settings_inset)
-                                                         .build()),
+               cx::Column { rstd::move(body) }
+                   .width(width)
+                   .align_x(Alignment::Center)
+                   .padding(settings_inset),
                { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
         .key(cx::Key { vui::Serial(route) })
         .style(style.build());

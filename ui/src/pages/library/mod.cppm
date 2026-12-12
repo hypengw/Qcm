@@ -133,7 +133,7 @@ enum class AlbumLibraryFooter
     End
 };
 
-using RetryAlbumAppend = rstd::rc::Rc<const cx::Action<void()>>;
+using RetryAlbumAppend = cx::OptionalAction<void()>;
 
 struct AlbumAppendControls {
     vui::state::Value<AlbumLibraryFooter> status;
@@ -145,25 +145,16 @@ using ActivateAlbumTrack     = cx::Action<void(AlbumTrackSelection)>;
 using ChangeAlbumLibraryMode = cx::Action<void(AlbumLibraryMode)>;
 
 struct AlbumDetailActions {
-    Option<mat::ClickAction>     append;
+    cx::OptionalAction<void()>                append;
     bool                         can_append {};
     Option<bool>                 favorite;
     bool                         favorite_pending {};
-    Option<mat::ClickAction>     toggle_favorite;
-    Option<ActivateMedia>        open_artist;
-    Option<OpenDescription>      open_description;
-    Option<ChooseRelatedArtists> choose_artists;
+    cx::OptionalAction<void()>                toggle_favorite;
+    cx::OptionalAction<void(MediaActivation)> open_artist;
+    cx::OptionalAction<void(String)>          open_description;
+    OptionalChooseRelatedArtists              choose_artists;
 
-    auto clone() const -> AlbumDetailActions {
-        return { append.clone(),
-                 can_append,
-                 favorite,
-                 favorite_pending,
-                 toggle_favorite.clone(),
-                 open_artist.clone(),
-                 open_description.clone(),
-                 choose_artists.clone() };
-    }
+    auto operator==(const AlbumDetailActions&) const -> bool = default;
 };
 
 struct AlbumLibraryOptions {
@@ -188,30 +179,11 @@ struct AlbumLibraryOptions {
     bool                     card_background { true }; // False matches the plain DGrid album card.
     AlbumGridSubtitle        grid_subtitle { AlbumGridSubtitle::Credit };
     MediaActionsHandle       actions {};
-    Option<OpenAlbum>        play_album {};
+    cx::OptionalAction<void(String)> play_album {};
     AlbumListEmptyTracks     list_empty_tracks { AlbumListEmptyTracks::Count };
     Option<HorizontalInsets> horizontal_insets;
     vui::Scalar              top_padding {};
-    bool                     list_joins_toolbar {};
-
-    auto clone() const -> AlbumLibraryOptions {
-        return { mode,
-                 grid_cells,
-                 footer,
-                 bottom_padding,
-                 focus,
-                 retry,
-                 detail_header,
-                 grid_spacing,
-                 card_background,
-                 grid_subtitle,
-                 actions,
-                 play_album.clone(),
-                 list_empty_tracks,
-                 horizontal_insets,
-                 top_padding,
-                 list_joins_toolbar };
-    }
+    bool                             list_joins_toolbar {};
 };
 
 void style_library_row(mat::ListItemArgs& args, const mat::Theme& theme, vui::Index index,
@@ -254,24 +226,11 @@ auto detail_metadata(cx::Element profile, vui::Scalar width, vui::Scalar item_sp
     using namespace vui;
     const auto gap = rstd::cmp::max(Scalar(0), Scalar(16) - item_spacing);
     return cx::Column { rstd::move(profile),
-                        cx::native(LayoutKind::Leaf)
-                            .style(
-                                NodeStyleBuilder {}.height(gap).hit_test_visible(false).build()) }
-        .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
+                        cx::native(LayoutKind::Leaf).height(gap).hit_test_visible(false) }
+        .width(width)
+        .hit_self(false);
 }
 } // namespace qcm::vui_ui
-
-export template<>
-struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::AlbumDetailActions>
-    : rstd::DefaultInImpl<rstd::clone::Clone, qcm::vui_ui::AlbumDetailActions> {
-    auto clone() const -> qcm::vui_ui::AlbumDetailActions { return this->self().clone(); }
-};
-
-export template<>
-struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::AlbumLibraryOptions>
-    : rstd::DefaultInImpl<rstd::clone::Clone, qcm::vui_ui::AlbumLibraryOptions> {
-    auto clone() const -> qcm::vui_ui::AlbumLibraryOptions { return this->self().clone(); }
-};
 
 namespace qcm::vui_ui
 {
@@ -319,18 +278,18 @@ auto album_library(AlbumResults albums, cx::LazyState scroll, OpenAlbum open, vu
 // IDs.
 [[vui::compose]]
 auto album_library(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
-                   const AlbumLibraryOptions&     options = {},
-                   Option<ChangeAlbumLibraryMode> change  = {}) -> cx::Element;
+                   const AlbumLibraryOptions&                 options = {},
+                   cx::OptionalAction<void(AlbumLibraryMode)> change  = {}) -> cx::Element;
 
 [[vui::compose]]
 auto album_library(AlbumLibraryData albums, cx::LazyState scroll, OpenAlbum open,
-                   const AlbumLibraryOptions&     options = {},
-                   Option<ChangeAlbumLibraryMode> change  = {}) -> cx::Element;
+                   const AlbumLibraryOptions&                 options = {},
+                   cx::OptionalAction<void(AlbumLibraryMode)> change  = {}) -> cx::Element;
 
 struct [[pmacro::derive("rstd::Clone")]] AlbumDetailArgs {
     AlbumDetailData               detail;
     cx::LazyState                 scroll;
-    Option<ActivateAlbumTrack>    activate;
+    cx::OptionalAction<void(AlbumTrackSelection)> activate;
     bool                          compact;
     MediaActionsHandle            actions {};
     AlbumDetailActions            commands {};

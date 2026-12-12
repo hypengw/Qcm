@@ -37,8 +37,11 @@ auto media_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole ro
     format.character_spacing = 0;
     format.max_lines         = 1;
     format.overflow          = TextOverflow::Ellipsis;
-    return cx::text(value).format(format).color(color).style(
-        NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build());
+    return cx::text(value)
+        .format(format)
+        .color(color)
+        .align_x(Alignment::Stretch)
+        .hit_test_visible(false);
 }
 
 auto cover_placeholder(MediaKind kind, Scalar side, const mat::Theme& theme) -> cx::Element {
@@ -63,9 +66,9 @@ auto cover_placeholder(MediaKind kind, Scalar side, const mat::Theme& theme) -> 
 
 auto media_click(BrowseRows rows, Index index, unsigned section, ActivateMedia activate)
     -> mat::ClickAction {
-    return mat::ClickAction { [rows, index, section, activate] {
+    return [rows, index, section, activate] {
         activate({ .key = (*rows.get())[usize(index)].key, .section = section });
-    } };
+    };
 }
 
 [[vui::compose]]
@@ -83,25 +86,23 @@ auto home_card(BrowseRows rows, Index index, unsigned section, Scalar side, Acti
                                                                  theme,
                                                                  mat::TypographyRole::BodySmall,
                                                                  theme.colors.on_surface_variant) }
-                                            .style(NodeStyleBuilder {}
-                                                       .horizontal(Alignment::Stretch)
-                                                       .height(caption_height)
-                                                       .padding(12)
-                                                       .gap(4)
-                                                       .hit_self(false)
-                                                       .build());
+                                            .align_x(Alignment::Stretch)
+                                            .height(caption_height)
+                                            .padding(12)
+                                            .gap(4)
+                                            .hit_self(false);
     auto appearance             = mat::card_style(theme);
     appearance.shape            = mat::ShapeSpec::rounded(8);
     appearance.colors.container = Color { 0, 0, 0, 0 };
-    auto card                   = mat::card({
+    auto card                         = mat::card({
         .on_click = media_click(rows, index, section, open),
         .style    = Some(appearance),
         .content =
             [key = entry.key, side, theme, caption = rstd::move(caption)] {
                 return cx::Column { cover_art(key, side, cover_placeholder(key.kind, side, theme)),
                                     caption }
-                    .style(
-                        NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
+                    .align_x(Alignment::Stretch)
+                    .hit_self(false);
             },
     });
     if (focus)
@@ -128,10 +129,15 @@ auto home_card(BrowseRows rows, Index index, unsigned section, Scalar side, Acti
                 .style(
                     NodeStyleBuilder {}.horizontal(Alignment::End).vertical(Alignment::End).build())
         }
-            .style(NodeStyleBuilder {}.width(side).height(side).padding(4).hit_self(false).build());
+            .width(side)
+            .height(side)
+            .padding(4)
+            .hit_self(false);
 
-    return cx::Stack { rstd::move(card), rstd::move(play_overlay) }.style(
-        NodeStyleBuilder {}.width(side).height(side + caption_height).hit_self(false).build());
+    return cx::Stack { rstd::move(card), rstd::move(play_overlay) }
+        .width(side)
+        .height(side + caption_height)
+        .hit_self(false);
 }
 
 auto row_count(const BrowseRows& rows) -> Index {
@@ -211,37 +217,40 @@ auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx:
     const auto  count   = row_count(shelf.rows);
     auto        title   = home_shelf_title(shelf);
     auto        heading = shelf_heading(title, width - 16, scroll, count, true, 4);
-    auto        row =
-        cx::lazy_row({ .state            = scroll,
-                       .padding          = { 4, 0, 12, 0 },
-                       .spacing          = card_gap,
-                       .estimated_extent = side },
-                     [&](cx::LazyListScope& list) {
-                         list.items(
-                             count,
-                             {
-                                 .key =
-                                     [rows = shelf.rows](Index index) {
-                                         const auto& media = (*rows.get())[usize(index)].key;
-                                         auto        key   = rstd::format(
-                                             "{}:{}", unsigned(media.kind), media.id.as_str());
-                                         return cx::Key { key.as_str() };
-                                     },
-                                 .content_type =
-                                     [](Index) {
-                                         return cx::Key { "home-card"_str };
-                                     },
-                             },
-                             [rows = shelf.rows, section = shelf.id, side, open, play, focus](
-                                 Index index) -> cx::Element {
-                                 return home_card(rows, index, section, side, open, play, focus);
-                             });
-                     })
-            .style(NodeStyleBuilder {}.width(width).height(side + caption_height).build());
-    return cx::with_semantics(
-        cx::Column { rstd::move(heading), rstd::move(row) }.style(
-            NodeStyleBuilder {}.width(width).gap(heading_gap).hit_self(false).build()),
-        { .label = rstd::move(title) });
+    auto        content = cx::remember_lazy_content(
+        { cx::by_identity(shelf.rows), shelf.id, side, open, play, cx::by_identity(focus) },
+        [&](cx::LazyListScope& list) {
+            list.items(count,
+                       {
+                           .key =
+                               [rows = shelf.rows](Index index) {
+                                   const auto& media = (*rows.get())[usize(index)].key;
+                                   auto        key   = rstd::format(
+                                       "{}:{}", unsigned(media.kind), media.id.as_str());
+                                   return cx::Key { key.as_str() };
+                               },
+                           .content_type =
+                               [](Index) {
+                                   return cx::Key { "home-card"_str };
+                               },
+                       },
+                       [rows = shelf.rows, section = shelf.id, side, open, play, focus](
+                           Index index) -> cx::Element {
+                           return home_card(rows, index, section, side, open, play, focus);
+                       });
+        });
+    auto row = cx::lazy_row({ .state            = scroll,
+                              .padding          = { 4, 0, 12, 0 },
+                              .spacing          = card_gap,
+                              .estimated_extent = side },
+                            rstd::move(content))
+                   .width(width)
+                   .height(side + caption_height);
+    return cx::with_semantics(cx::Column { rstd::move(heading), rstd::move(row) }
+                                  .width(width)
+                                  .gap(heading_gap)
+                                  .hit_self(false),
+                              { .label = rstd::move(title) });
 }
 
 auto home_scroll_padding(const PageContext& page) -> Insets {
@@ -285,43 +294,56 @@ auto home_page(HomePageArgs args) -> cx::Element {
     const auto side    = (available + card_gap) / cards - card_gap;
     const auto shelves = remember_home_shelves(home, focus);
     const auto page = cx::read(page_context).value;
+    auto       content = cx::remember_lazy_content(
+        { cx::by_identity(home),
+          width,
+          open,
+          play,
+          cx::by_identity(focus),
+          show_radio,
+          radio.active,
+          radio.similar_available,
+          activate_radio },
+        [&](cx::LazyListScope& list) {
+            for (const auto& shelf : shelves.as_slice()) {
+                list.item(
+                    {
+                        .key          = Some(cx::Key { Serial((*home)[shelf.index].id) }),
+                        .content_type = Some(cx::Key { "home-shelf"_str }),
+                    },
+                    [home, shelf, width, side, open, play, focus] {
+                        return home_shelf(
+                            home, shelf.index, width, side, shelf.scroll, open, play, focus);
+                    });
+            }
+            if (! show_radio) return;
+            if (shelves.is_empty()) {
+                list.item([] {
+                    const auto theme   = mat::current_theme();
+                    const auto message = l10n::browse::no_home_media();
+                    return cx::with_semantics(
+                        cx::Stack { media_label(message.as_str(),
+                                                theme,
+                                                mat::TypographyRole::BodyMedium,
+                                                theme.colors.on_surface_variant) }
+                            .padding(16)
+                            .hit_self(false),
+                        { .role = SemanticsRole::Text, .label = message.clone() });
+                });
+            }
+            list.item({ .key = Some(cx::Key { "home-radio"_str }) },
+                      [radio, activate_radio, width, margin] {
+                          return radio_section(radio, activate_radio, width, margin);
+                      });
+        });
     return cx::lazy_column(
                { .state            = scroll,
                  .padding          = home_scroll_padding(page),
                  .spacing          = 0,
                  .estimated_extent = heading_height + heading_gap + side + caption_height },
-               [&](cx::LazyListScope& list) {
-                   for (const auto& shelf : shelves.as_slice()) {
-                       list.item(
-                           {
-                               .key          = Some(cx::Key { Serial((*home)[shelf.index].id) }),
-                               .content_type = Some(cx::Key { "home-shelf"_str }),
-                           },
-                           [home, shelf, width, side, open, play, focus] {
-                               return home_shelf(
-                                   home, shelf.index, width, side, shelf.scroll, open, play, focus);
-                           });
-                   }
-                   if (! show_radio) return;
-                   if (shelves.is_empty()) {
-                       list.item([] {
-                           const auto theme   = mat::current_theme();
-                           const auto message = l10n::browse::no_home_media();
-                           return cx::with_semantics(
-                               cx::Stack { media_label(message.as_str(),
-                                                       theme,
-                                                       mat::TypographyRole::BodyMedium,
-                                                       theme.colors.on_surface_variant) }
-                                   .style(NodeStyleBuilder {}.padding(16).hit_self(false).build()),
-                               { .role = SemanticsRole::Text, .label = message.clone() });
-                       });
-                   }
-                   list.item({ .key = Some(cx::Key { "home-radio"_str }) },
-                             [radio, activate_radio, width, margin] {
-                                 return radio_section(radio, activate_radio, width, margin);
-                             });
-               })
-        .style(NodeStyleBuilder {}.width(width).height(viewport.height).build());
+               rstd::move(content))
+        .width(width)
+        .height(viewport.height);
 }
 
 namespace
@@ -336,17 +358,17 @@ constexpr unsigned home_radio_section        = 5;
 struct LiveHomeCard {
     SmallStr                 title, detail, badge;
     Option<MediaKey>         cover;
-    Option<mat::ClickAction> primary, play;
+    cx::OptionalAction<void()> primary, play;
     Option<i64>              radio_menu_id;
     MediaKind                placeholder_kind { MediaKind::Song };
     bool                     small_play {}, radio_artwork {}, pending {};
 
     auto clone() const -> LiveHomeCard {
-        return { title.clone(),   detail.clone(),
-                 badge.clone(),   cover ? Some(MediaKey(*cover)) : None<MediaKey>(),
-                 primary.clone(), play.clone(),
-                 radio_menu_id,   placeholder_kind,
-                 small_play,      radio_artwork,
+        return { title.clone(), detail.clone(),
+                 badge.clone(), cover ? Some(MediaKey(*cover)) : None<MediaKey>(),
+                 primary,       play,
+                 radio_menu_id, placeholder_kind,
+                 small_play,    radio_artwork,
                  pending };
     }
 };
@@ -428,13 +450,13 @@ auto copy_home_key(const Option<MediaKey>& key) -> Option<MediaKey> {
 }
 
 auto recommendation_click(HomeCardAction action, const Option<MediaKey>& target, i64 radio_id,
-                          ActivateHomeCard activate) -> Option<mat::ClickAction> {
+                          ActivateHomeCard activate) -> cx::OptionalAction<void()> {
     if (action == HomeCardAction::None ||
         (action == HomeCardAction::Radio ? radio_id == i64() : ! target))
         return {};
-    return Some(mat::ClickAction { [action, target = copy_home_key(target), radio_id, activate] {
+    return [action, target = copy_home_key(target), radio_id, activate] {
         activate({ action, copy_home_key(target), radio_id });
-    } });
+    };
 }
 
 auto home_radio(const HomeRadios& radios, i64 id) -> const HomeRadioState* {
@@ -518,17 +540,15 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu ra
                         theme.colors.on_surface.opacity(.6f)),
             { .role = SemanticsRole::Text, .label = String::make(entry.detail.as_str()) }));
     auto caption     = cx::column(rstd::move(labels))
-                           .style(NodeStyleBuilder {}
-                                      .horizontal(Alignment::Center)
-                                      .width(rstd::cmp::max(Scalar(0), side - 8))
-                                      .padding(8)
-                                      .gap(4)
-                                      .hit_self(false)
-                                      .build());
+                           .align_x(Alignment::Center)
+                           .width(rstd::cmp::max(Scalar(0), side - 8))
+                           .padding(8)
+                           .gap(4)
+                           .hit_self(false);
     auto appearance  = mat::card_style(theme, mat::CardVariant::Elevated);
     appearance.shape = mat::ShapeSpec::rounded(cover_radius);
     auto card        = mat::card({
-        .on_click = entry.primary.clone(),
+        .on_click = entry.primary,
         .variant  = mat::CardVariant::Elevated,
         .style    = Some(appearance),
         .content =
@@ -538,8 +558,7 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu ra
              side] {
                 auto artwork =
                     cover ? cover_art(*cover, side, placeholder, cover_radius) : placeholder;
-                return cx::Column { rstd::move(artwork), caption }.style(
-                    NodeStyleBuilder {}.width(side).hit_self(false).build());
+                return cx::Column { rstd::move(artwork), caption }.width(side).hit_self(false);
             },
     });
     if (focus && open_target)
@@ -586,35 +605,41 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu ra
     if (entry.radio_menu_id)
         layers.push(
             cx::Stack { live_radio_menu(*entry.radio_menu_id, entry.title.as_str(), radio_menu) }
-                .style(NodeStyleBuilder {}
-                           .horizontal(Alignment::End)
-                           .vertical(Alignment::Start)
-                           .padding(8)
-                           .hit_self(false)
-                           .build())
+                .align_x(Alignment::End)
+                .align_y(Alignment::Start)
+                .padding(8)
+                .hit_self(false)
                 .key(cx::Key { "home-radio-menu"_str }));
 
     return card_play_overlay(rstd::move(card),
                              side,
                              entry.title.as_str(),
-                             entry.play.clone(),
+                             entry.play,
                              entry.small_play,
                              ! entry.primary,
                              rstd::move(layers),
                              rstd::move(loading));
 }
 
+struct LiveHomeActions {
+    ActivateMedia     open, play;
+    ActivateHomeCard  activate;
+    OpenHomeRadioMenu menu;
+
+    auto operator==(const LiveHomeActions&) const -> bool = default;
+};
+
 [[vui::compose]]
 auto live_shelf_card(const LiveShelfRows& source, Index index, unsigned section, Scalar side,
-                     ActivateMedia open, ActivateMedia play, ActivateHomeCard activate,
-                     OpenHomeRadioMenu menu, const MediaFocusTarget& focus) -> cx::Element {
+                     const LiveHomeActions& actions, const MediaFocusTarget& focus) -> cx::Element {
+    const auto& [open, play, activate, menu] = actions;
     if (source.media) {
         const auto& item = (*source.media.get())[usize(index)];
-        return live_home_card({ .title   = item.title.clone(),
-                                .detail  = store_text(browse_subtitle(item).as_str()),
-                                .cover   = Some(MediaKey(item.key)),
-                                .primary = Some(media_click(source.media, index, section, open)),
-                                .play    = Some(media_click(source.media, index, section, play)),
+        return live_home_card({ .title            = item.title.clone(),
+                                .detail           = store_text(browse_subtitle(item).as_str()),
+                                .cover            = Some(MediaKey(item.key)),
+                                .primary          = media_click(source.media, index, section, open),
+                                .play             = media_click(source.media, index, section, play),
                                 .placeholder_kind = item.key.kind,
                                 .small_play       = item.key.kind == MediaKind::Album },
                               side,
@@ -627,13 +652,13 @@ auto live_shelf_card(const LiveShelfRows& source, Index index, unsigned section,
         const auto& radio      = source.radio_at(index);
         const auto& definition = radio.definition;
         auto        action =
-            radio.busy ? None<mat::ClickAction>()
+            radio.busy ? cx::OptionalAction<void()> {}
                        : recommendation_click(HomeCardAction::Radio, {}, definition->id, activate);
         return live_home_card(
             { .title         = definition->name.clone(),
               .detail        = radio_detail(&radio, definition->description.clone()),
               .cover         = copy_home_key(radio.cover),
-              .primary       = action ? Some(mat::ClickAction(*action)) : None<mat::ClickAction>(),
+              .primary       = action,
               .play          = rstd::move(action),
               .radio_menu_id = definition->fields.is_empty() && ! definition->can_restart
                                    ? None<i64>()
@@ -651,11 +676,11 @@ auto live_shelf_card(const LiveShelfRows& source, Index index, unsigned section,
     const auto* open_target =
         item.primary == HomeCardAction::Open && item.target ? &*item.target : nullptr;
     const auto item_key = open_target ? cx::Key { item.key.as_str() } : cx::Key { Serial(0) };
-    Option<mat::ClickAction> primary;
+    cx::OptionalAction<void()> primary;
     if (open_target) {
-        primary = Some(mat::ClickAction { [key = MediaKey(*open_target), section, item_key, open] {
+        primary = [key = MediaKey(*open_target), section, item_key, open] {
             open({ .key = key, .section = section, .item_key = item_key });
-        } });
+        };
     } else if (! blocked(item.primary)) {
         primary = recommendation_click(item.primary, item.target, item.radio_id, activate);
     }
@@ -668,7 +693,7 @@ auto live_shelf_card(const LiveShelfRows& source, Index index, unsigned section,
                                         : copy_home_key(item.cover),
           .primary = rstd::move(primary),
           .play    = blocked(item.play)
-                         ? None<mat::ClickAction>()
+                         ? cx::OptionalAction<void()> {}
                          : recommendation_click(item.play, item.target, item.radio_id, activate),
           .radio_menu_id =
               radio && (! radio->definition->fields.is_empty() || radio->definition->can_restart)
@@ -702,44 +727,58 @@ auto live_shelf_key(const LiveShelfRows& source, Index index) -> cx::Key {
 }
 
 auto home_inset(cx::Element content, Scalar width, Scalar left) -> cx::Element {
-    auto start = cx::native(LayoutKind::Leaf)
-                     .style(NodeStyleBuilder {}.width(left).hit_test_visible(false).build());
-    return cx::Row { rstd::move(start), rstd::move(content) }.style(
-        NodeStyleBuilder {}.width(width).hit_self(false).build());
+    auto start = cx::native(LayoutKind::Leaf).width(left).hit_test_visible(false);
+    return cx::Row { rstd::move(start), rstd::move(content) }.width(width).hit_self(false);
 }
 
+struct ShelfLayout {
+    Scalar width, left, right, side;
+
+    auto operator==(const ShelfLayout&) const -> bool = default;
+};
+
 [[vui::compose]]
-auto live_home_shelf(String title, unsigned section, LiveShelfRows rows, Scalar width, Scalar left,
-                     Scalar right, Scalar side, cx::LazyState scroll, ActivateMedia open,
-                     ActivateMedia play, ActivateHomeCard activate, OpenHomeRadioMenu menu,
-                     const MediaFocusTarget& focus) -> cx::Element {
-    const auto      count = rows.count();
-    auto            shelf =
-        cx::lazy_row({ .state            = scroll,
-                       .padding          = { left, 0, right, 0 },
-                       .spacing          = card_gap,
-                       .estimated_extent = side,
-                       .cross_alignment  = Alignment::Start },
-                     [&](cx::LazyListScope& list) {
-                         list.items(
-                             count,
-                             {
-                                 .key =
-                                     [rows](Index index) {
-                                         return live_shelf_key(rows, index);
-                                     },
-                             },
-                             [rows, section, side, open, play, activate, menu, focus](Index index) {
-                                 return live_shelf_card(
-                                     rows, index, section, side, open, play, activate, menu, focus);
-                             });
-                     })
-            .style(NodeStyleBuilder {}.width(width).height(side + caption_height).build());
+auto live_home_shelf(String title, const LiveShelf& item, ShelfLayout layout, cx::LazyState scroll,
+                     LiveHomeActions actions, const MediaFocusTarget& focus) -> cx::Element {
+    const auto& [section, rows]           = item;
+    const auto [width, left, right, side] = layout;
+    const auto count                      = rows.count();
+    auto       content                    = cx::remember_lazy_content(
+        { cx::by_identity(rows.cards),
+          cx::by_identity(rows.radios),
+          cx::by_identity(rows.media),
+          cx::by_identity(rows.listed_radios),
+          section,
+          side,
+          cx::StableValue { actions },
+          cx::by_identity(focus) },
+        [&](cx::LazyListScope& list) {
+            list.items(count,
+                       {
+                           .key =
+                               [rows](Index index) {
+                                   return live_shelf_key(rows, index);
+                               },
+                       },
+                       [rows, section, side, actions, focus](Index index) {
+                           return live_shelf_card(rows, index, section, side, actions, focus);
+                       });
+        });
+    auto shelf = cx::lazy_row({ .state            = scroll,
+                                .padding          = { left, 0, right, 0 },
+                                .spacing          = card_gap,
+                                .estimated_extent = side,
+                                .cross_alignment  = Alignment::Start },
+                              rstd::move(content))
+                     .width(width)
+                     .height(side + caption_height);
     auto heading =
         shelf_heading(title, width - left - right, scroll, count, width - left - right >= 152);
     return cx::with_semantics(
-        cx::Column { home_inset(rstd::move(heading), width, left), rstd::move(shelf) }.style(
-            NodeStyleBuilder {}.width(width).gap(heading_gap).hit_self(false).build()),
+        cx::Column { home_inset(rstd::move(heading), width, left), rstd::move(shelf) }
+            .width(width)
+            .gap(heading_gap)
+            .hit_self(false),
         { .label = rstd::move(title) });
 }
 
@@ -766,11 +805,11 @@ auto live_home_status(String message, bool error, bool loading, Scalar width, Sc
     format.wrap       = TextWrap::WordOrCharacter;
     Vec<cx::Element> content;
     if (loading)
-        content.push(
-            cx::Stack { mat::circular_progress_indicator(
-                            { .extent = Some(Scalar(20)),
-                              .label  = l10n::browse::loading_recommendations() }) }
-                .style(NodeStyleBuilder {}.vertical(Alignment::Center).hit_self(false).build()));
+        content.push(cx::Stack {
+            mat::circular_progress_indicator(
+                { .extent = Some(Scalar(20)), .label = l10n::browse::loading_recommendations() }) }
+                         .align_y(Alignment::Center)
+                         .hit_self(false));
     if (! message.is_empty())
         content.push(cx::with_semantics(
             cx::text(message.as_str())
@@ -779,17 +818,16 @@ auto live_home_status(String message, bool error, bool loading, Scalar width, Sc
                 .hit_test_visible(false)
                 .weight(1),
             { .role = SemanticsRole::Text, .label = message.clone() }));
-    auto row =
-        cx::Row { rstd::move(content) }
-            .style(NodeStyleBuilder {}.width(width - left - right).gap(12).hit_self(false).build())
-            .linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
+    auto row = cx::Row { rstd::move(content) }
+                   .width(width - left - right)
+                   .gap(12)
+                   .hit_self(false)
+                   .linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
     return home_inset(rstd::move(row), width, left);
 }
 
 struct LiveHomeLayout {
-    Scalar left;
-    Scalar right;
-    Scalar side;
+    ShelfLayout shelf;
     Insets padding;
 };
 
@@ -801,7 +839,7 @@ auto live_home_layout(Scalar width) -> LiveHomeLayout {
     const auto available = width - left - right;
     const auto columns = rstd::cmp::max(Index(1), Index((available + card_gap) / (140 + card_gap)));
     const auto side    = (available + card_gap) / columns - card_gap;
-    return { left, right, side, home_scroll_padding(page) };
+    return { { width, left, right, side }, home_scroll_padding(page) };
 }
 
 [[vui::compose]]
@@ -855,79 +893,72 @@ auto live_home_page(LiveHomePageArgs args) -> cx::Element {
     auto& [home, feed, open, play, activate, radio_menu, viewport, scrolling, focus] = args;
     if (! viewport.valid() || viewport.width <= 0 || viewport.height <= 0) return {};
 
-    const auto width                          = viewport.width;
-    const auto [left, right, side, padding]   = live_home_layout(width);
-    const auto [sections, error, show_status] = live_shelves(home, feed, scrolling);
-    auto shelves = cx::lazy_content([&](cx::LazyListScope& list) {
-        for (const auto& shelf : sections) {
-            if (shelf.section == home_radio_section && show_status) {
-                list.item({ .key = Some(cx::Key { "live-home-status"_str }) },
-                          [error,
-                           message      = feed.error,
-                           radio_error  = feed.radio_error,
-                           loading      = feed.loading,
-                           has_provider = feed.provider_available,
-                           width,
-                           left,
-                           right]() {
-                              auto label = error     ? home_error_text(message, radio_error)
-                                           : loading ? l10n::browse::loading_recommendations()
-                                           : ! has_provider
-                                               ? l10n::browse::no_recommendation_provider()
-                                               : l10n::browse::no_recommendations();
-                              return live_home_status(
-                                  rstd::move(label), error, loading, width, left, right);
+    cx::require(bool(feed), "Missing home recommendations"_str);
+    const LiveHomeActions actions { open, play, activate, radio_menu };
+    const auto [layout, padding]              = live_home_layout(viewport.width);
+    const auto [sections, error, show_status] = live_shelves(home, *feed, scrolling);
+    auto shelves                              = cx::remember_lazy_content(
+        { cx::by_identity(home),
+          cx::by_identity(feed),
+          cx::StableValue { layout },
+          cx::StableValue { actions },
+          cx::by_identity(focus),
+          scrolling->shelves[for_you_section - 1],
+          scrolling->shelves[home_radio_section - 1],
+          scrolling->shelves[recommended_mixes_section - 1],
+          scrolling->shelves[recently_added_section - 1],
+          scrolling->shelves[last_played_section - 1] },
+        [&](cx::LazyListScope& list) {
+            for (const auto& shelf : sections) {
+                if (shelf.section == home_radio_section && show_status) {
+                    list.item({ .key = Some(cx::Key { "live-home-status"_str }) },
+                              [error,
+                               message      = feed->error,
+                               radio_error  = feed->radio_error,
+                               loading      = feed->loading,
+                               has_provider = feed->provider_available,
+                               layout]() {
+                                  auto label = error     ? home_error_text(message, radio_error)
+                                               : loading ? l10n::browse::loading_recommendations()
+                                               : ! has_provider
+                                                   ? l10n::browse::no_recommendation_provider()
+                                                   : l10n::browse::no_recommendations();
+                                  return live_home_status(rstd::move(label),
+                                                          error,
+                                                          loading,
+                                                          layout.width,
+                                                          layout.left,
+                                                          layout.right);
+                              });
+                }
+                if (! shelf.rows.count()) continue;
+                auto       key        = cx::Key { Serial(shelf.section) };
+                const auto row_scroll = scrolling->shelves[shelf.section - 1];
+                list.item({ .key          = Some(rstd::move(key)),
+                            .content_type = Some(cx::Key { "live-home-shelf"_str }) },
+                          [shelf, home, layout, row_scroll, actions, focus] {
+                              const auto* source =
+                                  shelf.rows.media && (shelf.section == recently_added_section ||
+                                                       shelf.section == last_played_section)
+                                      ? local_shelf(home, shelf.section)
+                                      : nullptr;
+                              auto title =
+                                  source ? home_shelf_title(*source) : shelf_title(shelf.section);
+                              return live_home_shelf(
+                                  rstd::move(title), shelf, layout, row_scroll, actions, focus);
                           });
             }
-            if (! shelf.rows.count()) continue;
-            auto       key        = cx::Key { Serial(shelf.section) };
-            const auto row_scroll = scrolling->shelves[shelf.section - 1];
-            list.item({ .key          = Some(rstd::move(key)),
-                        .content_type = Some(cx::Key { "live-home-shelf"_str }) },
-                      [shelf,
-                       home,
-                       width,
-                       left,
-                       right,
-                       side,
-                       row_scroll,
-                       open,
-                       play,
-                       activate,
-                       radio_menu,
-                       focus]() {
-                          const auto* source =
-                              shelf.rows.media && (shelf.section == recently_added_section ||
-                                                   shelf.section == last_played_section)
-                                  ? local_shelf(home, shelf.section)
-                                  : nullptr;
-                          auto title =
-                              source ? home_shelf_title(*source) : shelf_title(shelf.section);
-                          return live_home_shelf(rstd::move(title),
-                                                 shelf.section,
-                                                 shelf.rows,
-                                                 width,
-                                                 left,
-                                                 right,
-                                                 side,
-                                                 row_scroll,
-                                                 open,
-                                                 play,
-                                                 activate,
-                                                 radio_menu,
-                                                 focus);
-                      });
-        }
-    });
+        });
     // The scrollbar measures the viewport, not the padded scroll content.
     const auto scroll = cx::node();
-    auto       list   = cx::lazy_column(
-                            { .state   = scrolling->page,
-                              .padding = padding,
-                              .estimated_extent = heading_height + heading_gap + side + caption_height },
-                            rstd::move(shelves))
-                            .style(NodeStyleBuilder {}.width(width).height(viewport.height).build())
-                            .reference(scroll);
+    auto list = cx::lazy_column({ .state   = scrolling->page,
+                                  .padding = padding,
+                                  .estimated_extent =
+                                      heading_height + heading_gap + layout.side + caption_height },
+                                rstd::move(shelves))
+                    .width(layout.width)
+                    .height(viewport.height)
+                    .reference(scroll);
     return page_scrollbar(rstd::move(list), scroll, true);
 }
 } // namespace qcm::vui_ui

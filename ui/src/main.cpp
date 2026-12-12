@@ -139,14 +139,14 @@ extern "C++" int main(int argc, char** argv) {
             .unwrap());
     if (connection.get()->attach(session, connection.downgrade()).is_err()) return 1;
     auto composition = vui::compose::Composition::create(session, root).unwrap();
-    auto retry       = rstd::rc::make_rc<vui::compose::Action<void()>>([&append] {
-        (void)append.set(qcm::vui_ui::AlbumLibraryFooter::Loading);
-    });
     composition
         .set_content(qcm::vui_ui::screen({
             .title_bar  = &title_bar,
             .viewport   = viewport.value(),
-            .append     = { append.value(), retry.to_const() },
+            .append     = { append.value(),
+                            [&append] {
+                            (void)append.set(qcm::vui_ui::AlbumLibraryFooter::Loading);
+                            } },
             .library    = library,
             .writer     = writer,
             .engagement = engagement,

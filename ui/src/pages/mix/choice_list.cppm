@@ -95,7 +95,7 @@ auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activat
                 return cx::text(scope.headline())
                     .format(format)
                     .color(scope.color)
-                    .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+                    .hit_test_visible(false);
             },
     };
     if (show_cover) {
@@ -119,27 +119,28 @@ auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activat
 }
 
 [[vui::compose]]
-auto choice_footer(const MixChoiceList& choices, cx::Action<void()> load,
+auto choice_footer(const MixChoiceList& choices, cx::OptionalAction<void()> load,
                    const mat::DialogContentStyle& style) -> cx::Element {
     const bool       empty = ! choices.rows || choices.rows->is_empty();
     Vec<cx::Element> parts;
     if (choices.loading) {
         parts.push(mat::circular_progress_indicator(
                        { .extent = Some(Scalar(24)), .label = l10n::browse::loading_mixes() })
-                       .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()));
+                       .align_x(Alignment::Center));
     } else if (choices.load_error) {
         parts.push(status_label(present_message(*choices.load_error).as_str(), style));
-        parts.push(mat::button({
-            .label    = l10n::browse::retry(),
-            .on_click = load,
-            .enabled  = ! choices.submitting,
-            .variant  = mat::ButtonVariant::Text,
-        }));
+        if (load)
+            parts.push(mat::button({
+                .label    = l10n::browse::retry(),
+                .on_click = *load,
+                .enabled  = ! choices.submitting,
+                .variant  = mat::ButtonVariant::Text,
+            }));
     } else if (empty) {
-        if (choices.unrequested || choices.has_more)
+        if (load && (choices.unrequested || choices.has_more))
             parts.push(mat::button({
                 .label = choices.has_more ? l10n::browse::load_more() : l10n::browse::load_mixes(),
-                .on_click = load,
+                .on_click = *load,
                 .enabled  = ! choices.submitting,
                 .variant  = mat::ButtonVariant::Text,
             }));
@@ -148,14 +149,11 @@ auto choice_footer(const MixChoiceList& choices, cx::Action<void()> load,
                                                         : l10n::browse::no_playlists().as_str(),
                                     style));
     }
-    return cx::column(rstd::move(parts))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).gap(4).padding(4).build());
+    return cx::column(rstd::move(parts)).align_x(Alignment::Stretch).gap(4).padding(4);
 }
 
 [[vui::compose]]
-void observe_choice_end(cx::LazyState scroll, bool enabled, Index expected,
-                        cx::Action<void()> load) {
-    if (! enabled) return;
+void observe_choice_end(cx::LazyState scroll, Index expected, cx::Action<void()> load) {
     const auto held = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
     const auto& layout = held.value();
     if (layout.item_count != expected || ! layout.near_end(prefetch_rows)) return;
@@ -167,7 +165,7 @@ void observe_choice_end(cx::LazyState scroll, bool enabled, Index expected,
 
 [[vui::compose]]
 auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountContent>& header,
-                     ActivateMedia activate, cx::Action<void()> load,
+                     ActivateMedia activate, cx::OptionalAction<void()> load,
                      const mat::DialogContentStyle& style, cx::LazyState scroll,
                      LayoutConstraints limits) -> cx::Element {
     const auto rows   = choices.rows ? choices.rows->len() : usize();
@@ -182,14 +180,21 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
     if (width <= 0 || height <= 0) return {};
 
     const auto node = cx::node();
-    auto       list =
-        cx::lazy_column(
-            {
-                .state            = scroll,
-                .padding          = { 0, list_padding, 0, list_padding },
-                .spacing          = mat::list_item_segment_gap(),
-                .estimated_extent = row_estimate,
-            },
+    auto       content =
+        cx::remember_lazy_content(
+            { cx::by_identity(header),
+              cx::by_identity(choices.rows),
+              choices.enabled,
+              choices.submitting,
+              choices.show_covers,
+              choices.loading,
+              choices.has_more,
+              choices.unrequested,
+              cx::by_identity(choices.load_error),
+              activate,
+              load,
+              style.color,
+              cx::StableValue { style.text } },
             [&](cx::LazyListScope& list) {
                 if (header)
                     list.item({ .key = Some(cx::Key { "mix-choices-header"_str }) }, *header);
@@ -213,20 +218,28 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
                               [choices, load, style] {
                                   return choice_footer(choices, load, style);
                               });
-            })
-            .reference(node)
-            .style(NodeStyleBuilder {}.width(width).height(height).build());
+            });
+    auto       list    = cx::lazy_column(
+                             {
+                                 .state            = scroll,
+                                 .padding          = { 0, list_padding, 0, list_padding },
+                                 .spacing          = mat::list_item_segment_gap(),
+                                 .estimated_extent = row_estimate,
+                             },
+                             rstd::move(content))
+                             .reference(node)
+                             .width(width)
+                             .height(height);
     const bool advance = choices.has_more && count && ! choices.loading && ! choices.submitting &&
                          ! choices.load_error;
-    observe_choice_end(scroll, advance, count + Index(extra), load);
-    return page_scrollbar(rstd::move(list), node)
-        .style(NodeStyleBuilder {}.width(width).height(height).hit_self(false).build());
+    if (advance && load) observe_choice_end(scroll, count + Index(extra), *load);
+    return page_scrollbar(rstd::move(list), node).width(width).height(height).hit_self(false);
 }
 } // namespace
 
 export [[vui::compose]]
-auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate, cx::Action<void()> load,
-                     const mat::DialogContentStyle& style,
+auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate,
+                     cx::OptionalAction<void()> load, const mat::DialogContentStyle& style,
                      const Rc<const cx::RemountContent>& header = {}) -> cx::Element {
     const auto       scroll = cx::remember_lazy_state();
     Vec<cx::Element> status;
@@ -251,6 +264,7 @@ auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate, cx::A
                                                                      scroll,
                                                                      limits);
                                           }) }))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_self(false).build());
+        .align_x(Alignment::Stretch)
+        .hit_self(false);
 }
 } // namespace qcm::vui_ui

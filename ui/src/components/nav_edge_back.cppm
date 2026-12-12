@@ -70,7 +70,7 @@ struct Contact {
     Scalar                                   delta {}, up_delta {}, progress {};
     bool                                     accepted {}, captured {};
     Option<cx::BackGesture>                  gesture;
-    Option<cx::Action<bool(cx::BackSource)>> fallback;
+    cx::OptionalAction<bool(cx::BackSource)> fallback;
 };
 
 struct Receiver {
@@ -116,9 +116,7 @@ struct Receiver {
             drag->gesture = Some(rstd::move(gesture).unwrap());
         } else {
             switch (gesture.unwrap_err()) {
-            case cx::BackInputError::NoPreview:
-                drag->fallback = Some(cx::Action<bool(cx::BackSource)>(current->page.request_back));
-                break;
+            case cx::BackInputError::NoPreview: drag->fallback = current->page.request_back; break;
             case cx::BackInputError::Blocked:
             case cx::BackInputError::Busy: break;
             default: return false;
@@ -197,7 +195,7 @@ struct Receiver {
         if (drag->captured && input.type == EventType::KeyDown && ! input.repeat &&
             (input.key == Key::Escape || input.key == Key::Cancel)) {
             drag->gesture  = None();
-            drag->fallback = None();
+            drag->fallback = {};
         } else {
             if (event.target != event.current ||
                 drag->key != PointerKey { input.device, input.pointer })

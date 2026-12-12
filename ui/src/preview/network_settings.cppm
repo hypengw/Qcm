@@ -282,9 +282,9 @@ namespace qcm::vui_ui
 namespace
 {
 auto network_click(NetworkActions send, NetworkCommand command) -> mat::ClickAction {
-    return mat::ClickAction { [send, command] {
+    return [send, command] {
         send(command);
-    } };
+    };
 }
 
 auto network_label(ref<str> text, const mat::Theme& theme, bool heading = false) -> cx::Element {
@@ -297,8 +297,8 @@ auto network_label(ref<str> text, const mat::Theme& theme, bool heading = false)
         cx::text(text)
             .format(format)
             .color(heading ? theme.colors.on_surface : theme.colors.on_surface_variant)
-            .style(
-                NodeStyleBuilder {}.horizontal(Alignment::Stretch).hit_test_visible(false).build()),
+            .align_x(Alignment::Stretch)
+            .hit_test_visible(false),
         { .role = SemanticsRole::Text, .label = String::make(text) });
 }
 
@@ -323,7 +323,7 @@ auto proxy_input(const TextEdit& edit, String label, ProxyValidation error) -> c
                                .variant  = mat::TextFieldVariant::Filled,
                                .is_error = error != ProxyValidation::Valid,
                            })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -461,16 +461,15 @@ auto network_settings_view(const preview::NetworkPreview& state, SettingsSnapsho
     const auto draft = state.draft();
     auto       body  = draft ? proxy_form(state.snapshot(), draft, settings, send, theme)
                              : proxy_list(state.snapshot(), settings, send, theme);
-    return cx::scroll_view(cx::Column { rstd::move(body) }.style(
-                               NodeStyleBuilder {}
-                                   .width(rstd::cmp::min(Scalar(600), viewport.width))
-                                   .horizontal(Alignment::Center)
-                                   .padding(16)
-                                   .build()),
+    return cx::scroll_view(cx::Column { rstd::move(body) }
+                               .width(rstd::cmp::min(Scalar(600), viewport.width))
+                               .align_x(Alignment::Center)
+                               .padding(16),
                            { .motion = { .enabled = true } })
         .key(cx::Key { ! draft        ? "proxy-list"_str
                        : draft->proxy ? "proxy-edit"_str
                                       : "proxy-add"_str })
-        .style(NodeStyleBuilder {}.width(viewport.width).height(viewport.height).build());
+        .width(viewport.width)
+        .height(viewport.height);
 }
 } // namespace qcm::vui_ui

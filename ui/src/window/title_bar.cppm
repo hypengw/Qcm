@@ -29,11 +29,9 @@ auto window_frame(vui::host::WindowCaption* caption, vui::Size viewport, cx::Ele
                          .actions  = rstd::move(actions) })
                        .key(cx::Key { "caption"_str }));
     parts.push(cx::Stack { rstd::move(body) }
-                   .style(vui::NodeStyleBuilder {}
-                              .width(viewport.width)
-                              .height(viewport.height)
-                              .hit_self(false)
-                              .build())
+                   .width(viewport.width)
+                   .height(viewport.height)
+                   .hit_self(false)
                    .key(cx::Key { "client-content"_str }));
     return cx::column(rstd::move(parts));
 }

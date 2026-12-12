@@ -105,14 +105,12 @@ struct QrPainter {
 export auto provider_qr_code(ref<str> url, vui::Scalar extent) -> vui::compose::Element {
     if (! vui::finite(extent) || extent < 0) extent = 0;
     auto tile = cx::native(vui::LayoutKind::Leaf)
-                    .style(vui::NodeStyleBuilder {}
-                               .width(extent)
-                               .height(extent)
-                               .horizontal(vui::Alignment::Center)
-                               .vertical(vui::Alignment::Center)
-                               .background({ 1, 1, 1, 1 })
-                               .hit_test_visible(false)
-                               .build());
+                    .width(extent)
+                    .height(extent)
+                    .align_x(vui::Alignment::Center)
+                    .align_y(vui::Alignment::Center)
+                    .background({ 1, 1, 1, 1 })
+                    .hit_test_visible(false);
     if (extent == 0) return tile;
     Option<vui::ImageData> image;
     if (! url.is_empty()) {

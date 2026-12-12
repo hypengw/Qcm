@@ -191,25 +191,11 @@ struct MoveQueueEntry {
 };
 
 struct PlaybackActions {
-    Option<Action<void(PlaybackControl)>> control;
-    Option<Action<void(SeekRequest)>>     seek;
-    Option<Action<void(VolumeLevel)>>     set_volume;
-    Option<Action<void(QueueEntryId)>>    select_entry, remove_entry;
-    Option<Action<void(MoveQueueEntry)>>  move_entry;
-
-    PlaybackActions() = default;
-    PlaybackActions(const PlaybackActions& other)
-        : control(other.control.clone()),
-          seek(other.seek.clone()),
-          set_volume(other.set_volume.clone()),
-          select_entry(other.select_entry.clone()),
-          remove_entry(other.remove_entry.clone()),
-          move_entry(other.move_entry.clone()) {}
-    PlaybackActions(PlaybackActions&&)                    = default;
-    auto operator=(PlaybackActions&&) -> PlaybackActions& = default;
-    auto operator=(const PlaybackActions& other) -> PlaybackActions& {
-        return *this = PlaybackActions(other);
-    }
+    OptionalAction<void(PlaybackControl)> control;
+    OptionalAction<void(SeekRequest)>     seek;
+    OptionalAction<void(VolumeLevel)>     set_volume;
+    OptionalAction<void(QueueEntryId)>    select_entry, remove_entry;
+    OptionalAction<void(MoveQueueEntry)>  move_entry;
 };
 
 using PlaybackIcon = mat::VectorIcon (*)();
@@ -234,22 +220,18 @@ struct PlaybackViewOptions {
     LyricsData                      lyrics;
     PlaybackIcon                    lyrics_icon {};
     bool                            lyrics_only {};
-    Rc<const vui::compose::Content> detail_actions;
+    OptionalContent                 detail_actions;
     Rc<const PlaybackVolumePopup>   volume_popup;
     bool                            show_lyrics { true };
-    Rc<const vui::compose::Content> favorite;
+    OptionalContent                 favorite;
     LyricsFeedback                  lyrics_feedback;
     bool                            transparent_background {};
     bool                            compact_play_button {};
 };
 
 struct PlaybackBarActions {
-    Option<mat::ClickAction>        open_album, open_artists;
-    Rc<const vui::compose::Content> more;
-
-    auto clone() const -> PlaybackBarActions {
-        return { open_album.clone(), open_artists.clone(), more };
-    }
+    OptionalAction<void()> open_album, open_artists;
+    OptionalContent        more;
 };
 
 constexpr vui::Scalar lyrics_split_width = 2 * (playback_detail::seek_row_width + 2 * playback_detail::playback_pane_inset);
@@ -268,16 +250,6 @@ struct QueueViewOptions {
     Rc<const RemountContent> radio_header;
 };
 
-} // namespace qcm::vui_ui
-
-export template<>
-struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::PlaybackBarActions>
-    : rstd::DefaultInImpl<rstd::clone::Clone, qcm::vui_ui::PlaybackBarActions> {
-    auto clone() const -> qcm::vui_ui::PlaybackBarActions { return self().clone(); }
-};
-
-export namespace qcm::vui_ui
-{
 [[vui::compose]]
 auto mini_play_bar(PlaybackState snapshot, PlaybackPositionSource position, PlaybackActions actions,
                    PlaybackViewOptions options = {}, PlaybackBarActions media = {}) -> Element;

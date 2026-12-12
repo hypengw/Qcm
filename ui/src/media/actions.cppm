@@ -110,14 +110,18 @@ struct MediaActionCommand {
     MediaKey                         subject;
     Option<MediaKey>                 source, playlist;
     bool                             collected {};
-    Option<cx::Action<void()>>       on_success;
-    Option<cx::Action<void(String)>> on_error;
+    cx::OptionalAction<void()>       on_success;
+    cx::OptionalAction<void(String)> on_error;
 };
 
 using ReadMediaActions     = cx::Action<Option<MediaActionsSnapshot>(const MediaKey&)>;
 using DispatchMediaAction  = cx::Action<void(MediaActionCommand)>;
-using OpenMediaComments    = cx::Action<void(MediaKey, String, cx::FocusRequester)>;
-using ChooseRelatedArtists = cx::Action<void(BrowseRows, Option<cx::FocusRequester>)>;
+using OpenCommentsSignature        = void(MediaKey, String, cx::FocusRequester);
+using OpenMediaComments            = cx::Action<OpenCommentsSignature>;
+using OptionalOpenMediaComments    = cx::OptionalAction<OpenCommentsSignature>;
+using ChooseArtistsSignature       = void(BrowseRows, Option<cx::FocusRequester>);
+using ChooseRelatedArtists         = cx::Action<ChooseArtistsSignature>;
+using OptionalChooseRelatedArtists = cx::OptionalAction<ChooseArtistsSignature>;
 
 struct RelatedMediaNavigation {
     ActivateMedia        open_album;
@@ -177,7 +181,7 @@ using MediaActionsHandle = rstd::rc::Rc<const MediaActionsMount>;
 struct [[pmacro::derive("rstd::Clone")]] MediaActionsHostArgs {
     ReadMediaActions                   read;
     DispatchMediaAction                dispatch;
-    Option<OpenMediaComments>          comments {};
+    OptionalOpenMediaComments          comments {};
     BrowseRows                         playlists;
     cx::ContentFor<MediaActionsHandle> body;
     Option<MediaPlaylistSource>        source {};

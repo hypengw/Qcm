@@ -27,7 +27,7 @@ struct LyricPresentation {
 
 const CompositionLocal<StableValue<LyricPresentation>> lyric_presentation { StableValue {
     LyricPresentation {} } };
-using LyricSeek = Option<Action<void(Scalar)>>;
+using LyricSeek = OptionalAction<void(Scalar)>;
 
 using SeekAction = Action<void(Scalar)>;
 
@@ -130,13 +130,12 @@ auto lyric_row(const LyricLine& line, Index index, const SeekAction& seek) -> El
 [[vui::compose]]
 auto lyric_status(const LyricsFeedback& feedback) -> Element {
     const auto theme = mat::current_theme();
-    const auto   center = NodeStyleBuilder {}.horizontal(Alignment::Center).build();
     Vec<Element> items;
     if (feedback.loading) {
         items.push(cx::Stack {
             mat::circular_progress_indicator(
                 { .extent = Some(Scalar(32)), .label = l10n::playback::loading_lyrics() }) }
-                       .style(center));
+                       .align_x(Alignment::Center));
     } else {
         auto label       = ! feedback.error ? l10n::playback::no_lyrics_available()
                            : ! feedback.error->detail.is_empty()
@@ -149,22 +148,20 @@ auto lyric_status(const LyricsFeedback& feedback) -> Element {
         auto status      = text(label.as_str())
                                .format(format)
                                .color(theme.colors.on_surface_variant)
-                               .style(center);
+                               .align_x(Alignment::Center);
         items.push(with_semantics(rstd::move(status),
                                   { .role = SemanticsRole::Text, .label = rstd::move(label) }));
         if (feedback.error && feedback.retry)
             items.push(mat::button({ .label    = l10n::playback::retry(),
                                      .on_click = *feedback.retry,
                                      .variant  = mat::ButtonVariant::Text })
-                           .style(center));
+                           .align_x(Alignment::Center));
     }
     return cx::Stack { column(rstd::move(items))
-                           .style(NodeStyleBuilder {}
-                                      .horizontal(Alignment::Center)
-                                      .vertical(Alignment::Center)
-                                      .gap(8)
-                                      .padding(16)
-                                      .build()) };
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Center)
+                           .gap(8)
+                           .padding(16) };
 }
 
 struct LyricFollowGeometry {

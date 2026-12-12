@@ -109,21 +109,21 @@ auto close_popup(PopupState popup, ArtistPopup kind) -> bool {
 }
 
 auto dismiss_request(PopupState popup, ArtistPopup kind) -> cx::Action<void(PopupCloseReason)> {
-    return cx::Action<void(PopupCloseReason)> { [popup, kind](PopupCloseReason) {
+    return [popup, kind](PopupCloseReason) {
         (void)close_popup(popup, kind);
-    } };
+    };
 }
 
 auto open_popup(PopupState popup, ArtistPopup kind, Option<cx::NodeRef> anchor = {})
     -> mat::ClickAction {
-    return mat::ClickAction { [popup, kind, anchor = rstd::move(anchor)] {
+    return [popup, kind, anchor = rstd::move(anchor)] {
         if (close_popup(popup, kind)) return;
         if (anchor && anchor->id().is_err()) return;
         (void)popup.set(
             { rstd::rc::make_rc<ArtistPopupRequest>(
                   ArtistPopupRequest { kind, anchor ? Some(cx::NodeRef(*anchor)) : None() })
                   .to_const() });
-    } };
+    };
 }
 
 auto artist_title(ref<str> name, Scalar width, bool wide, const mat::Theme& theme) -> cx::Element {
@@ -135,7 +135,8 @@ auto artist_title(ref<str> name, Scalar width, bool wide, const mat::Theme& them
     return cx::text(name)
         .format(format)
         .color(theme.colors.on_background)
-        .style(NodeStyleBuilder {}.width(width).hit_test_visible(false).build());
+        .width(width)
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -143,12 +144,10 @@ auto artist_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> 
     if (side <= 0) return cx::native(LayoutKind::Leaf);
     auto mark = mat::symbol(icons::person(), side / 4, theme.colors.on_surface_variant)
                     .unwrap()
-                    .style(NodeStyleBuilder {}
-                               .horizontal(Alignment::Center)
-                               .vertical(Alignment::Center)
-                               .build());
-    auto placeholder = cx::Stack { rstd::move(mark) }.style(
-        NodeStyleBuilder {}.width(side).height(side).hit_test_visible(false).build());
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center);
+    auto placeholder =
+        cx::Stack { rstd::move(mark) }.width(side).height(side).hit_test_visible(false);
     auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
     style.shape             = mat::ShapeSpec::rounded(side / 2);
     style.colors.container  = theme.colors.surface_container_highest;
@@ -161,12 +160,10 @@ auto artist_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> 
                                  return cover_art(key, side, placeholder, side / 2);
                              },
                      })
-        .style(NodeStyleBuilder {}
-                   .width(side)
-                   .height(side)
-                   .horizontal(Alignment::Center)
-                   .vertical(Alignment::Start)
-                   .build());
+        .width(side)
+        .height(side)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Start);
 }
 
 [[vui::compose]]
@@ -179,27 +176,23 @@ auto artist_profile(ArtistDetailsData artist, Scalar width, bool wide, bool comp
     const auto description = artist->description.as_str().trim();
     auto words = cx::elements({ artist_title(artist->name.as_str(), text_width, wide, theme) });
     if (! description.is_empty()) {
-        words.push(description_preview(description, mat::ClickAction { [artist, open] {
-                                           open(String::make(artist->description.as_str().trim()));
-                                       } })
-                       .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
+        words.push(description_preview(description, [artist, open] {
+                       open(String::make(artist->description.as_str().trim()));
+                   }).align_x(Alignment::Stretch));
     }
     auto metadata = cx::column(rstd::move(words))
-                        .style(NodeStyleBuilder {}
-                                   .width(text_width)
-                                   .vertical(Alignment::Start)
-                                   .gap(12)
-                                   .hit_self(false)
-                                   .build());
+                        .width(text_width)
+                        .align_y(Alignment::Start)
+                        .gap(12)
+                        .hit_self(false);
     return cx::Column {
         cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
                    cx::elements({ artist_cover(artist->key, side, theme), rstd::move(metadata) }))
-            .style(NodeStyleBuilder {}
-                       .width(inner)
-                       .horizontal(Alignment::Center)
-                       .gap(profile_gap)
-                       .hit_self(false)
-                       .build())
+            .width(inner)
+            .align_x(Alignment::Center)
+            .gap(profile_gap)
+            .hit_self(false)
+
     }
         .style(detail_profile_style(theme, width, compact, 12).build());
 }
@@ -265,9 +258,9 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
                     },
             })
             .reference(sort_anchor)
-            .style(NodeStyleBuilder {}.vertical(Alignment::Center).build());
-    auto sort_slot = cx::Stack { rstd::move(order_chip) }.style(
-        NodeStyleBuilder {}.width(sort_width).height(row_height).hit_self(false).build());
+            .align_y(Alignment::Center);
+    auto sort_slot =
+        cx::Stack { rstd::move(order_chip) }.width(sort_width).height(row_height).hit_self(false);
     auto layout = mat::icon_button(
                       {
                           .label    = l10n::browse::display_mode(),
@@ -293,22 +286,18 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
                        }),
                        favorite_button(artist->favorite, pending, toggle),
                    }))
-            .style(NodeStyleBuilder {}
-                       .width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width)
-                       .gap(action_gap)
-                       .horizontal(Alignment::End)
-                       .vertical(Alignment::Center)
-                       .hit_self(false)
-                       .build());
+            .width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width)
+            .gap(action_gap)
+            .align_x(Alignment::End)
+            .align_y(Alignment::Center)
+            .hit_self(false);
 
     return cx::native(stack_toolbar ? LayoutKind::Column : LayoutKind::Row,
                       cx::elements({ rstd::move(sort_slot), rstd::move(actions) }))
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .horizontal(Alignment::Center)
-                   .gap(toolbar_gap)
-                   .hit_self(false)
-                   .build());
+        .width(width)
+        .align_x(Alignment::Center)
+        .gap(toolbar_gap)
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -333,10 +322,8 @@ auto artist_sort_menu(ArtistAlbumOrder order, SortAlbums sort, PopupState popup)
                             if (current)
                                 return direction_mark(scope.icon_size, scope.color, ascending);
                             return cx::native(LayoutKind::Leaf)
-                                .style(NodeStyleBuilder {}
-                                           .width(scope.icon_size)
-                                           .height(scope.icon_size)
-                                           .build());
+                                .width(scope.icon_size)
+                                .height(scope.icon_size);
                         },
                 })
                 .key(cx::Key { Serial(i) }));
@@ -375,7 +362,8 @@ auto artist_controls(ArtistDetailsData artist, Scalar width, ArtistAlbumOrder or
                        toggle_favorite,
                        favorite_pending),
     }
-        .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
+        .width(width)
+        .hit_self(false);
 }
 } // namespace
 
@@ -423,50 +411,74 @@ auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> Alb
         const auto item_spacing = options.mode == AlbumLibraryMode::Grid
                                       ? options.grid_spacing
                                       : mat::list_item_segment_gap();
-        auto profile = cx::RemountContent { [artist,
-                                             wide    = args.size.width >= wide_width,
-                                             compact = args.compact,
-                                             item_spacing,
-                                             description = args.description] [[vui::compose]] ()
-                                                -> cx::Element {
-            return cx::with_constraints(
-                cx::Key { "artist-album-header"_str },
-                [artist, wide, compact, item_spacing, description](
-                    cx::CompositionContext&, LayoutConstraints limits) -> cx::Element {
-                    const auto width = limits.max_width.unwrap_or(limits.min_width);
-                    return detail_metadata(
-                        artist_profile(artist, width, wide, compact, description),
-                        width,
-                        item_spacing);
-                });
-        } };
-        auto controls =
-            cx::RemountContent { [artist,
-                                  order = args.order,
-                                  display,
-                                  popup,
-                                  toggle_favorite = args.toggle_favorite,
-                                  favorite_pending =
-                                      args.favorite_pending] [[vui::compose]] () -> cx::Element {
-                return cx::with_constraints(
-                    cx::Key { "artist-album-controls"_str },
-                    [artist, order, display, popup, toggle_favorite, favorite_pending](
-                        cx::CompositionContext&, LayoutConstraints limits) -> cx::Element {
-                        return artist_controls(artist,
-                                               limits.max_width.unwrap_or(limits.min_width),
-                                               order,
-                                               display,
-                                               popup,
-                                               toggle_favorite,
-                                               favorite_pending);
-                    });
-            } };
-        const auto theme = mat::current_theme();
-        options.detail_header = rstd::rc::make_rc<AlbumLibraryOptions::DetailHeader>(
-                                    rstd::move(profile),
-                                    rstd::move(controls),
-                                    detail_pane_decoration(theme, args.compact))
-                                    .to_const();
+        const auto wide         = args.size.width >= wide_width;
+        const auto decoration   = detail_pane_decoration(mat::current_theme(), args.compact);
+        options.detail_header   = cx::remember(
+            { cx::by_identity(artist),
+              wide,
+              args.compact,
+              item_spacing,
+              args.description,
+              cx::StableValue { args.order },
+              cx::StableValue { display },
+              cx::StableValue { popup.value().id() },
+              args.toggle_favorite,
+              args.favorite_pending,
+              cx::StableValue { decoration } },
+            [&] {
+                using Header = AlbumLibraryOptions::DetailHeader;
+                return rstd::rc::make_rc<Header>(
+                           Header {
+                               .profile =
+                                   [artist,
+                                    wide,
+                                    compact = args.compact,
+                                    item_spacing,
+                                    description = args.description] {
+                                       return cx::with_constraints(
+                                           cx::Key { "artist-album-header"_str },
+                                           [artist, wide, compact, item_spacing, description](
+                                               cx::CompositionContext&,
+                                               LayoutConstraints limits) -> cx::Element {
+                                               const auto width =
+                                                   limits.max_width.unwrap_or(limits.min_width);
+                                               return detail_metadata(
+                                                   artist_profile(
+                                                       artist, width, wide, compact, description),
+                                                   width,
+                                                   item_spacing);
+                                           });
+                                   },
+                               .controls =
+                                   [artist,
+                                    order = args.order,
+                                    display,
+                                    popup,
+                                    toggle_favorite  = args.toggle_favorite,
+                                    favorite_pending = args.favorite_pending] {
+                                       return cx::with_constraints(
+                                           cx::Key { "artist-album-controls"_str },
+                                           [artist,
+                                            order,
+                                            display,
+                                            popup,
+                                            toggle_favorite,
+                                            favorite_pending](
+                                               cx::CompositionContext&,
+                                               LayoutConstraints limits) -> cx::Element {
+                                               return artist_controls(
+                                                   artist,
+                                                   limits.max_width.unwrap_or(limits.min_width),
+                                                   order,
+                                                   display,
+                                                   popup,
+                                                   toggle_favorite,
+                                                   favorite_pending);
+                                           });
+                                   },
+                               .pane = decoration })
+                    .to_const();
+            });
     }
     return options;
 }
@@ -496,10 +508,9 @@ auto artist_detail(ArtistDetailArgs args) -> cx::Element {
                 .on_dismiss_request = dismiss_request(popup, ArtistPopup::Display),
                 .content =
                     [display = args.display, change_display = args.change_display, popup] {
-                        return library_display_menu(
-                            display, change_display, cx::Action<bool()> { [popup] {
-                                return close_popup(popup, ArtistPopup::Display);
-                            } });
+                        return library_display_menu(display, change_display, [popup] {
+                            return close_popup(popup, ArtistPopup::Display);
+                        });
                     },
             }));
     }

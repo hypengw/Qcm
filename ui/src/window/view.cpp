@@ -290,12 +290,12 @@ struct DetailViewports {
         if (returning.get() != origin.get() || origin->queued) return;
         origin.get()->queued = true;
         origin->target->restore_after_layout(
-            context.session(), origin->focus_revision, cx::Action<bool()> { [this, &store, origin] {
+            context.session(), origin->focus_revision, [this, &store, origin] {
                 const auto page = vui::state::read(store.value());
                 return returning.get() == origin.get() && page &&
                        page->value()->phase == BackendPhase::Ready &&
                        page->value()->detail_page == origin->page;
-            } });
+            });
     }
 };
 
@@ -385,41 +385,46 @@ constexpr PlaybackIcons playback_icons {
 auto playback_actions(BackendStore* store, cx::State<PlayerPopup> popup,
                       cx::State<bool> playing_page, cx::State<bool> lyrics_only)
     -> PlaybackActions {
-    PlaybackActions actions;
-    actions.control      = Some(cx::Action<void(PlaybackControl)> {
-        [store, popup, playing_page, lyrics_only](PlaybackControl command) {
-            switch (command) {
-            case PlaybackControl::OpenQueue: (void)popup.set(PlayerPopup::Queue); break;
-            case PlaybackControl::Expand:
-                store->set_lyrics_visible(true);
-                (void)playing_page.set(true);
-                break;
-            case PlaybackControl::Collapse:
-                (void)lyrics_only.set(false);
-                (void)playing_page.set(false);
-                store->set_lyrics_visible(false);
-                break;
-            case PlaybackControl::ShowLyrics: (void)lyrics_only.set(true); break;
-            case PlaybackControl::HideLyrics: (void)lyrics_only.set(false); break;
-            default: store->control(command); break;
-            }
-        } });
-    actions.seek         = Some(cx::Action<void(SeekRequest)> { [store](SeekRequest request) {
-        store->seek(request);
-    } });
-    actions.set_volume   = Some(cx::Action<void(VolumeLevel)> { [store](VolumeLevel volume) {
-        store->set_volume(volume);
-    } });
-    actions.select_entry = Some(cx::Action<void(QueueEntryId)> { [store](QueueEntryId id) {
-        store->select_entry(id);
-    } });
-    actions.remove_entry = Some(cx::Action<void(QueueEntryId)> { [store](QueueEntryId id) {
-        store->remove_entry(id);
-    } });
-    actions.move_entry   = Some(cx::Action<void(MoveQueueEntry)> { [store](MoveQueueEntry move) {
-        store->move_entry(move);
-    } });
-    return actions;
+    return {
+        .control =
+            [store, popup, playing_page, lyrics_only](PlaybackControl command) {
+                switch (command) {
+                case PlaybackControl::OpenQueue: (void)popup.set(PlayerPopup::Queue); break;
+                case PlaybackControl::Expand:
+                    store->set_lyrics_visible(true);
+                    (void)playing_page.set(true);
+                    break;
+                case PlaybackControl::Collapse:
+                    (void)lyrics_only.set(false);
+                    (void)playing_page.set(false);
+                    store->set_lyrics_visible(false);
+                    break;
+                case PlaybackControl::ShowLyrics: (void)lyrics_only.set(true); break;
+                case PlaybackControl::HideLyrics: (void)lyrics_only.set(false); break;
+                default: store->control(command); break;
+                }
+            },
+        .seek =
+            [store](SeekRequest request) {
+                store->seek(request);
+            },
+        .set_volume =
+            [store](VolumeLevel volume) {
+                store->set_volume(volume);
+            },
+        .select_entry =
+            [store](QueueEntryId id) {
+                store->select_entry(id);
+            },
+        .remove_entry =
+            [store](QueueEntryId id) {
+                store->remove_entry(id);
+            },
+        .move_entry =
+            [store](MoveQueueEntry move) {
+                store->move_entry(move);
+            },
+    };
 }
 
 [[vui::compose]]
@@ -455,41 +460,36 @@ auto playing_favorite_button(BackendStore* store, i64 id, PlayingFavorite favori
     });
 }
 
-auto playing_favorite_slot(BackendStore* store, const PlayingMedia& media)
-    -> Rc<const cx::Content> {
+auto playing_favorite_slot(BackendStore* store, const PlayingMedia& media) -> cx::OptionalContent {
     if (media.song_id <= i64()) return {};
-    return make_rc<cx::Content>(
-               [store, id = media.song_id, favorite = media.favorite] [[vui::compose]] {
-                   return playing_favorite_button(store, id, favorite);
-               })
-        .to_const();
+    return [store, id = media.song_id, favorite = media.favorite] {
+        return playing_favorite_button(store, id, favorite);
+    };
 }
 
 [[vui::compose]]
-auto centered_status(ref<str> text, bool busy, Option<Connect> retry = {}) -> cx::Element {
+auto centered_status(ref<str> text, bool busy, cx::OptionalAction<void()> retry = {})
+    -> cx::Element {
     using namespace vui;
     const auto       theme    = mat::current_theme();
-    const auto       centered = NodeStyleBuilder {}.horizontal(Alignment::Center).build();
     Vec<cx::Element> children;
     children.push(cx::text(text)
                       .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
                       .color(theme.colors.on_surface)
-                      .style(centered));
+                      .align_x(Alignment::Center));
     if (busy) {
         children.push(cx::Stack { mat::circular_progress_indicator(
                                       { .extent = Some(Scalar(32)), .label = String::make(text) }) }
-                          .style(centered));
+                          .align_x(Alignment::Center));
     }
     if (retry)
-        children.push(
-            mat::button({ .label = window_text::retry(), .on_click = *retry }).style(centered));
+        children.push(mat::button({ .label = window_text::retry(), .on_click = *retry })
+                          .align_x(Alignment::Center));
     return cx::Stack { cx::column(rstd::move(children))
-                           .style(NodeStyleBuilder {}
-                                      .padding(16)
-                                      .gap(12)
-                                      .horizontal(Alignment::Center)
-                                      .vertical(Alignment::Center)
-                                      .build()) };
+                           .padding(16)
+                           .gap(12)
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Center) };
 }
 
 struct PageTarget {
@@ -579,22 +579,29 @@ void restore_detail_focus(BackendStore* store, DetailViewports* details,
 auto album_commands(BackendStore* store, const AlbumDetailData& detail,
                     const MediaRelationActions& relations, OpenDescription describe)
     -> AlbumDetailActions {
+    auto commands = cx::remember(
+        { cx::by_identity(detail), relations.open_artist, describe, relations.choose_artists },
+        [&] {
+            return AlbumDetailActions {
+                .append =
+                    [store, detail] {
+                        store->append_album(detail->album.id.as_str());
+                    },
+                .toggle_favorite =
+                    [store, detail] {
+                        store->toggle_album_favorite(detail->album.id.as_str());
+                    },
+                .open_artist      = relations.open_artist,
+                .open_description = describe,
+                .choose_artists   = relations.choose_artists,
+            };
+        });
     const auto favorite = store->album_favorite(detail->album.id.as_str());
     const auto queue    = cx::read(store->queue_value());
-    return {
-        .append = Some(Connect { [store, detail] {
-            store->append_album(detail->album.id.as_str());
-        } }),
-        .can_append       = queue->connected && store->can_append_album(detail->album.id.as_str()),
-        .favorite         = favorite.enabled ? Some(bool(favorite.selected)) : None(),
-        .favorite_pending = favorite.pending,
-        .toggle_favorite  = Some(Connect { [store, detail] {
-            store->toggle_album_favorite(detail->album.id.as_str());
-        } }),
-        .open_artist      = Some(ActivateMedia(relations.open_artist)),
-        .open_description = Some(rstd::move(describe)),
-        .choose_artists   = Some(ChooseRelatedArtists(relations.choose_artists)),
-    };
+    commands.can_append = queue->connected && store->can_append_album(detail->album.id.as_str());
+    commands.favorite   = favorite.enabled ? Some(bool(favorite.selected)) : None();
+    commands.favorite_pending = favorite.pending;
+    return commands;
 }
 
 [[vui::compose]]
@@ -613,9 +620,9 @@ auto album_page(const PageTarget& page, const WindowMedia& media, OpenDescriptio
     auto       tracks = album_detail({
         .detail       = detail,
         .scroll       = page.detail->scroll,
-        .activate     = Some(ActivateAlbumTrack { [store](AlbumTrackSelection track) {
+        .activate     = cx::remember_action([store](AlbumTrackSelection track) {
             store->play_song(track.song_id);
-        } }),
+        }),
         .compact      = page.compact,
         .actions      = media.actions,
         .commands     = album_commands(store, detail, media.relations, describe),
@@ -640,9 +647,9 @@ auto artist_page(const PageTarget& page, const PageActions& actions) -> cx::Elem
     const auto& artist = page.snapshot->artist;
     if (! artist || ! artist->profile) {
         if (artist && artist->error)
-            return centered_status(artist->error->as_str(), false, Some(Connect { [store] {
-                                       store->retry_artist();
-                                   } }));
+            return centered_status(artist->error->as_str(), false, [store] {
+                store->retry_artist();
+            });
         return centered_status(window_text::loading_artist().as_str(), true);
     }
     const auto scroll = page.detail->scroll;
@@ -653,34 +660,30 @@ auto artist_page(const PageTarget& page, const PageActions& actions) -> cx::Elem
             });
     RetryAlbumAppend retry;
     if (artist->append == AlbumLibraryFooter::Error)
-        retry = make_rc<Connect>([store] {
-                    store->request_next_artist_page(true);
-                }).to_const();
+        retry = cx::remember_action([store] {
+            store->request_next_artist_page(true);
+        });
     return artist_detail({
-        .artist = artist->profile,
-        .albums = artist->albums,
-        .scroll = scroll,
-        .open =
-            [open = actions.open](String id) {
-                open({ .key = { MediaKind::Album, id.as_str() } });
-            },
-        .order = artist->order,
-        .sort =
-            [store, scroll](ArtistAlbumOrder order) {
-                if (store->sort_artist_albums(order)) {
-                    auto target = scroll;
-                    (void)target.request_scroll_to_item(0);
-                }
-            },
-        .display = cx::read(store->artist_display_value()),
-        .change_display =
-            [store](LibraryDisplay change) {
-                store->set_artist_display(change);
-            },
-        .toggle_favorite =
-            [store] {
-                store->toggle_artist_favorite();
-            },
+        .artist           = artist->profile,
+        .albums           = artist->albums,
+        .scroll           = scroll,
+        .open             = cx::remember_action([open = actions.open](String id) {
+            open({ .key = { MediaKind::Album, id.as_str() } });
+        }),
+        .order            = artist->order,
+        .sort             = cx::remember_action([store, scroll](ArtistAlbumOrder order) {
+            if (store->sort_artist_albums(order)) {
+                auto target = scroll;
+                (void)target.request_scroll_to_item(0);
+            }
+        }),
+        .display          = cx::read(store->artist_display_value()),
+        .change_display   = cx::remember_action([store](LibraryDisplay change) {
+            store->set_artist_display(change);
+        }),
+        .toggle_favorite  = cx::remember_action([store] {
+            store->toggle_artist_favorite();
+        }),
         .favorite_pending = artist->favorite_pending,
         .footer           = artist->append,
         .retry            = rstd::move(retry),
@@ -698,9 +701,9 @@ auto mix_page(const PageTarget& page, const WindowMedia& media, OpenDescription 
     const auto& mix   = page.snapshot->mix;
     if (! mix || ! mix->profile) {
         if (mix && mix->profile_error)
-            return centered_status(mix->profile_error->as_str(), false, Some(Connect { [store] {
-                                       store->retry_mix_profile();
-                                   } }));
+            return centered_status(mix->profile_error->as_str(), false, [store] {
+                store->retry_mix_profile();
+            });
         return centered_status(window_text::loading_playlist().as_str(), true);
     }
     if (mix->has_more && mix->append == AlbumLibraryFooter::None) {
@@ -711,37 +714,35 @@ auto mix_page(const PageTarget& page, const WindowMedia& media, OpenDescription 
     }
     RetryAlbumAppend retry;
     if (mix->append == AlbumLibraryFooter::Error)
-        retry = make_rc<Connect>([store] {
-                    store->request_next_mix_page(true);
-                }).to_const();
+        retry = cx::remember_action([store] {
+            store->request_next_mix_page(true);
+        });
     return mix_detail({
-        .profile = mix->profile,
-        .rows    = mix->songs,
-        .scroll  = page.detail->scroll,
-        .play_track =
-            [store](AlbumTrackSelection track) {
-                store->play_song(track.song_id);
+        .profile      = mix->profile,
+        .rows         = mix->songs,
+        .scroll       = page.detail->scroll,
+        .play_track   = cx::remember_action([store](AlbumTrackSelection track) {
+            store->play_song(track.song_id);
+        }),
+        .append       = cx::remember_action([store] {
+            store->append_mix();
+        }),
+        .refresh      = cx::remember_action([store] {
+            store->refresh_mix();
+        }),
+        .footer       = mix->append,
+        .retry        = rstd::move(retry),
+        .size         = page.size,
+        .compact      = page.compact,
+        .description  = describe,
+        .actions      = media.actions,
+        .comments     = media.comments.open,
+        .current_song = Some(store->current_song_value()),
+        .play_playlist =
+            [store, id = page.snapshot->detail_page] {
+                store->play_mix(id);
             },
-        .append =
-            [store] {
-                store->append_mix();
-            },
-        .refresh =
-            [store] {
-                store->refresh_mix();
-            },
-        .footer        = mix->append,
-        .retry         = rstd::move(retry),
-        .size          = page.size,
-        .compact       = page.compact,
-        .description   = describe,
-        .actions       = media.actions,
-        .comments      = Some(OpenMediaComments(media.comments.open)),
-        .current_song  = Some(store->current_song_value()),
-        .play_playlist = Some(Connect { [store, id = page.snapshot->detail_page] {
-            store->play_mix(id);
-        } }),
-        .refreshing    = mix->refreshing,
+        .refreshing = mix->refreshing,
     });
 }
 
@@ -755,22 +756,20 @@ auto home_tab(const PageTarget& page, WindowHomeViewport* home, const PageAction
     const auto store = page.store;
     const auto feed  = cx::read(store->home_feed_value());
     return live_home_page({
-        .home = page.snapshot->home,
-        .feed = *feed,
-        .open = actions.open,
-        .play =
-            [store](MediaActivation item) {
-                store->play_home_media(item.key);
-            },
-        .activate =
-            [store](HomeCardActivation choice) {
-                if (choice.action == HomeCardAction::Radio)
-                    store->play_home_radio(choice.radio_id);
-                else if (choice.target && choice.action == HomeCardAction::Open)
-                    store->open_media(*choice.target);
-                else if (choice.target && choice.action == HomeCardAction::Play)
-                    store->play_home_media(*choice.target);
-            },
+        .home       = page.snapshot->home,
+        .feed       = feed,
+        .open       = actions.open,
+        .play       = cx::remember_action([store](MediaActivation item) {
+            store->play_home_media(item.key);
+        }),
+        .activate   = cx::remember_action([store](HomeCardActivation choice) {
+            if (choice.action == HomeCardAction::Radio)
+                store->play_home_radio(choice.radio_id);
+            else if (choice.target && choice.action == HomeCardAction::Open)
+                store->open_media(*choice.target);
+            else if (choice.target && choice.action == HomeCardAction::Play)
+                store->play_home_media(*choice.target);
+        }),
         .radio_menu = actions.radio_menu,
         .viewport   = page.size,
         .scrolling  = home,
@@ -806,21 +805,19 @@ auto search_tab(const PageTarget& page, SearchViewport* search, ActivateMedia op
                     draft && store->submit_search(category, draft->text.text()->trim_ascii()))
                     (void)search->scroll(category).request_scroll_to_item(0);
             },
-        .open =
-            [store, open](MediaActivation item) {
-                if (item.key.kind == MediaKind::Song) {
-                    if (const auto id = item.key.numeric_id()) store->play_song(*id);
-                } else {
-                    open(rstd::move(item));
-                }
-            },
-        .scroll  = scroll,
-        .size    = page.size,
-        .compact = page.compact,
-        .retry =
-            [store] {
-                store->request_next_search_page(true);
-            },
+        .open         = cx::remember_action([store, open](MediaActivation item) {
+            if (item.key.kind == MediaKind::Song) {
+                if (const auto id = item.key.numeric_id()) store->play_song(*id);
+            } else {
+                open(rstd::move(item));
+            }
+        }),
+        .scroll       = scroll,
+        .size         = page.size,
+        .compact      = page.compact,
+        .retry        = cx::remember_action([store] {
+            store->request_next_search_page(true);
+        }),
         .current_song = Some(store->current_song_value()),
         .actions      = media,
         .focus        = page.focus,
@@ -843,9 +840,9 @@ auto library_tab(const PageTarget& page, LibraryViewport* library, const PageAct
     }
     RetryAlbumAppend retry;
     if (data.append == AlbumLibraryFooter::Error)
-        retry = make_rc<Connect>([store] {
-                    store->request_next_library_page(true);
-                }).to_const();
+        retry = cx::remember_action([store] {
+            store->request_next_library_page(true);
+        });
     return live_library_page({
         .page     = data,
         .scroll   = scroll,
@@ -876,16 +873,18 @@ auto library_tab(const PageTarget& page, LibraryViewport* library, const PageAct
         .size         = page.size,
         .compact      = page.compact,
         .actions      = media,
-        .play_album   = Some(OpenAlbum { [store](String id) {
+        .play_album   = cx::remember_action([store](String id) {
             store->play_home_album(id.as_str());
-        } }),
-        .create_mix   = Some(Connect { [store] {
-            store->open_mix_management(MixManagementMode::Create);
-        } }),
-        .link_mix     = Some(Connect { [store] {
-            store->open_mix_management(MixManagementMode::Link);
-        } }),
-        .focus        = page.focus,
+        }),
+        .create_mix =
+            [store] {
+                store->open_mix_management(MixManagementMode::Create);
+            },
+        .link_mix =
+            [store] {
+                store->open_mix_management(MixManagementMode::Link);
+            },
+        .focus = page.focus,
     });
 }
 
@@ -912,13 +911,15 @@ auto page_body(const WindowContent& window, const MainNavigation& nav, const Win
             snapshot.error ? present_message(*snapshot.error) : window_text::disconnected();
         return startup_retry(page.size,
                              message.as_str(),
-                             store->can_connect() ? Some(Connect(window.connect)) : None(),
+                             cx::action_if(store->can_connect(), window.connect),
                              nav.open_settings);
     }
     case BackendPhase::Ready: break;
     }
     auto       route   = cx::group(cx::Key { snapshot.detail_page });
-    const auto actions = page_actions(window, nav, page.tab);
+    const auto actions = cx::remember({ page.tab }, [&] {
+        return page_actions(window, nav, page.tab);
+    });
     switch (snapshot.route) {
     case PageRoute::Album: return album_page(page, media, actions.describe);
     case PageRoute::Artist: return artist_page(page, actions);
@@ -1116,25 +1117,24 @@ auto player_bar(BackendStore* store, const WindowPlayback& playback, const Windo
     if (track && info->song_id > i64()) {
         const auto id = info->song_id;
         if (info->album)
-            links.open_album =
-                Some(Connect { [store, id, album = *info->album, open = relations.open_album] {
-                    if (store->current_song_id() == id) open({ album });
-                } });
+            links.open_album = [store, id, album = *info->album, open = relations.open_album] {
+                if (store->current_song_id() == id) open({ album });
+            };
         if (info->artists && ! info->artists->is_empty())
-            links.open_artists = Some(
-                Connect { [store, id, artists = info->artists, choose = relations.choose_artists] {
+            links.open_artists =
+                [store, id, artists = info->artists, choose = relations.choose_artists] {
                     if (store->current_song_id() == id) choose(artists, None());
-                } });
+                };
         if (width >= 820) options.favorite = playing_favorite_slot(store, *info);
     }
     if (play_bar_is_wide(width) && media && track && track->song_id > i64())
-        links.more = make_rc<cx::Content>([media, track] [[vui::compose]] {
-                         return media_actions_button(*media,
-                                                     { MediaKind::Song, track->song_id },
-                                                     track->title.as_str(),
-                                                     {},
-                                                     MediaMenuPlacement::Above);
-                     }).to_const();
+        links.more = [media, track] {
+            return media_actions_button(*media,
+                                        { MediaKind::Song, track->song_id },
+                                        track->title.as_str(),
+                                        {},
+                                        MediaMenuPlacement::Above);
+        };
     return mini_play_bar(*player,
                          { .live = store->playback_position_value() },
                          actions,
@@ -1171,19 +1171,19 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
     const auto       inner = page_popup_content(pane);
     QueueViewOptions options { inner.width, inner.height, scroll, playback_icons, radius };
     if (has_fields) {
-        auto content =
-            cx::RemountContent { [store, feed, radio, width = inner.width] [[vui::compose]] () {
-                (void)feed;
-                auto group =
-                    cx::group(cx::Key { vui::Serial(radio->definition->id.to_primitive()) });
-                return home_radio_chips(
-                    *radio, width, ConfigureHomeRadio { [store](i64 id, String key, String value) {
-                        store->play_home_radio(
-                            id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
-                    } });
-            } };
-        options.radio_header =
-            rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+        options.radio_header = cx::remember(
+            { cx::by_identity(feed->radios), radio->definition->id, inner.width }, [&] {
+                cx::RemountContent content = [store, radio = *radio, width = inner.width] {
+                    auto group =
+                        cx::group(cx::Key { vui::Serial(radio.definition->id.to_primitive()) });
+                    return home_radio_chips(
+                        radio, width, [store](i64 id, String key, String value) {
+                            store->play_home_radio(
+                                id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
+                        });
+                };
+                return make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+            });
     }
     const bool restart_available = radio && radio->definition->can_restart;
     const bool restart_busy      = radio && radio->busy;
@@ -1296,7 +1296,7 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
     popup.backdrop = Color { 0, 0, 0, 0 };
     if (enabled) popup.initial_focus = Some(cx::NodeRef(focus));
     popup.placement = Some(cx::PopupPlacement {
-        anchor, cx::Action<Point(Rect, Rect, Size)> { [](Rect button, Rect window, Size pane) {
+        anchor, [](Rect button, Rect window, Size pane) {
             const auto start = button.x;
             const auto end   = start + button.width - pane.width;
             const auto fits  = [&](Scalar x) {
@@ -1309,7 +1309,7 @@ auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx:
             return Point { ! fits(start) && fits(end) ? end : start,
                            above < pane.height && below > above ? button_bottom
                                                                 : button.y - pane.height };
-        } } });
+        } });
     return cx::popup(
         cx::Stack { rstd::move(slider) }.style(NodeStyleBuilder {}
                                                    .width(width)
@@ -1343,7 +1343,7 @@ auto rail_header(bool expanded, bool back, Connect command) -> cx::Element {
         brand.push(cx::text("Qcm"_str)
                        .format(theme.typography.get(mat::TypographyRole::TitleLarge).format())
                        .color(theme.colors.on_surface)
-                       .style(NodeStyleBuilder {}.vertical(Alignment::Center).build()));
+                       .align_y(Alignment::Center));
     const auto alignment = expanded ? Alignment::Start : Alignment::Center;
     return cx::Column { cx::Stack { rstd::move(button) }.style(
                             NodeStyleBuilder {}
@@ -1356,10 +1356,8 @@ auto rail_header(bool expanded, bool back, Connect command) -> cx::Element {
                                        .gap(12)
                                        .horizontal(alignment)
                                        .build()) }
-        .style(NodeStyleBuilder {}
-                   .width(expanded ? expanded_rail_width : collapsed_rail_width)
-                   .gap(16)
-                   .build());
+        .width(expanded ? expanded_rail_width : collapsed_rail_width)
+        .gap(16);
 }
 
 enum class RailPresentation
@@ -1383,40 +1381,43 @@ auto remember_main_navigation(BackendStore* store, DetailViewports* details, boo
         .description_text = cx::state(DescriptionRequest {}),
     };
     const auto& [tab, drawer, providers, entry_settings, about, filter, radio, description] = state;
-    return { state,
-             SelectMainTab {
-                 [store, details, tab, drawer, filter, radio, description](MainTab next) {
-                     details->returning = {};
-                     store->show_root();
-                     (void)tab.set(next);
-                     (void)drawer.set(false);
-                     (void)filter.set(false);
-                     (void)radio.set({});
-                     (void)description.set({});
-                     store->close_mix_management();
-                     if (next == MainTab::Home) store->reload_home();
-                 } },
-             Connect { [drawer, providers] {
-                 (void)drawer.set(false);
-                 (void)providers.set(true);
-             } },
-             Connect { [store, drawer, providers, entry_settings, entry_page] {
-                 (void)drawer.set(false);
-                 (void)providers.set(false);
-                 if (entry_page)
-                     (void)entry_settings.update([](const Option<vui::PageId>& current) {
-                         return current ? current : Some(vui::new_page_id());
-                     });
-                 else
-                     store->open_provider_admin();
-             } },
-             Connect { [drawer, about] {
-                 (void)drawer.set(false);
-                 (void)about.set(true);
-             } },
-             Connect { [drawer] {
-                 (void)drawer.set(false);
-             } } };
+    return cx::remember({ entry_page }, [&] {
+        return MainNavigation {
+            state,
+            [store, details, tab, drawer, filter, radio, description](MainTab next) {
+                details->returning = {};
+                store->show_root();
+                (void)tab.set(next);
+                (void)drawer.set(false);
+                (void)filter.set(false);
+                (void)radio.set({});
+                (void)description.set({});
+                store->close_mix_management();
+                if (next == MainTab::Home) store->reload_home();
+            },
+            [drawer, providers] {
+                (void)drawer.set(false);
+                (void)providers.set(true);
+            },
+            [store, drawer, providers, entry_settings, entry_page] {
+                (void)drawer.set(false);
+                (void)providers.set(false);
+                if (entry_page)
+                    (void)entry_settings.update([](const Option<vui::PageId>& current) {
+                        return current ? current : Some(vui::new_page_id());
+                    });
+                else
+                    store->open_provider_admin();
+            },
+            [drawer, about] {
+                (void)drawer.set(false);
+                (void)about.set(true);
+            },
+            [drawer] {
+                (void)drawer.set(false);
+            }
+        };
+    });
 }
 
 [[vui::compose]]
@@ -1480,13 +1481,10 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
         }));
     Option<cx::Element> footer_content;
     if (! footer.is_empty())
-        footer_content =
-            Some(cx::column(rstd::move(footer))
-                     .style(NodeStyleBuilder {}
-                                .width(width)
-                                .horizontal(expanded ? Alignment::Stretch : Alignment::Center)
-                                .gap(expanded ? 0 : 12)
-                                .build()));
+        footer_content = Some(cx::column(rstd::move(footer))
+                                  .width(width)
+                                  .align_x(expanded ? Alignment::Stretch : Alignment::Center)
+                                  .gap(expanded ? 0 : 12));
     auto rail_style = NodeStyleBuilder {}.min_height(height);
     if (! embedded) rail_style.width(width);
     auto rail     = mat::wide_navigation_rail(
@@ -1642,33 +1640,28 @@ auto expanded_player(BackendStore* store, vui::Size size, const WindowPlayback& 
         options.lyrics          = lyrics->lines;
         options.lyrics_feedback = { .loading = lyrics->loading, .error = lyrics->error };
         if (lyrics->error)
-            options.lyrics_feedback.retry = rstd::rc::make_rc<Connect>([store] {
-                                                store->retry_lyrics();
-                                            }).to_const();
+            options.lyrics_feedback.retry = [store] {
+                store->retry_lyrics();
+            };
     }
     if (info->song_id == id) options.favorite = playing_favorite_slot(store, *info);
     if (player->track->song_id > i64()) {
-        options.detail_actions =
-            rstd::rc::make_rc<cx::Content>([track = player->track,
-                                            media,
-                                            open_comments] [[vui::compose]] {
-                const MediaKey key { MediaKind::Song, track->song_id };
-                auto comment = media_comments_button(open_comments, key, track->title.as_str());
-                return cx::Row {
-                    rstd::move(comment),
-                    media_actions_button(
-                        *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above)
-                }
-                    .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-            }).to_const();
+        options.detail_actions = [track = player->track, media, open_comments] {
+            const MediaKey key { MediaKind::Song, track->song_id };
+            return cx::Row {
+                media_comments_button(open_comments, key, track->title.as_str()),
+                media_actions_button(
+                    *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above)
+            }
+                .align_x(Alignment::Center);
+        };
     }
     const PlaybackPositionSource position { .live = store->playback_position_value() };
-    return playing_background(
-        { MediaKind::Song, player->track->song_id },
-        size,
-        cx::Content { [player, position, actions, options = rstd::move(options)] [[vui::compose]] {
-            return now_playing_page(*player, position, actions, options);
-        } });
+    return playing_background({ MediaKind::Song, player->track->song_id },
+                              size,
+                              [player, position, actions, options = rstd::move(options)] {
+                                  return now_playing_page(*player, position, actions, options);
+                              });
 }
 
 [[vui::compose]]
@@ -1682,42 +1675,60 @@ auto comments_dialog(BackendStore* store, Rc<const CommentNavigationView> commen
     });
     auto       decorators = rstd::rc::make_rc<Vec<cx::PageDecorator>>();
     decorators.get()->push(nav_edge_back_decorator(edge));
-    const auto body = comments_navigation({
-        .view = comments,
-        .actions = {
+    const auto actions = cx::remember({ close_comments }, [store, close_comments] {
+        return CommentDialogActions {
             .dismiss = close_comments,
-            .refresh = [store] {store->load_comments(false);},
-            .more = [store] {store->load_comments(true);},
-            .order = [store](CommentOrder order) {store->sort_comments(order);},
-            .replies = [store](PageId from, String parent) {
-                return store->open_comment_replies(from, rstd::move(parent));
-            },
-            .toggle_like = [store](String id) {store->toggle_comment_like(rstd::move(id));},
-        },
-        .project = [store](PageId id, Serial revision) {
-            return store->project_comment_page(id, revision);
-        },
-        .on_pop = [store](const cx::PopRequest& request) {
-            return store->commit_comment_back(request.from, request.to) ? cx::PopDecision::Accepted
-                                                                        : cx::PopDecision::Rejected;
-        },
-        .window = size,
-        .pane = pane,
-        .options = { .transitions = page_stack_motion(theme.motion.default_spatial, compact),
-                     .decorators  = decorators.to_const() }
+            .refresh =
+                [store] {
+                    store->load_comments(false);
+                },
+            .more =
+                [store] {
+                    store->load_comments(true);
+                },
+            .order =
+                [store](CommentOrder order) {
+                    store->sort_comments(order);
+                },
+            .replies =
+                [store](PageId from, String parent) {
+                    return store->open_comment_replies(from, rstd::move(parent));
+                },
+            .toggle_like =
+                [store](String id) {
+                    store->toggle_comment_like(rstd::move(id));
+                },
+        };
     });
-    return page_stack_dialog(
-        size,
-        pane,
-        window_text::comments(),
-        nav_edge_back(edge, compact ? pane.width : 0, false, body),
-        cx::Action<void(PopupCloseReason)> { [edge, close_comments](PopupCloseReason reason) {
-            if (reason == PopupCloseReason::Escape) {
-                const auto handled = edge.request_back(cx::BackSource::Keyboard);
-                if (! handled || *handled) return;
-            }
-            close_comments();
-        } });
+    const auto body    = comments_navigation(
+        { .view    = comments,
+          .actions = actions,
+          .project =
+              [store](PageId id, Serial revision) {
+                  return store->project_comment_page(id, revision);
+              },
+          .on_pop =
+              [store](const cx::PopRequest& request) {
+                  return store->commit_comment_back(request.from, request.to)
+                             ? cx::PopDecision::Accepted
+                             : cx::PopDecision::Rejected;
+              },
+          .window  = size,
+          .pane    = pane,
+          .options = { .transitions = page_stack_motion(theme.motion.default_spatial, compact),
+                       .decorators  = decorators.to_const() } });
+    return page_stack_dialog(size,
+                             pane,
+                             window_text::comments(),
+                             nav_edge_back(edge, compact ? pane.width : 0, false, body),
+                             [edge, close_comments](PopupCloseReason reason) {
+                                 if (reason == PopupCloseReason::Escape) {
+                                     const auto handled =
+                                         edge.request_back(cx::BackSource::Keyboard);
+                                     if (! handled || *handled) return;
+                                 }
+                                 close_comments();
+                             });
 }
 
 struct SettingsNavigation {
@@ -1832,19 +1843,19 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
             settings_panel_entry(id, size, pane, rstd::move(page), ! pages->is_empty(), dismiss));
     };
     if (nav.startup) {
-        Option<Connect> manage;
+        cx::OptionalAction<void()> manage;
         if (welcome)
-            manage = Some(Connect { [store, dismiss, nav] {
+            manage = [store, dismiss, nav] {
                 if (! nav.owns_root(true)) return;
                 store->provider_admin_command({ ProviderAdminAction::Back });
                 dismiss();
-            } });
+            };
         add_page(root, startup_settings_page(open_category, manage, welcome));
     } else {
-        const auto dispatch =
-            cx::Action<void(ProviderAdminCommand)> { [store](ProviderAdminCommand command) {
+        const cx::Action<void(ProviderAdminCommand)> dispatch =
+            [store](ProviderAdminCommand command) {
                 store->provider_admin_command(command);
-            } };
+            };
         auto path = admin->path->as_slice();
         for (usize i {}; i < path.len(); ++i) {
             const auto visit = path[i];
@@ -1865,10 +1876,10 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
     if (category_open && category.route == SettingsRoute::Network) {
         network = cx::read(store->network_settings_value());
         if (network->list_id.value) {
-            const auto dispatch =
-                cx::Action<void(LiveNetworkCommand)> { [store](LiveNetworkCommand command) {
+            const cx::Action<void(LiveNetworkCommand)> dispatch =
+                [store](LiveNetworkCommand command) {
                     store->network_settings_command(rstd::move(command));
-                } };
+                };
             if (network->editor_id.value) {
                 add_page(
                     network->list_id,
@@ -1933,39 +1944,37 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
     Vec<cx::Element> overlays;
     const auto       admin = cx::read(store->provider_admin_value());
     if (ready && nav.providers_popup.get()) {
-        const auto close_providers = Connect { [open = nav.providers_popup] {
-            (void)open.set(false);
-        } };
-        const auto providers = cx::read(store->providers_value());
-        overlays.push(provider_sync_popup({
-                                              .providers = providers,
-                                              .kinds     = admin->kinds,
-                                              .viewport  = size,
-                                              .close     = close_providers,
-                                              .sync =
-                                                  [store](i64 id) {
-                                                      store->sync_provider(id);
-                                                  },
-                                              .toggle_library =
-                                                  [store](i64 id, bool active) {
-                                                      store->toggle_library(id, active);
-                                                  },
-                                          })
+        overlays.push(provider_sync_popup(
+                          {
+                              .providers = cx::read(store->providers_value()),
+                              .kinds     = admin->kinds,
+                              .viewport  = size,
+                              .close =
+                                  [open = nav.providers_popup] {
+                                      (void)open.set(false);
+                                  },
+                              .sync           = cx::remember_action([store](i64 id) {
+                                  store->sync_provider(id);
+                              }),
+                              .toggle_library = cx::remember_action([store](i64 id, bool active) {
+                                  store->toggle_library(id, active);
+                              }),
+                          })
                           .key(cx::Key { "provider-sync"_str }));
     }
     if (back && description) {
-        overlays.push(description_popup(description->as_str(), size, Connect { [description_text] {
-                                            (void)description_text.set({});
-                                        } })
-                          .key(cx::Key { "description"_str }));
+        overlays.push(description_popup(description->as_str(), size, [description_text] {
+                          (void)description_text.set({});
+                      }).key(cx::Key { "description"_str }));
     }
     if (ready && about.get()) {
         const auto version = cx::read(window.daemon_version);
-        overlays.push(about_popup(size,
-                                  Connect { [about] {
-                                      (void)about.set(false);
-                                  } },
-                                  version.as_str())
+        overlays.push(about_popup(
+                          size,
+                          [about] {
+                              (void)about.set(false);
+                          },
+                          version.as_str())
                           .key(cx::Key { "about"_str }));
     }
     const auto entry_id    = entry_settings.get();
@@ -1987,22 +1996,21 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
     if (ready && ! back && nav.tab.get() == MainTab::Library && filter_open.get()) {
         const auto& page   = snapshot->library;
         auto        scroll = window.library->scroll(page.category);
-        overlays.push(
-            library_filter_dialog(
-                page.category,
-                page.filter,
-                cx::Action<void(LibraryRules)> { [store, filter_open, scroll](LibraryRules rules) {
-                    (void)filter_open.set(false);
-                    if (store->set_library_filter(rstd::move(rules))) {
-                        auto target = scroll;
-                        (void)target.request_scroll_to_item(0);
-                    }
-                } },
-                cx::Action<void(PopupCloseReason)> { [filter_open](PopupCloseReason) {
-                    (void)filter_open.set(false);
-                } },
-                size)
-                .key(cx::Key { "library-filter"_str }));
+        overlays.push(library_filter_dialog(
+                          page.category,
+                          page.filter,
+                          [store, filter_open, scroll](LibraryRules rules) {
+                              (void)filter_open.set(false);
+                              if (store->set_library_filter(rstd::move(rules))) {
+                                  auto target = scroll;
+                                  (void)target.request_scroll_to_item(0);
+                              }
+                          },
+                          [filter_open](PopupCloseReason) {
+                              (void)filter_open.set(false);
+                          },
+                          size)
+                          .key(cx::Key { "library-filter"_str }));
     }
     const auto comments = cx::read(store->comments_value());
     if (ready && comments && comments->current && comments->pages &&
@@ -2015,23 +2023,25 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
 
 [[vui::compose]]
 auto remember_comment_actions(BackendStore* store) -> CommentActions {
-    const auto focus = cx::remember([] {
-        return rstd::rc::make_rc<cx::FocusRequester>();
+    return cx::remember([store] {
+        const auto focus = make_rc<cx::FocusRequester>();
+        return CommentActions {
+            .open =
+                [store, focus](MediaKey key, String title, cx::FocusRequester trigger) {
+                    if (store->open_comments(rstd::move(key), rstd::move(title))) {
+                        auto pending   = focus;
+                        *pending.get() = rstd::move(trigger);
+                    }
+                },
+            .close =
+                [store, focus] {
+                    store->close_comments();
+                    (void)focus->request_focus_when_ready();
+                    auto pending   = focus;
+                    *pending.get() = {};
+                },
+        };
     });
-    const auto open_comments =
-        OpenMediaComments { [store, focus](MediaKey key, String title, cx::FocusRequester trigger) {
-            if (store->open_comments(rstd::move(key), rstd::move(title))) {
-                auto pending   = focus;
-                *pending.get() = rstd::move(trigger);
-            }
-        } };
-    const auto close_comments = Connect { [store, focus] {
-        store->close_comments();
-        (void)focus->request_focus_when_ready();
-        auto pending   = focus;
-        *pending.get() = {};
-    } };
-    return { open_comments, close_comments };
 }
 
 [[vui::compose]]
@@ -2055,24 +2065,23 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
     const bool expanded          = embed && ! rail_toggled.get();
     const bool has_rail          = ready && ! compact;
     const auto select            = nav.select;
-    const auto open_drawer       = Connect { [drawer] {
+    const auto open_drawer       = [drawer] {
         (void)drawer.set(true);
-    } };
+    };
     cx::on_change({ embed }, [embed, drawer, rail_toggled] {
         if (embed) {
             (void)drawer.set(false);
             (void)rail_toggled.set(false);
         }
     });
-    const auto rail_menu =
-        Connect { [store, details, back, embed, expanded, rail_toggled, open_drawer] {
-            if (back)
-                details->back(*store);
-            else if (embed)
-                (void)rail_toggled.set(expanded);
-            else
-                open_drawer();
-        } };
+    const auto rail_menu = [store, details, back, embed, expanded, rail_toggled, open_drawer] {
+        if (back)
+            details->back(*store);
+        else if (embed)
+            (void)rail_toggled.set(expanded);
+        else
+            open_drawer();
+    };
 
     Vec<cx::Element> layers;
     const PageLayout layout { current, compact, has_rail ? Scalar(16) : Scalar(0) };
@@ -2093,9 +2102,9 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
                                              : current == MainTab::Library ? "main-library"_str
                                                                            : "main-search"_str };
         pane              = cx::animated_content(source,
-                                                 cx::Content { [content = rstd::move(pane)] {
+                                                 [content = rstd::move(pane)] {
                                         return content;
-                                                 } },
+                                                 },
                                                  { .transition = Some(page_replacement_motion()) })
                                 .key(cx::Key { "main-content-motion"_str });
     }
@@ -2118,17 +2127,13 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
                     .key(cx::Key { "main-pane-layout"_str }));
     if (navigation_height)
         layers.push(cx::Stack { main_bottom_bar(current, select)
-                                    .style(NodeStyleBuilder {}
-                                               .height(navigation_height)
-                                               .width(size.width)
-                                               .vertical(Alignment::End)
-                                               .build()) }
+                                    .height(navigation_height)
+                                    .width(size.width)
+                                    .align_y(Alignment::End) }
                         .key(cx::Key { "main-navigation"_str })
-                        .style(NodeStyleBuilder {}
-                                   .width(size.width)
-                                   .height(size.height)
-                                   .hit_self(false)
-                                   .build()));
+                        .width(size.width)
+                        .height(size.height)
+                        .hit_self(false));
     auto chrome = cx::stack(rstd::move(layers))
                       .key(cx::Key { "main-chrome"_str })
                       .style(NodeStyleBuilder {}
@@ -2177,24 +2182,24 @@ auto content_popups(BackendStore* store, const MainNavigation& nav, bool ready,
     if (ready && radio_popup) {
         const auto feed = cx::read(store->home_feed_value());
         if (const auto* radio = home_radio(*feed, radio_popup->id)) {
-            auto dismiss = Connect { [radio_menu, radio_popup] {
+            auto dismiss = [radio_menu, radio_popup] {
                 (void)radio_menu.set({});
                 (void)radio_popup->focus.request_focus_when_ready();
-            } };
-            content_overlays.push(
-                home_radio_menu(*radio,
-                                radio_popup->anchor,
-                                dismiss,
-                                ConfigureHomeRadio { [store](i64 id, String key, String value) {
-                                    store->play_home_radio(id,
-                                                           HomeRadioReason::Reconfigure,
-                                                           key.as_str(),
-                                                           value.as_str());
-                                } },
-                                RestartHomeRadio { [store](i64 id) {
-                                    store->play_home_radio(id, HomeRadioReason::Restart);
-                                } })
-                    .key(cx::Key { "radio-options"_str }));
+            };
+            content_overlays.push(home_radio_menu(
+                                      *radio,
+                                      radio_popup->anchor,
+                                      dismiss,
+                                      [store](i64 id, String key, String value) {
+                                          store->play_home_radio(id,
+                                                                 HomeRadioReason::Reconfigure,
+                                                                 key.as_str(),
+                                                                 value.as_str());
+                                      },
+                                      [store](i64 id) {
+                                          store->play_home_radio(id, HomeRadioReason::Restart);
+                                      })
+                                      .key(cx::Key { "radio-options"_str }));
         }
     }
     return content_overlays;
@@ -2265,12 +2270,10 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
                                     .format(format)
                                     .color(theme.colors.on_error_container) }
                         .key(cx::Key { "main-error"_str })
-                        .style(NodeStyleBuilder {}
-                                   .width(size.width)
-                                   .height(32)
-                                   .padding(8)
-                                   .background(theme.colors.error_container)
-                                   .build()));
+                        .width(size.width)
+                        .height(32)
+                        .padding(8)
+                        .background(theme.colors.error_container));
     }
 
     const auto phase = snapshot->phase;
@@ -2281,13 +2284,13 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
             .height(size.height)
             .background(compact ? theme.colors.surface : theme.colors.surface_container)
             .build();
-    return cx::animated_content(
-               cx::Key { Serial(scene) },
-               cx::Content { [content = cx::stack(rstd::move(layers)).style(style)] {
-                   return content;
-               } },
-               { .transition = phase == BackendPhase::Rejected ? None<cx::TimedTransition>()
-                                                               : Some(page_replacement_motion()) })
+    return cx::animated_content(cx::Key { Serial(scene) },
+                                [content = cx::stack(rstd::move(layers)).style(style)] {
+                                    return content;
+                                },
+                                { .transition = phase == BackendPhase::Rejected
+                                                    ? None<cx::TimedTransition>()
+                                                    : Some(page_replacement_motion()) })
         .style(style);
 }
 
@@ -2370,43 +2373,73 @@ auto window_notices(const mat::SnackbarHostState& notices, vui::Scalar width, vu
     -> cx::Element {
     using namespace vui;
     const auto extent = rstd::cmp::min(Scalar(480), rstd::cmp::max(Scalar(0), width - 32));
-    return cx::Stack {
-        cx::Column {
-            cx::native(LayoutKind::Leaf).style(NodeStyleBuilder {}.height(32 + top_inset).build()),
-            mat::snackbar_host({ .state = notices }) }
-            .style(NodeStyleBuilder {}
-                       .width(extent)
-                       .horizontal(Alignment::Center)
-                       .vertical(Alignment::Start)
-                       .build())
-    }
-        .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+    return cx::Stack { cx::Column { cx::native(LayoutKind::Leaf).height(32 + top_inset),
+                                    mat::snackbar_host({ .state = notices }) }
+                           .width(extent)
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Start) }
+        .hit_test_visible(false);
 }
 
 auto media_relations(BackendStore* store, PlayingPageState playing,
                      cx::State<AlbumArtistChoices> chooser) -> MediaRelationActions {
-    const auto show_details = Connect { [store, playing] {
+    const auto show_details = [store, playing] {
         (void)playing.lyrics_only.set(false);
         (void)playing.open.set(false);
         store->set_lyrics_visible(false);
-    } };
-    const auto open_artist = ActivateMedia { [store, show_details](MediaActivation item) {
+    };
+    const ActivateMedia open_artist = [store, show_details](MediaActivation item) {
         if (store->open_artist(item.key)) show_details();
-    } };
-    const auto open_album = ActivateMedia { [store, show_details](MediaActivation item) {
-        store->open_album(item.key.id.as_str());
-        show_details();
-    } };
-    const auto choose_artists =
-        ChooseRelatedArtists { [chooser,
-                                open_artist](BrowseRows rows, Option<cx::FocusRequester> focus) {
-            if (! rows || rows->is_empty()) return;
-            if (rows->len() == usize(1))
-                open_artist({ (*rows)[usize()].key });
-            else
-                (void)chooser.set({ rstd::move(rows), rstd::move(focus) });
-        } };
-    return { open_album, open_artist, choose_artists };
+    };
+    return {
+        .open_album =
+            [store, show_details](MediaActivation item) {
+                store->open_album(item.key.id.as_str());
+                show_details();
+            },
+        .open_artist = open_artist,
+        .choose_artists =
+            [chooser, open_artist](BrowseRows rows, Option<cx::FocusRequester> focus) {
+                if (! rows || rows->is_empty()) return;
+                if (rows->len() == usize(1))
+                    open_artist({ (*rows)[usize()].key });
+                else
+                    (void)chooser.set({ rstd::move(rows), rstd::move(focus) });
+            },
+    };
+}
+
+struct MediaBindings {
+    ReadMediaActions        read;
+    DispatchMediaAction     dispatch;
+    Connect                 load;
+    MediaPlaylistManagement management;
+    SongRowHandle           song_rows;
+};
+
+[[vui::compose]]
+auto remember_media_bindings(BackendStore* store, ClipboardBridge* clipboard) -> MediaBindings {
+    return cx::remember([store, clipboard] {
+        return MediaBindings {
+            .read = [store](const MediaKey& key) { return store->media_actions(key); },
+            .dispatch = [store, clipboard](MediaActionCommand command) {
+                store->dispatch_media_action(rstd::move(command),
+                    [clipboard, token = clipboard->activation](String text) {
+                        clipboard->write(token, text.as_str());
+                    });
+            },
+            .load = [store] { store->load_editable_mixes(); },
+            .management = {
+                .create = [store](const MediaKey& subject) {
+                    store->open_target_mix_management(subject, MixManagementMode::Create);
+                },
+                .link = [store](const MediaKey& subject) {
+                    store->open_target_mix_management(subject, MixManagementMode::Link);
+                },
+            },
+            .song_rows = store->song_row_access(),
+        };
+    });
 }
 
 [[vui::compose]]
@@ -2417,53 +2450,32 @@ auto window_media_host(const WindowContent& window, const MainNavigation& nav,
     const auto store = window.store;
     (void)cx::read(store->current_song_value());
     const auto mixes     = cx::read(store->editable_mixes_value());
-    const auto song_rows = cx::remember([store] {
-        return store->song_row_access();
+    auto       bindings  = remember_media_bindings(store, window.clipboard);
+    return media_actions_host({
+        .read      = bindings.read,
+        .dispatch  = bindings.dispatch,
+        .comments  = comments.open,
+        .playlists = mixes->rows,
+        .body =
+            [window, nav, snapshot, layout, playing, comments, relations](
+                MediaActionsHandle media) {
+                return main_page(window,
+                                 nav,
+                                 snapshot,
+                                 layout,
+                                 playing,
+                                 { rstd::move(media), comments, relations });
+            },
+        .source  = Some(MediaPlaylistSource {
+            .error      = mixes->error,
+            .loading    = mixes->loading,
+            .has_more   = mixes->has_more,
+            .load       = bindings.load,
+            .management = Some(rstd::move(bindings.management)),
+        }),
+        .related = Some(RelatedMediaNavigation { relations.open_album, relations.choose_artists }),
+        .song_rows = rstd::move(bindings.song_rows),
     });
-    return media_actions_host(
-        { .read =
-              [store](const MediaKey& key) {
-                  return store->media_actions(key);
-              },
-          .dispatch =
-              [store, clipboard = window.clipboard](MediaActionCommand command) {
-                  store->dispatch_media_action(
-                      rstd::move(command),
-                      cx::Action<void(String)> {
-                          [clipboard, token = clipboard->activation](String text) {
-                              clipboard->write(token, text.as_str());
-                          } });
-              },
-          .comments  = Some(OpenMediaComments(comments.open)),
-          .playlists = mixes->rows,
-          .body =
-              [window, nav, snapshot, layout, playing, comments, relations](
-                  MediaActionsHandle media) {
-                  return main_page(window,
-                                   nav,
-                                   snapshot,
-                                   layout,
-                                   playing,
-                                   { rstd::move(media), comments, relations });
-              },
-          .source = Some(MediaPlaylistSource {
-              .error    = mixes->error,
-              .loading  = mixes->loading,
-              .has_more = mixes->has_more,
-              .load =
-                  [store] {
-                      store->load_editable_mixes();
-                  },
-              .management = Some(MediaPlaylistManagement {
-                  cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
-                      store->open_target_mix_management(subject, MixManagementMode::Create);
-                  } },
-                  cx::Action<void(const MediaKey&)> { [store](const MediaKey& subject) {
-                      store->open_target_mix_management(subject, MixManagementMode::Link);
-                  } } }) }),
-          .related =
-              Some(RelatedMediaNavigation { relations.open_album, relations.choose_artists }),
-          .song_rows = song_rows });
 }
 
 [[vui::compose]]
@@ -2480,48 +2492,54 @@ auto window_content(const WindowContent& window) -> cx::Element {
     const auto nav     = remember_main_navigation(store, window.details, entry);
     const auto chooser = cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
     const PlayingPageState playing { cx::state(false), cx::state(false) };
-    const auto             relations = media_relations(store, playing, chooser);
+    const auto relations = cx::remember({ snapshot->detail_page }, [store, playing, chooser] {
+        return media_relations(store, playing, chooser);
+    });
     const auto             comments  = remember_comment_actions(store);
     auto page = window_media_host(window, nav, snapshot, layout, playing, comments, relations);
     Vec<cx::Element> overlays;
     const auto       choice_state = cx::snapshot(chooser.value());
     const auto&      choices      = choice_state.value();
     if (ready && choices.rows) {
-        auto select =
-            ActivateMedia { [chooser, open_artist = relations.open_artist](MediaActivation item) {
-                if (chooser.set({}).is_ok()) open_artist(rstd::move(item));
-            } };
-        auto cancel = Connect { [chooser] {
+        const auto select =
+            cx::remember({ relations.open_artist },
+                         [chooser, open_artist = relations.open_artist]() -> ActivateMedia {
+                             return [chooser, open_artist](MediaActivation item) {
+                                 if (chooser.set({}).is_ok()) open_artist(rstd::move(item));
+                             };
+                         });
+        auto cancel = [chooser] {
             const auto current = vui::state::read(chooser.value());
             if (current && current->value().rows && chooser.set({}).is_ok()) {
                 if (const auto& focus = current->value().focus)
                     (void)focus->request_focus_when_ready();
             }
-        } };
+        };
         overlays.push(album_artist_picker(choices.rows, select, cancel)
                           .key(cx::Key { "artist-choices"_str }));
     }
     if (ready) {
         const auto management = cx::read(store->mix_management_value());
         if (management->mode != MixManagementMode::Closed)
-            overlays.push(mix_management_dialog({ .snapshot = *management,
-                                                  .create =
-                                                      [store](String name) {
-                                                          store->create_mix(rstd::move(name));
-                                                      },
-                                                  .link =
-                                                      [store](MediaActivation item) {
-                                                          store->link_mix(item.key);
-                                                      },
-                                                  .load_more =
-                                                      [store] {
-                                                          store->load_more_remote_mixes();
-                                                      },
-                                                  .dismiss =
-                                                      [store](vui::PopupCloseReason) {
-                                                          store->close_mix_management();
-                                                      },
-                                                  .size = size })
+            overlays.push(mix_management_dialog(
+                              {
+                                  .snapshot = *management,
+                                  .create =
+                                      [store](String name) {
+                                          store->create_mix(rstd::move(name));
+                                      },
+                                  .link      = cx::remember_action([store](MediaActivation item) {
+                                      store->link_mix(item.key);
+                                  }),
+                                  .load_more = cx::remember_action([store] {
+                                      store->load_more_remote_mixes();
+                                  }),
+                                  .dismiss =
+                                      [store](vui::PopupCloseReason) {
+                                          store->close_mix_management();
+                                      },
+                                  .size = size,
+                              })
                               .key(cx::Key { "mix-management"_str }));
     }
     overlays.push(window_notices(window.notices, size.width, top_inset)

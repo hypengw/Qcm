@@ -200,10 +200,9 @@ auto page_stack_motion(vui::SpringSpec settle, bool predictive) -> cx::NavTransi
                  { page_scale(sample.outgoing_size, 1 - (1 - page_shrunk) * t), 1 - t } };
     };
     const auto timed = [poses](bool back) -> cx::TimedTransition {
-        return { { cx::Action<cx::TransitionFrame(const cx::TransitionSample&)> {
-                       [poses](const cx::TransitionSample& sample) {
-                           return poses(page_transition_ease(sample.progress), sample);
-                       } },
+        return { { [poses](const cx::TransitionSample& sample) {
+                      return poses(page_transition_ease(sample.progress), sample);
+                  },
                    back ? cx::LayerOrder::OutgoingAbove : cx::LayerOrder::IncomingAbove },
                  page_transition_duration };
     };
@@ -211,13 +210,12 @@ auto page_stack_motion(vui::SpringSpec settle, bool predictive) -> cx::NavTransi
                                             .pop     = Some(timed(true)),
                                             .replace = Some(timed(false)) };
     if (predictive)
-        transitions.predictive_pop = Some(cx::PredictiveTransition {
-            { cx::Action<cx::TransitionFrame(const cx::TransitionSample&)> {
-                  [poses](const cx::TransitionSample& sample) {
-                      return poses(sample.progress, sample);
-                  } },
-              cx::LayerOrder::OutgoingAbove },
-            settle });
+        transitions.predictive_pop =
+            Some(cx::PredictiveTransition { { [poses](const cx::TransitionSample& sample) {
+                                                 return poses(sample.progress, sample);
+                                             },
+                                              cx::LayerOrder::OutgoingAbove },
+                                            settle });
     return transitions;
 }
 

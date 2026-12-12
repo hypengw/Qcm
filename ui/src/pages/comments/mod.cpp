@@ -115,7 +115,8 @@ auto comment_controls(cx::Element leading, cx::Element trailing, Scalar width, S
     -> cx::Element {
     return cx::element(CommentControlsLayout { gap },
                        cx::elements({ rstd::move(leading), rstd::move(trailing) }))
-        .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
+        .width(width)
+        .hit_self(false);
 }
 
 struct CommentViewport {
@@ -150,7 +151,7 @@ auto text_label(ref<str> text, const mat::Theme& theme, mat::TypographyRole role
     if (centered) format.alignment = TextAlignment::Center;
     return cx::with_semantics(cx::text(text).format(format).color(color),
                               { .role = SemanticsRole::Text, .label = String::make(text) })
-        .style(NodeStyleBuilder {}.hit_test_visible(false).build());
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -183,25 +184,22 @@ auto refresh_button(mat::ClickAction refresh, bool busy) -> cx::Element {
 auto avatar(const CommentRowRef& row, const mat::Theme& theme, bool interactive) -> cx::Element {
     auto fallback = mat::symbol(icons::person(), 24, theme.colors.on_surface_variant)
                         .unwrap()
-                        .style(NodeStyleBuilder {}
-                                   .width(24)
-                                   .height(24)
-                                   .horizontal(Alignment::Center)
-                                   .vertical(Alignment::Center)
-                                   .hit_test_visible(false)
-                                   .build());
+                        .width(24)
+                        .height(24)
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .hit_test_visible(false);
     auto art = interactive ? avatar_art(String::make(row.entry().avatar.as_str()),
                                         avatar_side,
                                         rstd::move(fallback))
                            : cached_avatar_art(String::make(row.entry().avatar.as_str()),
                                                avatar_side,
                                                rstd::move(fallback));
-    return cx::Stack { rstd::move(art) }.style(NodeStyleBuilder {}
-                                                   .width(avatar_side)
-                                                   .height(avatar_side)
-                                                   .vertical(Alignment::Start)
-                                                   .hit_test_visible(false)
-                                                   .build());
+    return cx::Stack { rstd::move(art) }
+        .width(avatar_side)
+        .height(avatar_side)
+        .align_y(Alignment::Start)
+        .hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -246,11 +244,11 @@ auto reply_button(const CommentRowRef& row, const mat::Theme& theme, const Viewp
     format.max_lines  = 1;
     format.overflow   = TextOverflow::Ellipsis;
     const auto& entry = row.entry();
-    auto        open  = mat::ClickAction { [row, replies, viewport = viewport]() mutable {
+    auto        open  = [row, replies, viewport = viewport]() mutable {
         const auto& id = row.entry().id;
         if (replies(viewport->page, String::make(id.as_str())))
             viewport.get()->record_reply_origin(id.as_str());
-    } };
+    };
     auto        button = mat::button({
         .label        = l10n::browse::reply_count(rstd::format("{}", *entry.reply_count).as_str()),
         .on_click     = rstd::move(open),
@@ -325,12 +323,11 @@ auto comment_row(const CommentRowRef& row, Scalar width, bool can_like, bool can
         const auto quote_width = max(Scalar(0), text_width - 12);
         body.push(cx::Stack {
             text_label(quote.as_str(), theme, Role::BodyMedium, theme.colors.on_surface_variant, 4)
-                .style(NodeStyleBuilder {}
-                           .width(quote_width)
-                           .horizontal(Alignment::End)
-                           .hit_test_visible(false)
-                           .build()) }
-                      .style(NodeStyleBuilder {}.width(text_width).hit_self(false).build()));
+                .width(quote_width)
+                .align_x(Alignment::End)
+                .hit_test_visible(false) }
+                      .width(text_width)
+                      .hit_self(false));
     }
     if (entry.preview_summaries) {
         for (const auto& preview : entry.preview_summaries->as_slice())
@@ -351,16 +348,12 @@ auto comment_row(const CommentRowRef& row, Scalar width, bool can_like, bool can
         const auto style =
             mat::icon_button_style(theme, mat::IconButtonVariant::Standard, reaction_size);
         const auto like_width = max(style.minimum_width, style.minimum_interactive_size);
-        reaction.push(
-            text_label(count.as_str(), theme, Role::LabelMedium, theme.colors.on_surface)
-                .style(NodeStyleBuilder {}
-                           .max_width(max(Scalar(0), text_width - like_width - reaction_gap))
-                           .vertical(Alignment::Center)
-                           .hit_test_visible(false)
-                           .build()));
+        reaction.push(text_label(count.as_str(), theme, Role::LabelMedium, theme.colors.on_surface)
+                          .max_width(max(Scalar(0), text_width - like_width - reaction_gap))
+                          .align_y(Alignment::Center)
+                          .hit_test_visible(false));
     }
-    auto leading = cx::row(rstd::move(reaction))
-                       .style(NodeStyleBuilder {}.gap(reaction_gap).hit_self(false).build());
+    auto leading = cx::row(rstd::move(reaction)).gap(reaction_gap).hit_self(false);
     if (can_reply && entry.reply_count && *entry.reply_count > u64())
         body.push(comment_controls(rstd::move(leading),
                                    reply_button(row, theme, viewport, actions.replies, interactive),
@@ -370,19 +363,13 @@ auto comment_row(const CommentRowRef& row, Scalar width, bool can_like, bool can
         body.push(rstd::move(leading));
     auto items = cx::elements({});
     if (show_avatar) items.push(avatar(row, theme, interactive));
-    items.push(cx::column(rstd::move(body))
-                   .style(NodeStyleBuilder {}.width(text_width).gap(6).hit_self(false).build()));
-    return cx::Column { cx::row(rstd::move(items))
-                            .style(NodeStyleBuilder {}
-                                       .gap(row_padding)
-                                       .horizontal(Alignment::Center)
-                                       .hit_self(false)
-                                       .build()) }
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .padding(min(row_padding, inset))
-                   .hit_self(false)
-                   .build());
+    items.push(cx::column(rstd::move(body)).width(text_width).gap(6).hit_self(false));
+    return cx::Column {
+        cx::row(rstd::move(items)).gap(row_padding).align_x(Alignment::Center).hit_self(false)
+    }
+        .width(width)
+        .padding(min(row_padding, inset))
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -407,20 +394,17 @@ auto comment_header(const Rc<const CommentDialogView>& model, Scalar width,
     auto        header = cx::elements({});
     if (! view.title.is_empty()) {
         const auto inner = max(Scalar(0), width - 2 * row_margin);
-        header.push(
-            cx::Column { cx::native(LayoutKind::Item)
-                             .style(NodeStyleBuilder {}.height(8).hit_test_visible(false).build()),
-                         text_label(view.title.as_str(),
-                                    theme,
-                                    mat::TypographyRole::TitleMedium,
-                                    theme.colors.on_surface,
-                                    2)
-                             .style(NodeStyleBuilder {}
-                                        .width(inner)
-                                        .horizontal(Alignment::Center)
-                                        .hit_test_visible(false)
-                                        .build()) }
-                .style(NodeStyleBuilder {}.width(width).hit_self(false).build()));
+        header.push(cx::Column { cx::native(LayoutKind::Item).height(8).hit_test_visible(false),
+                                 text_label(view.title.as_str(),
+                                            theme,
+                                            mat::TypographyRole::TitleMedium,
+                                            theme.colors.on_surface,
+                                            2)
+                                     .width(inner)
+                                     .align_x(Alignment::Center)
+                                     .hit_test_visible(false) }
+                        .width(width)
+                        .hit_self(false));
     }
     if (page.supported) {
         const bool show_orders = view.depth == u32();
@@ -435,7 +419,8 @@ auto comment_header(const Rc<const CommentDialogView>& model, Scalar width,
         if (! chips.is_empty() || page.total) {
             const auto inner = max(Scalar(0), width - 2 * row_padding);
             auto line = (inner < 160 ? cx::column(rstd::move(chips)) : cx::row(rstd::move(chips)))
-                            .style(NodeStyleBuilder {}.gap(8).hit_self(false).build());
+                            .gap(8)
+                            .hit_self(false);
             if (page.total) {
                 const auto count =
                     l10n::browse::comment_count(rstd::format("{}", *page.total).as_str());
@@ -447,12 +432,11 @@ auto comment_header(const Rc<const CommentDialogView>& model, Scalar width,
                                                     inner,
                                                     8);
             }
-            header.push(cx::Column { rstd::move(line) }.style(
-                NodeStyleBuilder {}.width(width).padding(row_padding).hit_self(false).build()));
+            header.push(
+                cx::Column { rstd::move(line) }.width(width).padding(row_padding).hit_self(false));
         }
     }
-    return cx::column(rstd::move(header))
-        .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
+    return cx::column(rstd::move(header)).width(width).hit_self(false);
 }
 
 [[vui::compose]]
@@ -504,8 +488,7 @@ auto comment_footer(const Rc<const CommentDialogView>& model, bool replies, bool
                            .horizontal(Alignment::Center)
                            .build()));
     }
-    return cx::column(rstd::move(children))
-        .style(NodeStyleBuilder {}.width(width).padding(row_margin).gap(8).hit_self(false).build());
+    return cx::column(rstd::move(children)).width(width).padding(row_margin).gap(8).hit_self(false);
 }
 
 [[vui::compose]]
@@ -518,50 +501,60 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
     const bool  replies = view.depth != u32();
     cx::require(count < usize(~Index {}) - usize(3), "Too many comments"_str);
 
-    auto       content = cx::lazy_content([&](cx::LazyListScope& list) {
-        if (replies && page.parent && *page.parent)
-            list.item({ .key = Some(cx::Key { Serial(2) }) },
-                      [model, viewport, actions, width, interactive, parent = *page.parent] {
-                          return comment_row({ .parent = parent },
-                                             width,
-                                             model->page.can_like,
-                                             false,
-                                             viewport,
-                                             actions,
-                                             interactive);
-                      });
-        if (count != usize())
-            list.items(Index(count.to_primitive()),
-                       {
-                           .key =
-                               [rows](Index i) {
-                                   return cx::Key { (*rows.get())[usize(i)].id.as_str() };
-                               },
-                           .content_type =
-                               [](Index) {
-                                   return cx::Key { "comment"_str };
-                               },
-                       },
-                       [model, rows, width, viewport, actions, interactive](Index i) {
-                           return comment_row({ .rows = rows, .index = i },
-                                              width,
-                                              model->page.can_like,
-                                              model->page.can_reply,
-                                              viewport,
-                                              actions,
-                                              interactive);
-                       });
-        if (page.has_more || page.failed() ||
-            (replies && (page.busy || (page.loaded && count == usize()))))
-            list.item({ .key = Some(cx::Key { Serial(3) }) },
-                      [model, actions, replies, empty_page = count == usize(), width] {
-                          return comment_footer(model, replies, empty_page, width, actions);
-                      });
-    });
+    auto content = cx::remember_lazy_content(
+        { cx::by_identity(model),
+          viewport->scroll,
+          cx::Key { viewport->focus_target.as_str() },
+          width,
+          interactive,
+          actions.replies,
+          actions.toggle_like,
+          actions.refresh,
+          actions.more },
+        [&](cx::LazyListScope& list) {
+            if (replies && page.parent && *page.parent)
+                list.item({ .key = Some(cx::Key { Serial(2) }) },
+                          [model, viewport, actions, width, interactive, parent = *page.parent] {
+                              return comment_row({ .parent = parent },
+                                                 width,
+                                                 model->page.can_like,
+                                                 false,
+                                                 viewport,
+                                                 actions,
+                                                 interactive);
+                          });
+            if (count != usize())
+                list.items(Index(count.to_primitive()),
+                           {
+                               .key =
+                                   [rows](Index i) {
+                                       return cx::Key { (*rows.get())[usize(i)].id.as_str() };
+                                   },
+                               .content_type =
+                                   [](Index) {
+                                       return cx::Key { "comment"_str };
+                                   },
+                           },
+                           [model, rows, width, viewport, actions, interactive](Index i) {
+                               return comment_row({ .rows = rows, .index = i },
+                                                  width,
+                                                  model->page.can_like,
+                                                  model->page.can_reply,
+                                                  viewport,
+                                                  actions,
+                                                  interactive);
+                           });
+            if (page.has_more || page.failed() ||
+                (replies && (page.busy || (page.loaded && count == usize()))))
+                list.item({ .key = Some(cx::Key { Serial(3) }) },
+                          [model, actions, replies, empty_page = count == usize(), width] {
+                              return comment_footer(model, replies, empty_page, width, actions);
+                          });
+        });
     const auto node    = cx::node();
     if (page.has_more && ! page.busy && ! page.failed())
         cx::on_page_active(
-            { cx::Key { Serial(content.count()) } },
+            { node, actions.more, content.count() },
             cx::ActivePageEffect { [node, more = actions.more](cx::CommittedContext& context)
                                        -> cx::ComposeResult<cx::EffectLease> {
                 auto id = context.resolve(node);
@@ -584,7 +577,8 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
                                     .max_materialized        = 96,
                                     .retained_slots_per_type = 4 },
                                   rstd::move(content))
-                      .style(NodeStyleBuilder {}.width(width).vertical(Alignment::Stretch).build())
+                      .width(width)
+                      .align_y(Alignment::Stretch)
                       .reference(node);
     list        = page_scrollbar(rstd::move(list), node);
     auto layers = cx::elements({ rstd::move(list) });
@@ -604,12 +598,10 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
     layers.push(cx::Stack {
         rstd::move(state).style(
             NodeStyleBuilder {}.horizontal(Alignment::Center).hit_test_visible(false).build()) }
-                    .style(NodeStyleBuilder {}
-                               .max_width(max(Scalar(0), width - 48))
-                               .horizontal(Alignment::Center)
-                               .vertical(Alignment::Center)
-                               .hit_test_visible(false)
-                               .build()));
+                    .max_width(max(Scalar(0), width - 48))
+                    .align_x(Alignment::Center)
+                    .align_y(Alignment::Center)
+                    .hit_test_visible(false));
     return cx::stack(rstd::move(layers));
 }
 
@@ -645,16 +637,17 @@ auto comment_destination(const Rc<const CommentDialogView>& model,
     auto        label         = replies ? l10n::browse::back() : l10n::browse::close_comments();
     auto        back          = actions.dismiss;
     if (replies)
-        back = mat::ClickAction { [request = scope->request_back] {
+        back = [request = scope->request_back] {
             (void)request(cx::BackSource::Action);
-        } };
+        };
     auto body =
         cx::element(
             CommentPageLayout {},
             cx::elements({ comment_header(model, size.width, actions.order),
                            comment_list(model, size.width, viewport, actions, interactive) }))
-            .style(
-                NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+            .width(size.width)
+            .height(size.height)
+            .hit_self(false);
     return page_popup_face({
         .window     = window,
         .pane       = pane,

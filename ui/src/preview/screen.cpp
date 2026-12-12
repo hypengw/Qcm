@@ -341,13 +341,12 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
     return cx::Stack {
         mat::navigation_rail({ .items = rstd::move(items) }),
         utility_buttons(open, true)
-            .style(vui::NodeStyleBuilder {}
-                       .horizontal(vui::Alignment::Center)
-                       .vertical(vui::Alignment::End)
-                       .padding(8)
-                       .build()),
+            .align_x(vui::Alignment::Center)
+            .align_y(vui::Alignment::End)
+            .padding(8),
     }
-        .style(vui::NodeStyleBuilder {}.width(width).height(height).build());
+        .width(width)
+        .height(height);
 }
 
 auto theme_for(const Preferences& prefs) -> mat::Theme {
@@ -369,15 +368,20 @@ auto album_pane(preview::LibraryData library, const MediaKey& album, cx::LazySta
         cx::remember({ cx::by_identity(library), cx::Key { album.id.as_str() } }, [library, album] {
             return preview::detail(*library->album(album.id.as_str()));
         });
+    const auto activate =
+        cx::remember({ cx::by_identity(data), cx::StableValue { player.value().id() } },
+                     [data, player]() -> ActivateAlbumTrack {
+                         return [data, player](AlbumTrackSelection track) {
+                             (void)player.update([&](preview::Playback value) {
+                                 preview::select(value, data, track);
+                                 return value;
+                             });
+                         };
+                     });
     auto page = album_detail({
         .detail   = data,
         .scroll   = scroll,
-        .activate = Some(ActivateAlbumTrack { [data, player](AlbumTrackSelection track) {
-            (void)player.update([&](preview::Playback value) {
-                preview::select(value, data, track);
-                return value;
-            });
-        } }),
+        .activate = activate,
         .compact  = compact,
         .actions  = rstd::move(media),
     });
@@ -388,71 +392,77 @@ auto album_pane(preview::LibraryData library, const MediaKey& album, cx::LazySta
 
 auto playback_actions(cx::State<preview::Playback> state, preview::LibraryData library)
     -> PlaybackActions {
-    PlaybackActions actions;
-    actions.control =
-        Some(cx::Action<void(PlaybackControl)> { [state, library](PlaybackControl command) {
-            (void)state.update([command, &library](preview::Playback value) {
-                switch (command) {
-                case PlaybackControl::Expand:
-                    value.expanded    = true;
-                    value.lyrics_open = false;
-                    break;
-                case PlaybackControl::Collapse:
-                    value.expanded    = false;
-                    value.lyrics_open = false;
-                    break;
-                case PlaybackControl::ShowLyrics: value.lyrics_open = value.expanded; break;
-                case PlaybackControl::HideLyrics: value.lyrics_open = false; break;
-                case PlaybackControl::OpenQueue: value.queue_open = true; break;
-                case PlaybackControl::Play:
-                    value.current.playing = bool(value.current.track);
-                    break;
-                case PlaybackControl::Pause: value.current.playing = false; break;
-                case PlaybackControl::Previous: value.step(false); break;
-                case PlaybackControl::Next: value.step(true); break;
-                case PlaybackControl::CycleOrder:
-                    value.current.order = PlaybackOrder((unsigned(value.current.order) + 1) % 4);
-                    break;
-                case PlaybackControl::ClearQueue: value.clear(); break;
-                case PlaybackControl::RestartRadio:
-                    preview::restart_radio(value, *library.get());
-                    break;
-                }
-                return value;
-            });
-        } });
-    actions.seek         = Some(cx::Action<void(SeekRequest)> { [state](SeekRequest seek) {
-        (void)state.update([seek](preview::Playback value) {
-            if (value.queue.current_entry_id == Some(seek.entry_id))
-                value.current.position = seek.position;
-            return value;
-        });
-    } });
-    actions.set_volume   = Some(cx::Action<void(VolumeLevel)> { [state](VolumeLevel volume) {
-        (void)state.update([volume](preview::Playback value) {
-            value.current.volume = volume;
-            return value;
-        });
-    } });
-    actions.select_entry = Some(cx::Action<void(QueueEntryId)> { [state](QueueEntryId id) {
-        (void)state.update([id](preview::Playback value) {
-            value.select(id, true);
-            return value;
-        });
-    } });
-    actions.remove_entry = Some(cx::Action<void(QueueEntryId)> { [state](QueueEntryId id) {
-        (void)state.update([id](preview::Playback value) {
-            value.remove(id);
-            return value;
-        });
-    } });
-    actions.move_entry   = Some(cx::Action<void(MoveQueueEntry)> { [state](MoveQueueEntry move) {
-        (void)state.update([move](preview::Playback value) {
-            value.move(move.entry_id, move.before);
-            return value;
-        });
-    } });
-    return actions;
+    return {
+        .control =
+            [state, library](PlaybackControl command) {
+                (void)state.update([command, &library](preview::Playback value) {
+                    switch (command) {
+                    case PlaybackControl::Expand:
+                        value.expanded    = true;
+                        value.lyrics_open = false;
+                        break;
+                    case PlaybackControl::Collapse:
+                        value.expanded    = false;
+                        value.lyrics_open = false;
+                        break;
+                    case PlaybackControl::ShowLyrics: value.lyrics_open = value.expanded; break;
+                    case PlaybackControl::HideLyrics: value.lyrics_open = false; break;
+                    case PlaybackControl::OpenQueue: value.queue_open = true; break;
+                    case PlaybackControl::Play:
+                        value.current.playing = bool(value.current.track);
+                        break;
+                    case PlaybackControl::Pause: value.current.playing = false; break;
+                    case PlaybackControl::Previous: value.step(false); break;
+                    case PlaybackControl::Next: value.step(true); break;
+                    case PlaybackControl::CycleOrder:
+                        value.current.order =
+                            PlaybackOrder((unsigned(value.current.order) + 1) % 4);
+                        break;
+                    case PlaybackControl::ClearQueue: value.clear(); break;
+                    case PlaybackControl::RestartRadio:
+                        preview::restart_radio(value, *library.get());
+                        break;
+                    }
+                    return value;
+                });
+            },
+        .seek =
+            [state](SeekRequest seek) {
+                (void)state.update([seek](preview::Playback value) {
+                    if (value.queue.current_entry_id == Some(seek.entry_id))
+                        value.current.position = seek.position;
+                    return value;
+                });
+            },
+        .set_volume =
+            [state](VolumeLevel volume) {
+                (void)state.update([volume](preview::Playback value) {
+                    value.current.volume = volume;
+                    return value;
+                });
+            },
+        .select_entry =
+            [state](QueueEntryId id) {
+                (void)state.update([id](preview::Playback value) {
+                    value.select(id, true);
+                    return value;
+                });
+            },
+        .remove_entry =
+            [state](QueueEntryId id) {
+                (void)state.update([id](preview::Playback value) {
+                    value.remove(id);
+                    return value;
+                });
+            },
+        .move_entry =
+            [state](MoveQueueEntry move) {
+                (void)state.update([move](preview::Playback value) {
+                    value.move(move.entry_id, move.before);
+                    return value;
+                });
+            },
+    };
 }
 
 auto media_write_error(preview::MediaWriteError error, l10n::playback::Messages messages)
@@ -534,8 +544,7 @@ auto media_snapshot(const preview::Library& library, const preview::Playback& pl
 auto dispatch_media(preview::LibraryData library, cx::State<preview::Playback> player,
                     preview::MediaWriterHandle writer, l10n::playback::Messages messages)
     -> DispatchMediaAction {
-    return DispatchMediaAction { [library, player, writer, messages](
-                                     MediaActionCommand command) mutable {
+    return [library, player, writer, messages](MediaActionCommand command) mutable {
         const auto writes = vui::state::read(writer->value());
         if (! writes) return;
         const auto* source = command.source ? &*command.source : nullptr;
@@ -552,16 +561,15 @@ auto dispatch_media(preview::LibraryData library, cx::State<preview::Playback> p
             if (! command.playlist) return;
             writer.get()->submit(
                 { rstd::move(command.subject), rstd::move(command.playlist), rstd::move(tracks) },
-                Some(cx::Action<void(preview::MediaWriteError)> {
-                    [success = rstd::move(command.on_success),
-                     failure = rstd::move(command.on_error),
-                     messages](preview::MediaWriteError error) {
-                        if (error == preview::MediaWriteError::None) {
-                            if (success) (*success)();
-                        } else if (failure) {
-                            (*failure)(media_write_error(error, messages));
-                        }
-                    } }));
+                [success = rstd::move(command.on_success),
+                 failure = rstd::move(command.on_error),
+                 messages](preview::MediaWriteError error) {
+                    if (error == preview::MediaWriteError::None) {
+                        if (success) (*success)();
+                    } else if (failure) {
+                        (*failure)(media_write_error(error, messages));
+                    }
+                });
             break;
         case MediaActionKind::SetCollected:
             writer.get()->submit(
@@ -575,7 +583,7 @@ auto dispatch_media(preview::LibraryData library, cx::State<preview::Playback> p
         case MediaActionKind::CopySongInformation:
         case MediaActionKind::CopyLink: break;
         }
-    } };
+    };
 }
 
 constexpr PlaybackIcons playback_icons {
@@ -670,16 +678,18 @@ auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageStat
         options.footer =
             criteria.filter.is_empty() ? cx::read(state.append.status) : AlbumLibraryFooter::None;
         options.retry = state.append.retry;
-        content =
-            album_library(rows.albums,
-                          selected_scroll,
-                          OpenAlbum { [activate](String id) {
-                              activate({ { MediaKind::Album, id.as_str() } });
-                          } },
-                          options,
-                          Some(ChangeAlbumLibraryMode { [mode = state.mode](AlbumLibraryMode next) {
-                              (void)mode.set(next);
-                          } }));
+        const auto open = cx::remember({ activate }, [activate]() -> OpenAlbum {
+            return [activate](String id) {
+                activate({ { MediaKind::Album, id.as_str() } });
+            };
+        });
+        content         = album_library(rows.albums,
+                                        selected_scroll,
+                                        open,
+                                        options,
+                                        [mode = state.mode](AlbumLibraryMode next) {
+                                    (void)mode.set(next);
+                                        });
     } else {
         content = collection_list(
             rows.collections, activate, { viewport.width, height }, selected_scroll, focus);
@@ -780,9 +790,6 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
         auto close = mat::ClickAction { [state = utilities.engagement]() mutable {
             state.get()->close();
         } };
-        auto retry = mat::ClickAction { [state = utilities.engagement]() mutable {
-            state.get()->retry();
-        } };
         const auto pane = page_popup_size(size, 600, 500);
         return page_popup({
                               .window     = size,
@@ -793,7 +800,9 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
                               .dismiss    = close,
                               .content    = comments_content(
                                   preview::comments_snapshot(*engagement.comments.get()),
-                                  retry,
+                                  [state = utilities.engagement]() mutable {
+                                      state.get()->retry();
+                                  },
                                   page_popup_content(pane)),
                           })
             .key(cx::Key { "comments-popup"_str });
@@ -807,10 +816,6 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
     if (page == UtilityPage::Sync) {
         const auto snapshot = utilities.settings.get().preview.snapshot();
         const auto pane     = page_popup_size(size, 400, 460);
-        auto       request =
-            RequestProviderSync { [state = utilities.engagement](ProviderSyncId id) mutable {
-                state.get()->sync(id.value);
-            } };
         return page_popup({
                               .window     = size,
                               .pane       = pane,
@@ -820,7 +825,9 @@ auto utility_popup(vui::Size size, UtilityPages utilities) -> cx::Element {
                               .dismiss    = close,
                               .content    = sync_content(
                                   preview::sync_snapshot(*snapshot.get(), engagement.sync),
-                                  request,
+                                  [state = utilities.engagement](ProviderSyncId id) mutable {
+                                      state.get()->sync(id.value);
+                                  },
                                   page_popup_content(pane)),
                           })
             .key(cx::Key { "sync-popup"_str });
@@ -1027,10 +1034,7 @@ auto preview_playback_options(PreviewLayout area, const preview::Playback& playb
         });
     if (playback.expanded && song > i64()) {
         play_options.detail_actions =
-            rstd::rc::make_rc<cx::Content>([track = playback.current.track,
-                                            media,
-                                            open_comments,
-                                            restore] [[vui::compose]] () -> cx::Element {
+            [track = playback.current.track, media, open_comments, restore] {
                 const MediaKey key { MediaKind::Song, track->song_id };
                 auto           comment = mat::icon_button({
                     .label = l10n::window::comments(),
@@ -1043,49 +1047,75 @@ auto preview_playback_options(PreviewLayout area, const preview::Playback& playb
                 });
                 return cx::Row { cx::focus_requester(rstd::move(comment), restore),
                                  media_actions_button(*media.get(), key, track->title.as_str()) }
-                    .style(vui::NodeStyleBuilder {}.horizontal(vui::Alignment::Center).build());
-            }).to_const();
+                    .align_x(vui::Alignment::Center);
+            };
     }
     return play_options;
+}
+
+struct BrowseActions {
+    ActivateMedia play, activate;
+};
+
+[[vui::compose]]
+auto remember_browse_actions(const PreviewState& state, const PreviewSnapshot& snapshot)
+    -> BrowseActions {
+    const auto& library = state.library;
+    const auto& player  = state.player;
+    const auto& route   = snapshot.route;
+    const auto& edits   = snapshot.edits;
+    return cx::remember(
+        { cx::by_identity(library),
+          cx::StableValue { route },
+          cx::by_identity(edits.playlists),
+          cx::by_identity(edits.favorites),
+          cx::StableValue { player.value().id() },
+          cx::StableValue { state.route.value().id() } },
+        [&] {
+            const ActivateMedia play = [library, player, route, edits](MediaActivation item) {
+                const auto* context = route.active();
+                (void)player.update([&](preview::Playback value) {
+                    preview::play(value,
+                                  *library.get(),
+                                  item.key,
+                                  context ? &context->origin.key : nullptr,
+                                  &edits);
+                    return value;
+                });
+            };
+            const ActivateMedia activate =
+                [library, navigation_state = state.route, play](MediaActivation item) {
+                    const auto kind = item.key.kind;
+                    if (kind == MediaKind::Song) {
+                        play(rstd::move(item));
+                        return;
+                    }
+                    if (kind == MediaKind::Album ? ! library->album(item.key.id.as_str())
+                                                 : ! library->collection(item.key))
+                        return;
+                    (void)navigation_state.update([&](Route value) {
+                        value.open(rstd::move(item));
+                        return value;
+                    });
+                };
+            return BrowseActions { play, activate };
+        });
 }
 
 [[vui::compose]]
 auto browse_page(const PreviewState& state, const PreviewSnapshot& snapshot, vui::Size viewport,
                  CollectionData collection, MediaActionsHandle media) -> cx::Element {
-    const auto& route    = snapshot.route;
-    const auto* active   = route.active();
-    const auto& playback = snapshot.playback;
-    const auto& edits    = snapshot.edits;
-    const auto& library  = state.library;
-    const auto& player   = state.player;
-    auto        play     = ActivateMedia { [library, player, route, edits](MediaActivation item) {
-        const auto* context = route.active();
-        (void)player.update([&](preview::Playback value) {
-            preview::play(
-                value, *library.get(), item.key, context ? &context->origin.key : nullptr, &edits);
-            return value;
-        });
-    } };
-    auto activate =
-        ActivateMedia { [library, navigation_state = state.route, play](MediaActivation item) {
-            const auto kind = item.key.kind;
-            if (kind == MediaKind::Song) {
-                play(rstd::move(item));
-                return;
-            }
-            if (kind == MediaKind::Album ? ! library->album(item.key.id.as_str())
-                                         : ! library->collection(item.key))
-                return;
-            (void)navigation_state.update([&](Route value) {
-                value.open(rstd::move(item));
-                return value;
-            });
-        } };
-    auto media_focus = route.returned
-                           ? rstd::rc::make_rc<MediaFocus>(
-                                 MediaFocus { *route.returned.get(), state.focus->media })
-                                 .to_const()
-                           : MediaFocusTarget {};
+    const auto& route           = snapshot.route;
+    const auto* active          = route.active();
+    const auto& playback        = snapshot.playback;
+    const auto& library         = state.library;
+    const auto& player          = state.player;
+    const auto [play, activate] = remember_browse_actions(state, snapshot);
+    const auto media_focus      = cx::remember({ cx::by_identity(route.returned) }, [&] {
+        if (! route.returned) return MediaFocusTarget {};
+        return rstd::rc::make_rc<MediaFocus>(MediaFocus { *route.returned, state.focus->media })
+            .to_const();
+    });
     if (collection)
         return collection_detail(
             collection, activate, viewport, active->scroll, media_focus, media);
@@ -1123,13 +1153,12 @@ auto browse_page(const PreviewState& state, const PreviewSnapshot& snapshot, vui
         .focus    = media_focus,
         .radio    = { playback.radio ? Some(RadioKind(playback.radio->kind)) : None<RadioKind>(),
                       playback.current.track && playback.current.track->song_id > i64() },
-        .activate_radio =
-            [player, library](RadioKind kind) {
-                (void)player.update([&](preview::Playback value) {
-                    preview::start_radio(value, *library.get(), kind);
-                    return value;
-                });
-            },
+        .activate_radio = cx::remember_action([player, library](RadioKind kind) {
+            (void)player.update([&](preview::Playback value) {
+                preview::start_radio(value, *library.get(), kind);
+                return value;
+            });
+        }),
     });
 }
 
@@ -1181,7 +1210,10 @@ auto shell(vui::Size size, const PreviewState& state, const PreviewSnapshot& sna
     auto open_utility = OpenUtility { [page = state.utilities.page](UtilityPage next) {
         (void)page.set(next);
     } };
-    const auto actions = playback_actions(state.player, state.library);
+    const auto actions      = cx::remember(
+        { cx::by_identity(state.library), cx::StableValue { state.player.value().id() } }, [&] {
+            return playback_actions(state.player, state.library);
+        });
     const auto play_options =
         preview_playback_options(area, playback, media, open_comments, state.focus->comments);
     auto playing            = playback.snapshot();
@@ -1203,8 +1235,7 @@ auto shell(vui::Size size, const PreviewState& state, const PreviewSnapshot& sna
     auto nav =
         navigation(snapshot.route.page, state.route, area.compact, size.height, open_utility);
     if (area.show_bar) body.push(rstd::move(nav));
-    auto pane = cx::column(rstd::move(body))
-                    .style(vui::NodeStyleBuilder {}.width(width).height(size.height).build());
+    auto             pane = cx::column(rstd::move(body)).width(width).height(size.height);
     Vec<cx::Element> window_row;
     if (! area.compact) window_row.push(rstd::move(nav).key(cx::Key { "navigation-rail"_str }));
     window_row.push(rstd::move(pane).key(cx::Key { "main-pane"_str }));
@@ -1215,12 +1246,9 @@ auto shell(vui::Size size, const PreviewState& state, const PreviewSnapshot& sna
     if (playback.queue_open)
         overlays.push(preview_queue(size, playback.queue, state.player, actions, queue_scroll));
     preview_focus_effect(state.focus, { snapshot.route, playback.expanded });
-    return cx::window_popup_host(rstd::move(layout).style(vui::NodeStyleBuilder {}
-                                                              .width(size.width)
-                                                              .height(size.height)
-                                                              .background(theme.colors.surface)
-                                                              .build()),
-                                 rstd::move(overlays));
+    return cx::window_popup_host(
+        rstd::move(layout).width(size.width).height(size.height).background(theme.colors.surface),
+        rstd::move(overlays));
 }
 
 [[vui::compose]]
@@ -1231,19 +1259,18 @@ auto preview_body(vui::Size size, const PreviewState& state, const Preferences& 
     const auto& library   = state.library;
     const auto& player    = state.player;
     if (phase != ConnectionPhase::Ready) {
-        auto offline = connection_page(phase,
-                                       size,
-                                       mat::ClickAction { [connection]() mutable {
-                                           connection.get()->retry();
-                                       } },
-                                       mat::ClickAction { [page = utilities.page] {
-                                           (void)page.set(UtilityPage::Settings);
-                                       } })
-                           .style(vui::NodeStyleBuilder {}
-                                      .width(size.width)
-                                      .height(size.height)
-                                      .background(mat::current_theme().colors.surface)
-                                      .build());
+        auto offline = connection_page(
+                           phase,
+                           size,
+                           [connection]() mutable {
+                               connection.get()->retry();
+                           },
+                           [page = utilities.page] {
+                               (void)page.set(UtilityPage::Settings);
+                           })
+                           .width(size.width)
+                           .height(size.height)
+                           .background(mat::current_theme().colors.surface);
         return cx::window_popup_host(rstd::move(offline), { utility_popup(size, utilities) });
     }
     const auto writes   = cx::read(writer->value());
@@ -1267,7 +1294,7 @@ auto preview_body(vui::Size size, const PreviewState& state, const Preferences& 
                                       messages);
             },
         .dispatch  = dispatch_media(library, player, writer, messages),
-        .comments  = Some(OpenMediaComments(open_comments)),
+        .comments  = open_comments,
         .playlists = library->playlists,
         .body =
             [size,
