@@ -388,6 +388,74 @@ export struct ArtistDetailArgs {
 
 namespace
 {
+auto artist_profile_slot(const ArtistDetailArgs& args, bool wide, Scalar item_spacing)
+    -> cx::RemountContent {
+    return [artist = args.artist,
+            wide,
+            compact = args.compact,
+            item_spacing,
+            description = args.description] {
+        return cx::with_constraints(
+            cx::Key { "artist-album-header"_str },
+            [artist, wide, compact, item_spacing, description](
+                cx::CompositionContext&, LayoutConstraints limits) -> cx::Element {
+                const auto width = limits.max_width.unwrap_or(limits.min_width);
+                return detail_metadata(
+                    artist_profile(artist, width, wide, compact, description), width, item_spacing);
+            });
+    };
+}
+
+auto artist_controls_slot(const ArtistDetailArgs& args, PopupState popup) -> cx::RemountContent {
+    return [artist  = args.artist,
+            order   = args.order,
+            display = args.display,
+            popup,
+            toggle_favorite  = args.toggle_favorite,
+            favorite_pending = args.favorite_pending] {
+        return cx::with_constraints(
+            cx::Key { "artist-album-controls"_str },
+            [artist, order, display, popup, toggle_favorite, favorite_pending](
+                cx::CompositionContext&, LayoutConstraints limits) -> cx::Element {
+                return artist_controls(artist,
+                                       limits.max_width.unwrap_or(limits.min_width),
+                                       order,
+                                       display,
+                                       popup,
+                                       toggle_favorite,
+                                       favorite_pending);
+            });
+    };
+}
+
+[[vui::compose]]
+auto remember_artist_header(const ArtistDetailArgs& args, PopupState popup, Scalar item_spacing)
+    -> rstd::rc::Rc<const AlbumLibraryOptions::DetailHeader> {
+    using Header          = AlbumLibraryOptions::DetailHeader;
+    const auto wide       = args.size.width >= wide_width;
+    const auto decoration = detail_pane_decoration(mat::current_theme(), args.compact);
+    return cx::remember({ cx::by_identity(args.artist),
+                          wide,
+                          args.compact,
+                          item_spacing,
+                          args.description,
+                          cx::StableValue { args.order },
+                          cx::StableValue { args.display },
+                          cx::StableValue { popup.value().id() },
+                          args.toggle_favorite,
+                          args.favorite_pending,
+                          cx::StableValue { decoration } },
+                        [&] {
+                            return rstd::rc::make_rc<Header>(
+                                       Header {
+                                           .profile = artist_profile_slot(args, wide, item_spacing),
+                                           .controls = artist_controls_slot(args, popup),
+                                           .pane     = decoration,
+                                       })
+                                .to_const();
+                        });
+}
+
 [[vui::compose]]
 auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> AlbumLibraryOptions {
     const auto display      = args.display;
@@ -407,78 +475,11 @@ auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> Alb
             Some(AlbumLibraryOptions::HorizontalInsets { page_margins.left, page_margins.right }),
         .top_padding = page_margins.top,
     };
-    if (const auto& artist = args.artist) {
+    if (args.artist) {
         const auto item_spacing = options.mode == AlbumLibraryMode::Grid
                                       ? options.grid_spacing
                                       : mat::list_item_segment_gap();
-        const auto wide         = args.size.width >= wide_width;
-        const auto decoration   = detail_pane_decoration(mat::current_theme(), args.compact);
-        options.detail_header   = cx::remember(
-            { cx::by_identity(artist),
-              wide,
-              args.compact,
-              item_spacing,
-              args.description,
-              cx::StableValue { args.order },
-              cx::StableValue { display },
-              cx::StableValue { popup.value().id() },
-              args.toggle_favorite,
-              args.favorite_pending,
-              cx::StableValue { decoration } },
-            [&] {
-                using Header = AlbumLibraryOptions::DetailHeader;
-                return rstd::rc::make_rc<Header>(
-                           Header {
-                               .profile =
-                                   [artist,
-                                    wide,
-                                    compact = args.compact,
-                                    item_spacing,
-                                    description = args.description] {
-                                       return cx::with_constraints(
-                                           cx::Key { "artist-album-header"_str },
-                                           [artist, wide, compact, item_spacing, description](
-                                               cx::CompositionContext&,
-                                               LayoutConstraints limits) -> cx::Element {
-                                               const auto width =
-                                                   limits.max_width.unwrap_or(limits.min_width);
-                                               return detail_metadata(
-                                                   artist_profile(
-                                                       artist, width, wide, compact, description),
-                                                   width,
-                                                   item_spacing);
-                                           });
-                                   },
-                               .controls =
-                                   [artist,
-                                    order = args.order,
-                                    display,
-                                    popup,
-                                    toggle_favorite  = args.toggle_favorite,
-                                    favorite_pending = args.favorite_pending] {
-                                       return cx::with_constraints(
-                                           cx::Key { "artist-album-controls"_str },
-                                           [artist,
-                                            order,
-                                            display,
-                                            popup,
-                                            toggle_favorite,
-                                            favorite_pending](
-                                               cx::CompositionContext&,
-                                               LayoutConstraints limits) -> cx::Element {
-                                               return artist_controls(
-                                                   artist,
-                                                   limits.max_width.unwrap_or(limits.min_width),
-                                                   order,
-                                                   display,
-                                                   popup,
-                                                   toggle_favorite,
-                                                   favorite_pending);
-                                           });
-                                   },
-                               .pane = decoration })
-                    .to_const();
-            });
+        options.detail_header   = remember_artist_header(args, popup, item_spacing);
     }
     return options;
 }

@@ -628,9 +628,8 @@ auto library_rows(const preview::Library& data, LibraryCategory current,
 }
 
 [[vui::compose]]
-auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageState state,
-                  ActivateMedia activate, MediaFocusTarget focus) -> cx::Element {
-    const auto        current = state.category.get();
+auto library_tabs(cx::State<LibraryCategory> category, LibraryCategory current, vui::Scalar width)
+    -> cx::Element {
     String            labels[] { l10n::window::albums(),
                                  l10n::window::playlists(),
                                  l10n::window::album_artists(),
@@ -640,71 +639,98 @@ auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageStat
         const auto next = LibraryCategory(i);
         tabs.push({ .key       = cx::Key { vui::Serial(i) },
                     .label     = rstd::move(labels[i]),
-                    .activated = [category = state.category, next] {
+                    .activated = [category, next] {
                         (void)category.set(next);
                     } });
     }
-    constexpr vui::Scalar tab_height     = 48;
-    constexpr vui::Scalar toolbar_height = 48;
-    auto strip = viewport.width < 480 ? mat::secondary_scrollable_tab_row({
-                                            .selected_index = vui::Index(current),
-                                            .items          = rstd::move(tabs),
-                                            .options = { .edge_padding = 8, .min_tab_width = 80 },
-                                        })
-                                      : mat::secondary_tab_row({
-                                            .selected_index = vui::Index(current),
-                                            .items          = rstd::move(tabs),
-                                        });
-    const auto            height =
-        rstd::cmp::max(vui::Scalar(0), viewport.height - tab_height - toolbar_height);
-    const auto  slot            = unsigned(current);
-    const auto  settings        = cx::snapshot(state.filters);
-    const auto& tab             = settings.value().values[slot];
-    const auto& criteria        = tab.criteria;
-    auto        selected_scroll = tab.scroll;
-    auto        rows            = cx::remember({ cx::by_identity(data),
-                                                 current,
-                                                 criteria.sort,
-                                                 criteria.ascending,
-                                                 cx::Key { criteria.filter.as_str() } },
-                                               [data, current, criteria] {
-                                 return library_rows(*data.get(), current, criteria);
-                                               });
-    cx::Element content;
-    if (current == LibraryCategory::Albums) {
-        AlbumLibraryOptions options;
-        options.mode  = state.mode.get();
-        options.focus = focus;
-        options.footer =
-            criteria.filter.is_empty() ? cx::read(state.append.status) : AlbumLibraryFooter::None;
-        options.retry = state.append.retry;
-        const auto open = cx::remember({ activate }, [activate]() -> OpenAlbum {
+    return width < 480 ? mat::secondary_scrollable_tab_row({
+                             .selected_index = vui::Index(current),
+                             .items          = rstd::move(tabs),
+                             .options        = { .edge_padding = 8, .min_tab_width = 80 },
+                         })
+                       : mat::secondary_tab_row({
+                             .selected_index = vui::Index(current),
+                             .items          = rstd::move(tabs),
+                         });
+}
+
+[[vui::compose]]
+auto remember_library_rows(preview::LibraryData data, LibraryCategory current,
+                           const LibraryCriteria& criteria) -> LibraryRows {
+    return cx::remember({ cx::by_identity(data),
+                          current,
+                          criteria.sort,
+                          criteria.ascending,
+                          cx::Key { criteria.filter.as_str() } },
+                        [data, current, criteria] {
+                            return library_rows(*data.get(), current, criteria);
+                        });
+}
+
+struct PreviewLibrarySelection {
+    LibraryCategory category;
+    LibraryTab      tab;
+    LibraryRows     rows;
+};
+
+[[vui::compose]]
+auto preview_library_content(const PreviewLibrarySelection& selection,
+                             const LibraryPageState& state, ActivateMedia activate,
+                             MediaFocusTarget focus, vui::Size size) -> cx::Element {
+    const auto& [category, tab, rows] = selection;
+    if (category != LibraryCategory::Albums)
+        return collection_list(rows.collections, activate, size, tab.scroll, focus);
+    AlbumLibraryOptions options;
+    options.mode  = state.mode.get();
+    options.focus = focus;
+    options.footer =
+        tab.criteria.filter.is_empty() ? cx::read(state.append.status) : AlbumLibraryFooter::None;
+    options.retry = state.append.retry;
+    const auto open =
+        cx::remember({ activate }, [activate]() -> OpenAlbum {
             return [activate](String id) {
                 activate({ { MediaKind::Album, id.as_str() } });
             };
         });
-        content         = album_library(rows.albums,
-                                        selected_scroll,
-                                        open,
-                                        options,
-                                        [mode = state.mode](AlbumLibraryMode next) {
-                                    (void)mode.set(next);
-                                        });
-    } else {
-        content = collection_list(
-            rows.collections, activate, { viewport.width, height }, selected_scroll, focus);
-    }
-    content = rstd::move(content).key(
-        cx::Key { rstd::format("library-{}-{}", slot, tab.revision).as_str() });
-    return library_tools(
-        criteria,
-        [filters = state.filters, slot](LibraryCriteria next) {
+    return album_library(
+        rows.albums, tab.scroll, open, options, [mode = state.mode](AlbumLibraryMode next) {
+            (void)mode.set(next);
+        });
+}
+
+auto change_library_criteria(cx::State<LibraryFilters> filters, unsigned slot)
+    -> ChangeLibraryCriteria {
+    return
+        [filters, slot](LibraryCriteria next) {
             (void)filters.update([&](LibraryFilters values) {
                 auto& tab = values.values[slot];
                 if (tab.criteria != next) tab = { rstd::move(next), {}, tab.revision + 1 };
                 return values;
             });
-        },
+        };
+}
+
+[[vui::compose]]
+auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageState state,
+                  ActivateMedia activate, MediaFocusTarget focus) -> cx::Element {
+    const auto            current        = state.category.get();
+    constexpr vui::Scalar tab_height     = 48;
+    constexpr vui::Scalar toolbar_height = 48;
+    auto                  strip          = library_tabs(state.category, current, viewport.width);
+    const auto            height =
+        rstd::cmp::max(vui::Scalar(0), viewport.height - tab_height - toolbar_height);
+    const auto  slot     = unsigned(current);
+    const auto  settings = cx::snapshot(state.filters);
+    const auto& tab      = settings.value().values[slot];
+    const auto& criteria = tab.criteria;
+    const auto  rows     = remember_library_rows(data, current, criteria);
+    auto        content  = preview_library_content(
+        { current, tab, rows }, state, activate, focus, { viewport.width, height });
+    content = rstd::move(content).key(
+        cx::Key { rstd::format("library-{}-{}", slot, tab.revision).as_str() });
+    return library_tools(
+        criteria,
+        change_library_criteria(state.filters, slot),
         viewport.width,
         [strip = rstd::move(strip), content = rstd::move(content), viewport, height](
             cx::Element toolbar) {

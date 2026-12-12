@@ -492,8 +492,9 @@ auto comment_footer(const Rc<const CommentDialogView>& model, bool replies, bool
 }
 
 [[vui::compose]]
-auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const Viewport& viewport,
-                  const CommentDialogActions& actions, bool interactive) -> cx::Element {
+auto remember_comment_items(const Rc<const CommentDialogView>& model, Scalar width,
+                            const Viewport& viewport, const CommentDialogActions& actions,
+                            bool interactive) -> cx::LazyContent {
     const auto& view    = *model.get();
     const auto& page    = view.page;
     const auto  rows    = page.rows;
@@ -501,7 +502,7 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
     const bool  replies = view.depth != u32();
     cx::require(count < usize(~Index {}) - usize(3), "Too many comments"_str);
 
-    auto content = cx::remember_lazy_content(
+    return cx::remember_lazy_content(
         { cx::by_identity(model),
           viewport->scroll,
           cx::Key { viewport->focus_target.as_str() },
@@ -550,12 +551,14 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
                               return comment_footer(model, replies, empty_page, width, actions);
                           });
         });
-    const auto node    = cx::node();
-    if (page.has_more && ! page.busy && ! page.failed())
-        cx::on_page_active(
-            { node, actions.more, content.count() },
-            cx::ActivePageEffect { [node, more = actions.more](cx::CommittedContext& context)
-                                       -> cx::ComposeResult<cx::EffectLease> {
+}
+
+[[vui::compose]]
+auto observe_comment_end(cx::NodeRef node, mat::ClickAction more, Index count) -> void {
+    cx::on_page_active(
+        { node, more, count },
+        cx::ActivePageEffect {
+            [node, more](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
                 auto id = context.resolve(node);
                 if (id.is_err()) return Err(id.unwrap_err());
                 auto binding = ScrollView::on_user_scrolled(
@@ -569,6 +572,37 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
                     binding.disconnect();
                 }));
             } });
+}
+
+[[vui::compose]]
+auto empty_comments(bool busy, bool supported, Scalar width) -> cx::Element {
+    const auto theme = mat::current_theme();
+    auto       state = busy ? spinner(l10n::browse::loading_comments().as_str(), 32)
+                            : text_label(supported ? l10n::browse::no_comments().as_str()
+                                                   : l10n::browse::comments_unsupported().as_str(),
+                                         theme,
+                                         mat::TypographyRole::BodyLarge,
+                                         theme.colors.on_surface,
+                                         0,
+                                         true);
+    return cx::Stack {
+        rstd::move(state).style(
+            NodeStyleBuilder {}.horizontal(Alignment::Center).hit_test_visible(false).build())
+    }
+        .max_width(max(Scalar(0), width - 48))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
+        .hit_test_visible(false);
+}
+
+[[vui::compose]]
+auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const Viewport& viewport,
+                  const CommentDialogActions& actions, bool interactive) -> cx::Element {
+    const auto& page    = model->page;
+    auto        content = remember_comment_items(model, width, viewport, actions, interactive);
+    const auto  node    = cx::node();
+    if (page.has_more && ! page.busy && ! page.failed())
+        observe_comment_end(node, actions.more, content.count());
     auto list   = cx::lazy_column({ .state                   = viewport->scroll,
                                     .padding                 = { 0, 0, 0, 16 },
                                     .user_scroll_enabled     = interactive,
@@ -581,26 +615,9 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
                       .reference(node);
     list        = page_scrollbar(rstd::move(list), node);
     auto layers = cx::elements({ rstd::move(list) });
-    if (replies || count != usize() || page.failed() || (! page.busy && ! page.loaded))
-        return cx::stack(rstd::move(layers));
-
-    const auto theme = mat::current_theme();
-    auto state = page.busy
-                     ? spinner(l10n::browse::loading_comments().as_str(), 32)
-                     : text_label(page.supported ? l10n::browse::no_comments().as_str()
-                                                 : l10n::browse::comments_unsupported().as_str(),
-                                  theme,
-                                  mat::TypographyRole::BodyLarge,
-                                  theme.colors.on_surface,
-                                  0,
-                                  true);
-    layers.push(cx::Stack {
-        rstd::move(state).style(
-            NodeStyleBuilder {}.horizontal(Alignment::Center).hit_test_visible(false).build()) }
-                    .max_width(max(Scalar(0), width - 48))
-                    .align_x(Alignment::Center)
-                    .align_y(Alignment::Center)
-                    .hit_test_visible(false));
+    if (model->depth == u32() && (! page.rows || page.rows->is_empty()) && ! page.failed() &&
+        (page.busy || page.loaded))
+        layers.push(empty_comments(page.busy, page.supported, width));
     return cx::stack(rstd::move(layers));
 }
 

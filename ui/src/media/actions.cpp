@@ -37,6 +37,7 @@ struct PopupOrigin {
     cx::NodeRef        anchor;
     cx::FocusRequester focus;
     MediaMenuPlacement placement;
+    Serial             session { new_session() };
 };
 
 struct ActionPopup {
@@ -551,9 +552,9 @@ auto copy_label(MediaActionKind kind) -> String {
 }
 
 [[vui::compose]]
-auto copy_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, ActionPopup active,
-                     ReadMediaActions read, DispatchMediaAction dispatch,
-                     const Option<cx::NodeRef>& initial, mat::ClickAction back) -> cx::Element {
+auto copy_menu_items(const Rc<const MediaMenu>& menu, const Option<cx::NodeRef>& initial,
+                     mat::ClickAction back) -> cx::Element {
+    const auto& snapshot = menu->snapshot;
     Index count {};
     for (auto choice : copy_choices) count += Index((snapshot.*choice.option).visible);
     Index            index {};
@@ -566,10 +567,10 @@ auto copy_menu_items(const MediaActionsSnapshot& snapshot, PopupState popup, Act
         items.push(command_item(copy_label(choice.command),
                                 option,
                                 choice.command,
-                                popup,
-                                active,
-                                read,
-                                dispatch,
+                                menu->popup,
+                                menu->active,
+                                menu->read,
+                                menu->dispatch,
                                 index++,
                                 count,
                                 bind_focus ? initial.clone() : None<cx::NodeRef>())
@@ -587,16 +588,18 @@ struct CopyMenuState {
     friend auto operator==(const CopyMenuState&, const CopyMenuState&) -> bool = default;
 };
 
+struct CopySubmenu {
+    cx::State<CopyMenuState> state;
+    CopyTrigger              trigger;
+    mat::ClickAction         hide;
+};
+
 [[vui::compose]]
-auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
-    const auto& snapshot = menu->snapshot;
+auto remember_copy_submenu(const Rc<const MediaMenu>& menu) -> CopySubmenu {
     const auto  popup    = menu->popup;
     const auto  active   = menu->active;
     const auto  read     = menu->read;
-    auto group =
-        cx::group(cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(active.origin.get())) });
     const auto state  = cx::state(CopyMenuState {});
-    const auto open   = state.get();
     const auto anchor = menu->entries.copy ? cx::node() : cx::NodeRef {};
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
     const auto show   = [popup, active, read, state, focus](bool request_focus) {
@@ -624,40 +627,49 @@ auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
             (void)state.set({});
         },
     };
+    return { state, copy, hide };
+}
+
+[[vui::compose]]
+auto copy_submenu(const Rc<const MediaMenu>& menu, const CopySubmenu& copy, CopyMenuState open)
+    -> cx::Element {
+    const auto&         snapshot = menu->snapshot;
+    Option<cx::NodeRef> initial;
+    if (open.focus_request)
+        for (auto choice : copy_choices)
+            if (available(snapshot.*choice.option)) {
+                auto request = cx::group(cx::Key { open.focus_request });
+                initial      = Some(cx::node(cx::Key { Serial(choice.command) }));
+                break;
+            }
+    return mat::dropdown_menu({
+        .expanded = open.expanded,
+        .anchor   = copy.trigger.anchor,
+        .on_dismiss_request =
+            [state = copy.state](PopupCloseReason) {
+                (void)state.set({});
+            },
+        .options = { .escape        = EscapePolicy::Ignore,
+                     .submenu       = true,
+                     .initial_focus = initial.clone() },
+        .content =
+            [menu, initial = rstd::move(initial), hide = copy.hide] {
+                return copy_menu_items(menu, initial, hide);
+            },
+    });
+}
+
+[[vui::compose]]
+auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
+    const auto       popup  = menu->popup;
+    const auto       active = menu->active;
+    const auto       copy   = remember_copy_submenu(menu);
+    const auto       open   = copy.state.get();
     Vec<cx::Element> overlays;
     if (menu->entries.copy) {
-        Option<cx::NodeRef> initial;
-        if (open.focus_request)
-            for (auto choice : copy_choices)
-                if (available(snapshot.*choice.option)) {
-                    auto request = cx::group(cx::Key { open.focus_request });
-                    initial      = Some(cx::node(cx::Key { Serial(choice.command) }));
-                    break;
-                }
-        overlays.push(mat::dropdown_menu({
-                                             .expanded = open.expanded,
-                                             .anchor   = anchor,
-                                             .on_dismiss_request =
-                                                 [state](PopupCloseReason) {
-                                                     (void)state.set({});
-                                                 },
-                                             .options = { .escape        = EscapePolicy::Ignore,
-                                                          .submenu       = true,
-                                                          .initial_focus = initial.clone() },
-                                             .content =
-                                                 [menu, initial = rstd::move(initial), hide] {
-                                                     return copy_menu_items(menu->snapshot,
-                                                                            menu->popup,
-                                                                            menu->active,
-                                                                            menu->read,
-                                                                            menu->dispatch,
-                                                                            initial,
-                                                                            hide);
-                                                 },
-                                         })
-                          .key(cx::Key { "copy-submenu"_str }));
+        overlays.push(copy_submenu(menu, copy, open).key(cx::Key { "copy-submenu"_str }));
     } else if (open.expanded) {
-        cx::on_commit([state](cx::CommittedContext&) {
+        cx::on_commit([state = copy.state](cx::CommittedContext&) {
             return state.set({});
         });
     }
@@ -665,7 +677,7 @@ auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
         .expanded = true,
         .anchor   = active.origin->anchor,
         .on_dismiss_request =
-            [popup, active, state, hide](PopupCloseReason reason) {
+            [popup, active, state = copy.state, hide = copy.hide](PopupCloseReason reason) {
                 const auto live = vui::state::read(state.value());
                 if (reason == PopupCloseReason::Escape && live && live->value().expanded)
                     hide();
@@ -677,8 +689,8 @@ auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
                                              : mat::MenuAnchorPosition::Below },
         .overlays = rstd::move(overlays),
         .content =
-            [menu, copy] {
-                return media_menu_items(menu, copy);
+            [menu, trigger = copy.trigger] {
+                return media_menu_items(menu, trigger);
             },
     });
 }
@@ -724,28 +736,30 @@ struct PlaylistWriteFeedback {
     }
 };
 
+struct PlaylistSession {
+    PopupState          popup;
+    ActionPopup         active;
+    ReadMediaActions    read;
+    DispatchMediaAction dispatch;
+};
+
 [[vui::compose]]
-auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists, PopupState popup,
-                     ActionPopup active, ReadMediaActions read, DispatchMediaAction dispatch,
-                     const Option<MediaPlaylistSource>& source) -> cx::Element {
-    const auto& option = snapshot.add_to_playlist;
-    const auto feedback_state = cx::state(PlaylistWriteFeedback {});
-    const auto                             error          = feedback_state.get().error;
-    const bool enabled        = available(option);
-    const bool pending        = option.state == MediaActionState::Pending;
-    rstd::rc::Rc<const cx::RemountContent> header;
-    if (source && source->management) {
-        const auto& management = *source->management;
-        header                 = cx::remember(
-            { cx::by_identity(active.origin), enabled, read, management.create, management.link },
-            [&] {
-                cx::Action<Option<MediaKey>()> read_subject =
-                    [popup, active, read]() -> Option<MediaKey> {
-                    auto latest = read_active_snapshot(popup, active, read);
-                    if (! latest || ! available(latest->add_to_playlist)) return None();
-                    return Some(rstd::move(latest->subject));
-                };
-                cx::RemountContent content = [management, enabled, read_subject] {
+auto remember_playlist_header(const PlaylistSession& session, bool enabled,
+                              const Option<MediaPlaylistSource>& source)
+    -> Rc<const cx::RemountContent> {
+    if (! source || ! source->management) return {};
+    const auto& [popup, active, read, dispatch] = session;
+    const auto& management                      = *source->management;
+    return cx::remember(
+        { cx::by_identity(active.origin), enabled, read, management.create, management.link }, [&] {
+            cx::Action<Option<MediaKey>()> read_subject =
+                [popup, active, read]() -> Option<MediaKey> {
+                auto latest = read_active_snapshot(popup, active, read);
+                if (! latest || ! available(latest->add_to_playlist)) return None();
+                return Some(rstd::move(latest->subject));
+            };
+            cx::RemountContent content =
+                [management, enabled, read_subject] {
                     return cx::Row { playlist_management_button(l10n::playback::create_mix(),
                                                                 icons::add(),
                                                                 enabled,
@@ -757,22 +771,16 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                                                                 read_subject,
                                                                 management.link) };
                 };
-                return rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
-            });
-    }
-    const MixChoiceList choices { .rows = playlists,
-                                  .load_error =
-                                      source ? source->error : rstd::rc::Rc<const ClientMessage>(),
-                                  .write_error = error,
-                                  .loading     = source && source->loading,
-                                  .has_more    = source && source->has_more,
-                                  .submitting  = pending,
-                                  .unrequested = source && ! playlists,
-                                  .enabled     = enabled };
-    cx::OptionalAction<void()> load;
-    if (source) load = source->load;
-    const auto choose =
-        cx::remember({ cx::by_identity(active.origin), read, dispatch }, [&]() -> ActivateMedia {
+            return rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
+        });
+}
+
+[[vui::compose]]
+auto remember_playlist_choice(const PlaylistSession&           session,
+                              cx::State<PlaylistWriteFeedback> feedback_state) -> ActivateMedia {
+    const auto& [popup, active, read, dispatch] = session;
+    return cx::remember(
+        { cx::by_identity(active.origin), read, dispatch }, [&]() -> ActivateMedia {
             return [popup, active, read, dispatch, feedback_state](MediaActivation item) {
                 (void)feedback_state.set({});
                 submit_action(popup,
@@ -787,6 +795,30 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
                               });
             };
         });
+}
+
+auto playlist_choices(const MediaActionOption& option, BrowseRows playlists,
+                      const Option<MediaPlaylistSource>& source) -> MixChoiceList {
+    return { .rows        = playlists,
+             .load_error  = source ? source->error : Rc<const ClientMessage>(),
+             .loading     = source && source->loading,
+             .has_more    = source && source->has_more,
+             .submitting  = option.state == MediaActionState::Pending,
+             .unrequested = source && ! playlists,
+             .enabled     = available(option) };
+}
+
+[[vui::compose]]
+auto playlist_dialog(PlaylistSession session, MixChoiceList choices,
+                     const Option<MediaPlaylistSource>& source) -> cx::Element {
+    const auto popup                  = session.popup;
+    const auto active                 = session.active;
+    const auto feedback               = cx::state(PlaylistWriteFeedback {});
+    choices.write_error               = feedback.get().error;
+    auto                       header = remember_playlist_header(session, choices.enabled, source);
+    auto                       choose = remember_playlist_choice(session, feedback);
+    cx::OptionalAction<void()> load;
+    if (source) load = source->load;
     return mat::alert_dialog({
         .on_dismiss_request = request_dismiss(popup, active, PopupPane::RestoreFocus),
         .options            = { .width = Some(Scalar(360)) },
@@ -843,10 +875,13 @@ auto media_action_overlays(PopupState popup, const MediaActionsHostArgs& args) -
         restore_media_focus(popup, current);
         return {};
     }
+    auto session = cx::group(cx::Key { origin.session });
     if (current.pane == PopupPane::Playlist)
         return cx::elements(
             { playlist_dialog(
-                  *snapshot, args.playlists, popup, current, args.read, args.dispatch, args.source)
+                  { popup, current, args.read, args.dispatch },
+                  playlist_choices(snapshot->add_to_playlist, args.playlists, args.source),
+                  args.source)
                   .key(cx::Key { "media-actions-playlist"_str }) });
     auto entries = menu_entries(*snapshot, origin, args);
     if (entries.rows.is_empty()) {

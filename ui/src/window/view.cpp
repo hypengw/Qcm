@@ -1420,17 +1420,27 @@ auto remember_main_navigation(BackendStore* store, DetailViewports* details, boo
     });
 }
 
+struct MainRailArgs {
+    MainTab          current;
+    RailPresentation presentation;
+    bool             expanded, back;
+    vui::Scalar      height, play_inset {};
+    bool             has_caption;
+    Connect          menu;
+
+    auto width() const -> vui::Scalar {
+        return expanded ? expanded_rail_width : collapsed_rail_width;
+    }
+
+    auto icon_position() const -> mat::NavigationItemIconPosition {
+        return expanded ? mat::NavigationItemIconPosition::Start
+                        : mat::NavigationItemIconPosition::Top;
+    }
+};
+
 [[vui::compose]]
-auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bool back,
-               vui::Scalar height, vui::Scalar play_inset, const MainNavigation& nav, Connect menu,
-               bool has_caption) -> cx::Element {
+auto main_rail_items(const MainRailArgs& args, SelectMainTab select) -> Vec<cx::Element> {
     using namespace vui;
-    const auto theme    = mat::current_theme();
-    const auto width    = expanded ? expanded_rail_width : collapsed_rail_width;
-    const bool modal    = presentation == RailPresentation::Modal;
-    const bool embedded = presentation == RailPresentation::Embedded;
-    const auto position =
-        expanded ? mat::NavigationItemIconPosition::Start : mat::NavigationItemIconPosition::Top;
     Vec<cx::Element> items;
     for (auto tab : { MainTab::Home, MainTab::Library, MainTab::Search }) {
         const auto key   = cx::Key { Serial(tab) };
@@ -1438,20 +1448,29 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
         const auto icon  = tab == MainTab::Home      ? icons::home
                            : tab == MainTab::Library ? icons::library_music
                                                      : icons::search;
-        items.push(mat::wide_navigation_rail_item({
-                                                      .label    = main_tab_title(tab),
-                                                      .selected = current == tab,
-                                                      .on_click =
-                                                          [select = nav.select, tab] {
-                                                              select(tab);
-                                                          },
-                                                      .options = { .icon_position = position },
-                                                      .icon    = main_icon(icon),
-                                                  })
-                       .key(key));
+        items.push(
+            mat::wide_navigation_rail_item({
+                                               .label    = main_tab_title(tab),
+                                               .selected = args.current == tab,
+                                               .on_click =
+                                                   [select, tab] {
+                                                       select(tab);
+                                                   },
+                                               .options = { .icon_position = args.icon_position() },
+                                               .icon    = main_icon(icon),
+                                           })
+                .key(key));
     }
+    return items;
+}
+
+[[vui::compose]]
+auto main_rail_footer(const MainRailArgs& args, const MainNavigation& nav) -> Option<cx::Element> {
+    using namespace vui;
+    const bool       expanded = args.expanded;
+    const auto       position = args.icon_position();
     Vec<cx::Element> footer;
-    if (! has_caption && expanded) {
+    if (! args.has_caption && expanded) {
         footer.push(mat::wide_navigation_rail_item({
             .label    = window_text::provider(),
             .on_click = nav.open_providers,
@@ -1464,7 +1483,7 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
             .options  = { .icon_position = position },
             .icon     = main_icon(icons::settings),
         }));
-    } else if (! has_caption) {
+    } else if (! args.has_caption) {
         footer.push(mat::icon_button({ .label    = window_text::provider(),
                                        .on_click = nav.open_providers,
                                        .content  = main_icon(icons::hard_drive) }));
@@ -1479,30 +1498,41 @@ auto main_rail(MainTab current, RailPresentation presentation, bool expanded, bo
             .options  = { .icon_position = position },
             .icon     = main_icon(icons::info),
         }));
-    Option<cx::Element> footer_content;
-    if (! footer.is_empty())
-        footer_content = Some(cx::column(rstd::move(footer))
-                                  .width(width)
-                                  .align_x(expanded ? Alignment::Stretch : Alignment::Center)
-                                  .gap(expanded ? 0 : 12));
+    if (footer.is_empty()) return None();
+    return Some(cx::column(rstd::move(footer))
+                    .width(args.width())
+                    .align_x(expanded ? Alignment::Stretch : Alignment::Center)
+                    .gap(expanded ? 0 : 12));
+}
+
+[[vui::compose]]
+auto main_rail(MainRailArgs args, const MainNavigation& nav) -> cx::Element {
+    using namespace vui;
+    const auto theme          = mat::current_theme();
+    const auto width          = args.width();
+    const auto height         = args.height;
+    const bool modal          = args.presentation == RailPresentation::Modal;
+    const bool embedded       = args.presentation == RailPresentation::Embedded;
+    auto       items          = main_rail_items(args, nav.select);
+    auto       footer_content = main_rail_footer(args, nav);
     auto rail_style = NodeStyleBuilder {}.min_height(height);
     if (! embedded) rail_style.width(width);
     auto rail     = mat::wide_navigation_rail(
                         { .items    = rstd::move(items),
-                          .expanded = expanded,
-                          .options  = { .insets          = { 0, 0, 0, play_inset + 12 },
-                                        .header          = Some(rail_header(expanded, back, menu)),
-                                        .container_color = Some(Color(theme.colors.surface_container)),
-                                        .expanded_width  = Some(Scalar(expanded_rail_width)),
-                                        .top_padding     = 12,
-                                        .modal           = modal,
-                                        .arrangement = presentation == RailPresentation::Collapsed
-                                                           ? mat::WideNavigationRailArrangement::Center
-                                                           : mat::WideNavigationRailArrangement::Top,
-                                        .footer      = rstd::move(footer_content),
-                                        .collapsed_arrangement =
-                                            embedded ? Some(mat::WideNavigationRailArrangement::Center)
-                                                     : None<mat::WideNavigationRailArrangement>() } })
+                          .expanded = args.expanded,
+                          .options = { .insets = { 0, 0, 0, args.play_inset + 12 },
+                                       .header = Some(rail_header(args.expanded, args.back, args.menu)),
+                                       .container_color = Some(Color(theme.colors.surface_container)),
+                                       .expanded_width  = Some(Scalar(expanded_rail_width)),
+                                       .top_padding     = 12,
+                                       .modal           = modal,
+                                       .arrangement = args.presentation == RailPresentation::Collapsed
+                                                          ? mat::WideNavigationRailArrangement::Center
+                                                          : mat::WideNavigationRailArrangement::Top,
+                                       .footer      = rstd::move(footer_content),
+                                       .collapsed_arrangement =
+                                           embedded ? Some(mat::WideNavigationRailArrangement::Center)
+                                                    : None<mat::WideNavigationRailArrangement>() } })
                         .style(rail_style.build());
     auto viewport = NodeStyleBuilder {}
                         .max_width(expanded_rail_width)
@@ -1823,9 +1853,22 @@ struct SettingsBack {
     }
 };
 
+struct SettingsPages {
+    vui::Size              window, pane;
+    Connect                dismiss;
+    Rc<Vec<cx::PageEntry>> entries { make_rc<Vec<cx::PageEntry>>() };
+
+    void add(vui::PageId id, SettingsPanelPage page) {
+        entries.get()->push(settings_panel_entry(
+            id, window, pane, rstd::move(page), ! entries->is_empty(), dismiss));
+    }
+};
+
 [[vui::compose]]
-auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapshot> admin,
-                    bool welcome, vui::Size size, bool compact) -> SettingsPanelArgs {
+auto settings_root_pages(const SettingsNavigation&              nav,
+                         const Rc<const ProviderAdminSnapshot>& admin,
+                         ProviderStatusSnapshot providers, bool welcome, vui::Size size)
+    -> SettingsPages {
     using namespace vui;
     const auto    store   = nav.store;
     const auto    root    = nav.root;
@@ -1835,13 +1878,7 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
     const cx::Action<void(SettingsRoute)> open_category = [nav](SettingsRoute route) {
         nav.open(route);
     };
-    const auto providers = cx::read(store->providers_value());
-    const auto pane      = page_popup_size(size, settings_panel_width, size.height);
-    auto       pages     = make_rc<Vec<cx::PageEntry>>();
-    const auto add_page  = [&](PageId id, SettingsPanelPage page) {
-        pages.get()->push(
-            settings_panel_entry(id, size, pane, rstd::move(page), ! pages->is_empty(), dismiss));
-    };
+    SettingsPages pages { size, page_popup_size(size, settings_panel_width, size.height), dismiss };
     if (nav.startup) {
         cx::OptionalAction<void()> manage;
         if (welcome)
@@ -1850,7 +1887,7 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
                 store->provider_admin_command({ ProviderAdminAction::Back });
                 dismiss();
             };
-        add_page(root, startup_settings_page(open_category, manage, welcome));
+        pages.add(root, startup_settings_page(open_category, manage, welcome));
     } else {
         const cx::Action<void(ProviderAdminCommand)> dispatch =
             [store](ProviderAdminCommand command) {
@@ -1860,7 +1897,7 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
         for (usize i {}; i < path.len(); ++i) {
             const auto visit = path[i];
             auto       scope = cx::group(cx::Key { visit.id.value });
-            add_page(
+            pages.add(
                 visit.id,
                 provider_admin_page(i + usize(1) == path.len() ? admin : admin->ancestor(visit),
                                     providers,
@@ -1868,50 +1905,66 @@ auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsho
                                     open_category));
         }
     }
+    return pages;
+}
 
-    const auto                    category = nav.category.get();
-    Rc<const LiveNetworkSnapshot> network;
-    const bool                    category_open =
-        pages->len() == usize(1) && category.parent == root && category.id.value;
-    if (category_open && category.route == SettingsRoute::Network) {
-        network = cx::read(store->network_settings_value());
-        if (network->list_id.value) {
-            const cx::Action<void(LiveNetworkCommand)> dispatch =
-                [store](LiveNetworkCommand command) {
-                    store->network_settings_command(rstd::move(command));
-                };
-            if (network->editor_id.value) {
-                add_page(
-                    network->list_id,
-                    live_network_page(network->list_page(), providers, admin->kinds, dispatch));
-                add_page(network->editor_id,
-                         live_network_page(network, providers, admin->kinds, dispatch));
-            } else {
-                add_page(network->list_id,
-                         live_network_page(network, providers, admin->kinds, dispatch));
-            }
-        }
-    } else if (category_open) {
-        add_page(category.id, settings_category_page(store, category.route));
-    }
+[[vui::compose]]
+auto network_settings_pages(SettingsPages pages, const Rc<const LiveNetworkSnapshot>& network,
+                            BackendStore* store, ProviderStatusSnapshot providers,
+                            ProviderKinds kinds) -> SettingsPages {
+    if (! network->list_id.value) return pages;
+    const cx::Action<void(LiveNetworkCommand)> dispatch = [store](LiveNetworkCommand command) {
+        store->network_settings_command(rstd::move(command));
+    };
+    const auto list = network->editor_id.value ? network->list_page() : network;
+    pages.add(network->list_id, live_network_page(list, providers, kinds, dispatch));
+    if (network->editor_id.value)
+        pages.add(network->editor_id, live_network_page(network, providers, kinds, dispatch));
+    return pages;
+}
 
-    const auto count  = pages->len();
-    const auto from   = (*pages)[count - usize(1)].id;
-    const auto to     = count > usize(1) ? (*pages)[count - usize(2)].id : PageId {};
+auto settings_back(const SettingsPages& pages, const SettingsNavigation& nav,
+                   const Rc<const ProviderAdminSnapshot>& admin,
+                   const Rc<const LiveNetworkSnapshot>&   network,
+                   const SettingsCategoryVisit& category, bool category_open) -> SettingsBack {
+    using namespace vui;
+    const auto count  = pages.entries->len();
+    const auto from   = (*pages.entries)[count - usize(1)].id;
+    const auto to     = count > usize(1) ? (*pages.entries)[count - usize(2)].id : PageId {};
     const bool locked = (! nav.startup && ! admin->can_navigate) || (network && network->saving);
     const auto policy = locked     ? cx::BackDisposition::Block
                         : to.value ? cx::BackDisposition::Pop
                                    : cx::BackDisposition::Bubble;
-    const SettingsBack back { nav, admin, network, category, category_open, from, to, policy };
+    return { nav, admin, network, category, category_open, from, to, policy };
+}
+
+[[vui::compose]]
+auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapshot> admin,
+                    bool welcome, vui::Size size, bool compact) -> SettingsPanelArgs {
+    using namespace vui;
+    const auto                    store     = nav.store;
+    const auto                    providers = cx::read(store->providers_value());
+    auto                          pages = settings_root_pages(nav, admin, providers, welcome, size);
+    const auto                    category = nav.category.get();
+    Rc<const LiveNetworkSnapshot> network;
+    const bool                    category_open =
+        pages.entries->len() == usize(1) && category.parent == nav.root && category.id.value;
+    if (category_open && category.route == SettingsRoute::Network) {
+        network = cx::read(store->network_settings_value());
+        pages = network_settings_pages(rstd::move(pages), network, store, providers, admin->kinds);
+    } else if (category_open) {
+        pages.add(category.id, settings_category_page(store, category.route));
+    }
+    const auto back = settings_back(pages, nav, admin, network, category, category_open);
     return {
-        .window   = size,
-        .pane     = pane,
-        .snapshot = { pages.to_const(), Some(cx::BackDisposition(policy)) },
+        .window   = pages.window,
+        .pane     = pages.pane,
+        .snapshot = { pages.entries.to_const(), Some(cx::BackDisposition(back.policy)) },
         .on_pop =
             [back](const cx::PopRequest& request) {
                 return back.pop(request);
             },
-        .dismiss = dismiss,
+        .dismiss = pages.dismiss,
         .settle  = mat::current_theme().motion.default_spatial,
         .compact = compact,
     };
@@ -1923,20 +1976,80 @@ auto window_settings(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsh
     return settings_panel(settings_stack(nav, rstd::move(admin), welcome, size, compact));
 }
 
+struct WindowDialogs {
+    cx::State<SettingsCategoryVisit> settings_visit;
+    cx::State<PlayerPopup>           player;
+    PlaybackActions                  playback;
+    Connect                          close_comments;
+};
+
+[[vui::compose]]
+auto window_provider_sync(BackendStore* store, const ProviderKinds& kinds, vui::Size size,
+                          cx::State<bool> open) -> cx::Element {
+    return provider_sync_popup({
+        .providers = cx::read(store->providers_value()),
+        .kinds     = kinds,
+        .viewport  = size,
+        .close =
+            [open] {
+                (void)open.set(false);
+            },
+        .sync           = cx::remember_action([store](i64 id) {
+            store->sync_provider(id);
+        }),
+        .toggle_library = cx::remember_action([store](i64 id, bool active) {
+            store->toggle_library(id, active);
+        }),
+    });
+}
+
+[[vui::compose]]
+auto window_library_filter(const WindowContent& window, const LiveLibraryPage& page, vui::Size size,
+                           cx::State<bool> filter_open) -> cx::Element {
+    using namespace vui;
+    const auto store  = window.store;
+    auto       scroll = window.library->scroll(page.category);
+    return library_filter_dialog(
+        page.category,
+        page.filter,
+        [store, filter_open, scroll](LibraryRules rules) {
+            (void)filter_open.set(false);
+            if (store->set_library_filter(rstd::move(rules))) {
+                auto target = scroll;
+                (void)target.request_scroll_to_item(0);
+            }
+        },
+        [filter_open](PopupCloseReason) {
+            (void)filter_open.set(false);
+        },
+        size);
+}
+
+[[vui::compose]]
+auto settings_navigation(BackendStore* store, BackendPhase phase,
+                         const ProviderAdminSnapshot& admin, cx::State<Option<vui::PageId>> entry,
+                         cx::State<SettingsCategoryVisit> category) -> Option<SettingsNavigation> {
+    const auto id = entry.get();
+    if ((phase == BackendPhase::Welcome || phase == BackendPhase::Offline) && id)
+        return Some(SettingsNavigation { store, entry, category, *id, true });
+    if (phase == BackendPhase::Ready && ! admin.onboarding && admin.path &&
+        ! admin.path->is_empty())
+        return Some(
+            SettingsNavigation { store, entry, category, (*admin.path)[usize()].id, false });
+    return None();
+}
+
 [[vui::compose]]
 auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>& snapshot,
                     const MainNavigation& nav, const WindowLayout& layout,
-                    cx::State<SettingsCategoryVisit> settings_visit, cx::State<PlayerPopup> popup,
-                    const PlaybackActions& actions, Connect close_comments) -> Vec<cx::Element> {
+                    const WindowDialogs& dialogs) -> Vec<cx::Element> {
     using namespace vui;
     const auto       store            = window.store;
     const auto       size             = layout.size;
     const auto       compact          = layout.compact;
     const bool       ready            = snapshot->phase == BackendPhase::Ready;
     const bool       welcome          = snapshot->phase == BackendPhase::Welcome;
-    const bool       entry_page       = welcome || snapshot->phase == BackendPhase::Offline;
     const bool       back             = ready && snapshot->route != PageRoute::Root;
-    const auto       entry_settings   = nav.entry_settings;
     const auto       about            = nav.about;
     const auto       description_text = nav.description_text;
     const auto       description      = description_text.get().text;
@@ -1944,22 +2057,7 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
     Vec<cx::Element> overlays;
     const auto       admin = cx::read(store->provider_admin_value());
     if (ready && nav.providers_popup.get()) {
-        overlays.push(provider_sync_popup(
-                          {
-                              .providers = cx::read(store->providers_value()),
-                              .kinds     = admin->kinds,
-                              .viewport  = size,
-                              .close =
-                                  [open = nav.providers_popup] {
-                                      (void)open.set(false);
-                                  },
-                              .sync           = cx::remember_action([store](i64 id) {
-                                  store->sync_provider(id);
-                              }),
-                              .toggle_library = cx::remember_action([store](i64 id, bool active) {
-                                  store->toggle_library(id, active);
-                              }),
-                          })
+        overlays.push(window_provider_sync(store, admin->kinds, size, nav.providers_popup)
                           .key(cx::Key { "provider-sync"_str }));
     }
     if (back && description) {
@@ -1977,45 +2075,26 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
                           version.as_str())
                           .key(cx::Key { "about"_str }));
     }
-    const auto entry_id    = entry_settings.get();
-    const bool entry_popup = entry_page && entry_id.is_some();
-    if (entry_popup || (ready && ! admin->onboarding && admin->path && ! admin->path->is_empty())) {
-        const auto               root = entry_popup ? *entry_id : (*admin->path)[usize()].id;
-        const SettingsNavigation settings {
-            store, entry_settings, settings_visit, root, entry_popup
-        };
-        overlays.push(window_settings(settings, admin, welcome, size, compact)
+    if (const auto settings = settings_navigation(
+            store, snapshot->phase, *admin, nav.entry_settings, dialogs.settings_visit)) {
+        overlays.push(window_settings(*settings, admin, welcome, size, compact)
                           .key(cx::Key { "settings-panel"_str }));
     }
-    if (ready && popup.get() == PlayerPopup::Queue) {
-        mat::ClickAction close { [popup] {
+    if (ready && dialogs.player.get() == PlayerPopup::Queue) {
+        mat::ClickAction close = [popup = dialogs.player] {
             (void)popup.set(PlayerPopup::Closed);
-        } };
-        overlays.push(queue_popup(store, actions, size, close).key(cx::Key { "queue"_str }));
+        };
+        overlays.push(
+            queue_popup(store, dialogs.playback, size, close).key(cx::Key { "queue"_str }));
     }
     if (ready && ! back && nav.tab.get() == MainTab::Library && filter_open.get()) {
-        const auto& page   = snapshot->library;
-        auto        scroll = window.library->scroll(page.category);
-        overlays.push(library_filter_dialog(
-                          page.category,
-                          page.filter,
-                          [store, filter_open, scroll](LibraryRules rules) {
-                              (void)filter_open.set(false);
-                              if (store->set_library_filter(rstd::move(rules))) {
-                                  auto target = scroll;
-                                  (void)target.request_scroll_to_item(0);
-                              }
-                          },
-                          [filter_open](PopupCloseReason) {
-                              (void)filter_open.set(false);
-                          },
-                          size)
+        overlays.push(window_library_filter(window, snapshot->library, size, filter_open)
                           .key(cx::Key { "library-filter"_str }));
     }
     const auto comments = cx::read(store->comments_value());
     if (ready && comments && comments->current && comments->pages &&
         ! comments->pages->is_empty()) {
-        overlays.push(comments_dialog(store, comments, close_comments, size, compact)
+        overlays.push(comments_dialog(store, comments, dialogs.close_comments, size, compact)
                           .key(cx::Key { "comments"_str }));
     }
     return overlays;
@@ -2044,28 +2123,45 @@ auto remember_comment_actions(BackendStore* store) -> CommentActions {
     });
 }
 
+struct PagePaneArgs {
+    PageLayout  layout;
+    vui::Size   size;
+    vui::Scalar play_inset;
+};
+
+struct ChromeNavigation {
+    PagePaneArgs         pane;
+    Option<cx::Key>      destination;
+    Option<MainRailArgs> rail;
+};
+
+auto page_destination(const BackendSnapshot& snapshot, MainTab current) -> Option<cx::Key> {
+    if (snapshot.phase != BackendPhase::Ready) return None();
+    if (snapshot.route != PageRoute::Root) return Some(cx::Key { snapshot.detail_page });
+    return Some(cx::Key { current == MainTab::Home      ? "main-home"_str
+                          : current == MainTab::Library ? "main-library"_str
+                                                        : "main-search"_str });
+}
+
 [[vui::compose]]
-auto window_chrome(const WindowContent& window, const MainNavigation& nav,
-                   const Rc<const BackendSnapshot>& snapshot, const WindowMedia& media,
-                   const WindowLayout& bounds, vui::Scalar play_inset, bool now_playing)
-    -> cx::Element {
+auto remember_chrome_navigation(const WindowContent& window, const MainNavigation& nav,
+                                const Rc<const BackendSnapshot>& snapshot,
+                                const WindowLayout& bounds, vui::Scalar play_inset)
+    -> ChromeNavigation {
     using namespace vui;
-    const auto store             = window.store;
-    const auto details           = window.details;
-    const auto ready             = snapshot->phase == BackendPhase::Ready;
-    const auto back              = ready && snapshot->route != PageRoute::Root;
-    const auto size              = bounds.size;
-    const auto compact           = bounds.compact;
-    const auto has_caption       = bounds.has_caption;
-    const auto navigation_height = bounds.navigation_height;
-    const auto current           = nav.tab.get();
-    const auto drawer            = nav.drawer;
-    const auto rail_toggled      = cx::state(false);
-    const bool embed             = size.width >= embedded_rail_width;
-    const bool expanded          = embed && ! rail_toggled.get();
-    const bool has_rail          = ready && ! compact;
-    const auto select            = nav.select;
-    const auto open_drawer       = [drawer] {
+    const auto store        = window.store;
+    const auto details      = window.details;
+    const auto ready        = snapshot->phase == BackendPhase::Ready;
+    const auto back         = ready && snapshot->route != PageRoute::Root;
+    const auto size         = bounds.size;
+    const auto compact      = bounds.compact;
+    const auto current      = nav.tab.get();
+    const auto drawer       = nav.drawer;
+    const auto rail_toggled = cx::state(false);
+    const bool embed        = size.width >= embedded_rail_width;
+    const bool expanded     = embed && ! rail_toggled.get();
+    const bool has_rail     = ready && ! compact;
+    const auto open_drawer  = [drawer] {
         (void)drawer.set(true);
     };
     cx::on_change({ embed }, [embed, drawer, rail_toggled] {
@@ -2082,51 +2178,73 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
         else
             open_drawer();
     };
-
-    Vec<cx::Element> layers;
-    const PageLayout layout { current, compact, has_rail ? Scalar(16) : Scalar(0) };
-    auto             pane = ready ? cx::with_constraints(
-                                        cx::Key { "main-content"_str },
-                                        [window, nav, media, layout](cx::CompositionContext&,
-                                                                     LayoutConstraints available) {
-                                return page_content(window,
-                                                    nav,
-                                                    media,
-                                                    layout,
-                                                    { available.min_width, available.min_height });
-                                        })
-                                  : page_content(window, nav, media, layout, size);
-    if (ready) {
-        const auto source = back ? cx::Key { snapshot->detail_page }
-                                 : cx::Key { current == MainTab::Home      ? "main-home"_str
-                                             : current == MainTab::Library ? "main-library"_str
-                                                                           : "main-search"_str };
-        pane              = cx::animated_content(source,
-                                                 [content = rstd::move(pane)] {
-                                        return content;
-                                                 },
-                                                 { .transition = Some(page_replacement_motion()) })
-                                .key(cx::Key { "main-content-motion"_str });
+    ChromeNavigation result {
+        .pane        = { .layout     = { current, compact, has_rail ? Scalar(16) : Scalar(0) },
+                         .size       = size,
+                         .play_inset = play_inset },
+        .destination = page_destination(*snapshot, current),
+    };
+    if (has_rail) {
+        result.rail = Some(MainRailArgs {
+            .current      = current,
+            .presentation = embed ? RailPresentation::Embedded : RailPresentation::Collapsed,
+            .expanded     = expanded,
+            .back         = back,
+            .height       = size.height,
+            .play_inset   = play_inset,
+            .has_caption  = bounds.has_caption,
+            .menu         = rail_menu,
+        });
     }
-    pane = cx::provide(
-        { page_context.provides(cx::StableValue { main_page_context(compact, play_inset) }) },
-        rstd::move(pane));
+    return result;
+}
+
+[[vui::compose]]
+auto window_page_pane(const WindowContent& window, const MainNavigation& nav,
+                      const WindowMedia& media, const PagePaneArgs& pane_args,
+                      const Option<cx::Key>& destination) -> cx::Element {
+    using namespace vui;
+    const auto& [layout, size, play_inset] = pane_args;
+    cx::Element pane;
+    if (destination) {
+        auto content = cx::with_constraints(
+            cx::Key { "main-content"_str },
+            [window, nav, media, layout](cx::CompositionContext&, LayoutConstraints available) {
+                return page_content(
+                    window, nav, media, layout, { available.min_width, available.min_height });
+            });
+        pane = cx::animated_content(*destination,
+                                    [content = rstd::move(content)] {
+                                        return content;
+                                    },
+                                    { .transition = Some(page_replacement_motion()) })
+                   .key(cx::Key { "main-content-motion"_str });
+    } else {
+        pane = page_content(window, nav, media, layout, size);
+    }
+    return cx::provide({ page_context.provides(
+                           cx::StableValue { main_page_context(layout.compact, play_inset) }) },
+                       rstd::move(pane));
+}
+
+[[vui::compose]]
+auto window_chrome(const WindowContent& window, const MainNavigation& nav,
+                   const Rc<const BackendSnapshot>& snapshot, const WindowMedia& media,
+                   const WindowLayout& bounds, vui::Scalar play_inset, bool now_playing)
+    -> cx::Element {
+    using namespace vui;
+    const auto size              = bounds.size;
+    const auto navigation_height = bounds.navigation_height;
+    const auto navigation = remember_chrome_navigation(window, nav, snapshot, bounds, play_inset);
+    auto       pane = window_page_pane(window, nav, media, navigation.pane, navigation.destination);
     Option<cx::Element> rail;
-    if (has_rail)
-        rail = Some(main_rail(current,
-                              embed ? RailPresentation::Embedded : RailPresentation::Collapsed,
-                              expanded,
-                              back,
-                              size.height,
-                              play_inset,
-                              nav,
-                              rail_menu,
-                              has_caption)
-                        .key(cx::Key { "main-rail"_str }));
+    if (navigation.rail)
+        rail = Some(main_rail(*navigation.rail, nav).key(cx::Key { "main-rail"_str }));
+    Vec<cx::Element> layers;
     layers.push(main_chrome_layout(size, rstd::move(rail), rstd::move(pane), navigation_height)
                     .key(cx::Key { "main-pane-layout"_str }));
     if (navigation_height)
-        layers.push(cx::Stack { main_bottom_bar(current, select)
+        layers.push(cx::Stack { main_bottom_bar(navigation.pane.layout.tab, nav.select)
                                     .height(navigation_height)
                                     .width(size.width)
                                     .align_y(Alignment::End) }
@@ -2335,15 +2453,15 @@ auto main_page(const WindowContent& window, const MainNavigation& nav,
                               layout.size,
                               cx::window_popup_host(rstd::move(scene), rstd::move(menus)),
                               caption_actions(nav, snapshot->phase, layout.has_caption));
-    return cx::window_popup_host(rstd::move(frame),
-                                 window_dialogs(window,
-                                                snapshot,
-                                                nav,
-                                                layout,
-                                                settings_visit,
-                                                popup,
-                                                playback.actions,
-                                                media.comments.close));
+    auto dialogs = window_dialogs(window,
+                                  snapshot,
+                                  nav,
+                                  layout,
+                                  { .settings_visit = settings_visit,
+                                    .player         = popup,
+                                    .playback       = playback.actions,
+                                    .close_comments = media.comments.close });
+    return cx::window_popup_host(rstd::move(frame), rstd::move(dialogs));
 }
 
 [[vui::compose]]
@@ -2355,15 +2473,14 @@ auto window_drawer(MainNavigation nav, bool has_caption, vui::Scalar height, cx:
         .on_dismiss_request = nav.dismiss_drawer,
         .sheet =
             [nav, has_caption, height] {
-                return main_rail(nav.tab.get(),
-                                 RailPresentation::Modal,
-                                 true,
-                                 false,
-                                 height,
-                                 0,
-                                 nav,
-                                 nav.dismiss_drawer,
-                                 has_caption);
+                return main_rail({ .current      = nav.tab.get(),
+                                   .presentation = RailPresentation::Modal,
+                                   .expanded     = true,
+                                   .back         = false,
+                                   .height       = height,
+                                   .has_caption  = has_caption,
+                                   .menu         = nav.dismiss_drawer },
+                                 nav);
             },
     });
 }
@@ -2479,6 +2596,55 @@ auto window_media_host(const WindowContent& window, const MainNavigation& nav,
 }
 
 [[vui::compose]]
+auto window_artist_picker(cx::State<AlbumArtistChoices> chooser, ActivateMedia open_artist)
+    -> Option<cx::Element> {
+    const auto  choice_state = cx::snapshot(chooser.value());
+    const auto& choices      = choice_state.value();
+    if (! choices.rows) return None();
+    const auto select = cx::remember({ cx::StableValue { chooser.value().id() }, open_artist },
+                                     [chooser, open_artist]() -> ActivateMedia {
+                                         return [chooser, open_artist](MediaActivation item) {
+                                             if (chooser.set({}).is_ok())
+                                                 open_artist(rstd::move(item));
+                                         };
+                                     });
+    auto       cancel = [chooser] {
+        const auto current = vui::state::read(chooser.value());
+        if (current && current->value().rows && chooser.set({}).is_ok()) {
+            if (const auto& focus = current->value().focus) (void)focus->request_focus_when_ready();
+        }
+    };
+    return Some(
+        album_artist_picker(choices.rows, select, cancel).key(cx::Key { "artist-choices"_str }));
+}
+
+[[vui::compose]]
+auto window_mix_management(BackendStore* store, vui::Size size) -> Option<cx::Element> {
+    const auto management = cx::read(store->mix_management_value());
+    if (management->mode == MixManagementMode::Closed) return None();
+    return Some(
+        mix_management_dialog({
+                                  .snapshot = *management,
+                                  .create =
+                                      [store](String name) {
+                                          store->create_mix(rstd::move(name));
+                                      },
+                                  .link      = cx::remember_action([store](MediaActivation item) {
+                                      store->link_mix(item.key);
+                                  }),
+                                  .load_more = cx::remember_action([store] {
+                                      store->load_more_remote_mixes();
+                                  }),
+                                  .dismiss =
+                                      [store](vui::PopupCloseReason) {
+                                          store->close_mix_management();
+                                      },
+                                  .size = size,
+                              })
+            .key(cx::Key { "mix-management"_str }));
+}
+
+[[vui::compose]]
 auto window_content(const WindowContent& window) -> cx::Element {
     const auto store       = window.store;
     const auto snapshot    = cx::read(store->value());
@@ -2498,49 +2664,11 @@ auto window_content(const WindowContent& window) -> cx::Element {
     const auto             comments  = remember_comment_actions(store);
     auto page = window_media_host(window, nav, snapshot, layout, playing, comments, relations);
     Vec<cx::Element> overlays;
-    const auto       choice_state = cx::snapshot(chooser.value());
-    const auto&      choices      = choice_state.value();
-    if (ready && choices.rows) {
-        const auto select =
-            cx::remember({ relations.open_artist },
-                         [chooser, open_artist = relations.open_artist]() -> ActivateMedia {
-                             return [chooser, open_artist](MediaActivation item) {
-                                 if (chooser.set({}).is_ok()) open_artist(rstd::move(item));
-                             };
-                         });
-        auto cancel = [chooser] {
-            const auto current = vui::state::read(chooser.value());
-            if (current && current->value().rows && chooser.set({}).is_ok()) {
-                if (const auto& focus = current->value().focus)
-                    (void)focus->request_focus_when_ready();
-            }
-        };
-        overlays.push(album_artist_picker(choices.rows, select, cancel)
-                          .key(cx::Key { "artist-choices"_str }));
-    }
     if (ready) {
-        const auto management = cx::read(store->mix_management_value());
-        if (management->mode != MixManagementMode::Closed)
-            overlays.push(mix_management_dialog(
-                              {
-                                  .snapshot = *management,
-                                  .create =
-                                      [store](String name) {
-                                          store->create_mix(rstd::move(name));
-                                      },
-                                  .link      = cx::remember_action([store](MediaActivation item) {
-                                      store->link_mix(item.key);
-                                  }),
-                                  .load_more = cx::remember_action([store] {
-                                      store->load_more_remote_mixes();
-                                  }),
-                                  .dismiss =
-                                      [store](vui::PopupCloseReason) {
-                                          store->close_mix_management();
-                                      },
-                                  .size = size,
-                              })
-                              .key(cx::Key { "mix-management"_str }));
+        if (auto picker = window_artist_picker(chooser, relations.open_artist))
+            overlays.push(rstd::move(picker).unwrap());
+        if (auto management = window_mix_management(store, size))
+            overlays.push(rstd::move(management).unwrap());
     }
     overlays.push(window_notices(window.notices, size.width, top_inset)
                       .key(cx::Key { "notice-overlay"_str }));

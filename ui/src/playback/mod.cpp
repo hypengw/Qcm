@@ -464,25 +464,61 @@ auto remember_seek_state(PlaybackTimeline timeline, const PlaybackPositionSource
     };
 }
 
-[[vui::compose]]
-auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& source,
-              const PlaybackActions& actions, Scalar width, bool wavy = false) -> Element {
-    const auto theme    = mat::current_theme();
-    const auto timeline = playback_timeline(snapshot);
-    // A new queue entry or source must not inherit an active seek.
-    auto slider_key =
-        cx::Key { rstd::format("{}:{}", timeline.entry.value, timeline.epoch).as_str() };
-    auto       scope    = group(slider_key);
-    const auto seek     = remember_seek_state(timeline, source, actions);
-    const auto duration = timeline.duration;
+struct SeekLayout {
+    Scalar time_width, gap, slider_width;
+    bool   wavy;
+};
+
+auto seek_layout(Scalar width, bool wavy) -> SeekLayout {
     const auto time_width =
         wavy ? bar_seek_time_width : min(playback_detail::seek_time_width, width / 4);
     const auto gap          = wavy ? bar_seek_gap : min(playback_detail::seek_gap, width / 16);
     const auto slider_width = width - 2 * (time_width + gap);
+    return { time_width, gap, slider_width, wavy };
+}
+
+auto seek_track(const SeekState& seek, const mat::Theme& theme, bool wavy, bool playing)
+    -> mat::SliderTrackContent {
+    const bool wave = wavy && playing && ! seek.dragging;
+    return [wavy,
+            wave,
+            live         = seek.live,
+            ratio        = seek.ratio,
+            source_value = seek.update.progress.value(),
+            buffer       = seek.buffer,
+            inactive     = theme.colors.surface_container_highest,
+            buffered     = theme.colors.primary_container](const mat::SliderTrackScope& track) {
+        mat::ProgressIndicatorOptions options {
+            .progress    = Some(Scalar(ratio)),
+            .extent      = Some(Scalar(track.style.length)),
+            .thickness   = Some(Scalar(3)),
+            .gap         = Some(Scalar(0)),
+            .stop_size   = Some(Scalar(0)),
+            .amplitude   = Some(wave ? Scalar(1.5) : Scalar(0)),
+            .color       = Some(Color(track.style.active)),
+            .track_color = Some(Color(track.enabled ? inactive : track.style.inactive)),
+            .animate     = wave,
+            .buffer = buffer ? Some(mat::ProgressBuffer { buffer->begin, buffer->end, buffered })
+                             : None<mat::ProgressBuffer>(),
+            .live_value = live ? source_value : vui::state::Value<mat::ProgressValue> {}
+        };
+        auto visual = wavy ? mat::linear_wavy_progress_indicator(rstd::move(options))
+                           : mat::linear_progress_indicator(rstd::move(options));
+        return with_semantics(cx::Stack { rstd::move(visual) }.hit_self(false),
+                              { .exclude_subtree = true });
+    };
+}
+
+[[vui::compose]]
+auto seek_slider_args(const SeekState& seek, const PlaybackPositionSource& source,
+                      const SeekLayout& layout, bool playing) -> mat::SliderArgs {
+    const bool wavy         = layout.wavy;
+    const auto theme        = mat::current_theme();
+    const auto duration     = seek.update.timeline.duration;
     const auto variant      = wavy ? mat::SliderVariant::Expressive : mat::SliderVariant::Legacy;
     auto       style        = wavy ? mat::slider_style(theme, mat::SliderSize::ExtraSmall)
                                    : mat::slider_style(theme, variant);
-    style.length            = slider_width;
+    style.length            = layout.slider_width;
     if (! wavy) {
         style.thickness   = 3;
         style.thumb_shape = theme.shapes.full;
@@ -495,8 +531,7 @@ auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& sourc
             return cx::Stack {};
         };
     }
-    const bool wave    = wavy && snapshot.playing && ! seek.dragging;
-    auto       control = mat::slider({
+    return {
         .label            = l10n::playback::playback_position(),
         .value            = source.has_live_value() ? Scalar(0) : seek.ratio,
         .on_change        = seek.on_change,
@@ -510,54 +545,42 @@ auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& sourc
                 return time_label(whole_seconds(unit_value(value) * duration));
             },
         .enabled = seek.enabled,
-        .track =
-            [wavy,
-             wave,
-             live         = seek.live,
-             ratio        = seek.ratio,
-             source_value = seek.update.progress.value(),
-             buffer       = seek.buffer,
-             inactive     = theme.colors.surface_container_highest,
-             buffered     = theme.colors.primary_container](const mat::SliderTrackScope& track) {
-                mat::ProgressIndicatorOptions options {
-                    .progress    = Some(Scalar(ratio)),
-                    .extent      = Some(Scalar(track.style.length)),
-                    .thickness   = Some(Scalar(3)),
-                    .gap         = Some(Scalar(0)),
-                    .stop_size   = Some(Scalar(0)),
-                    .amplitude   = Some(wave ? Scalar(1.5) : Scalar(0)),
-                    .color       = Some(Color(track.style.active)),
-                    .track_color = Some(Color(track.enabled ? inactive : track.style.inactive)),
-                    .animate     = wave,
-                    .buffer =
-                        buffer ? Some(mat::ProgressBuffer { buffer->begin, buffer->end, buffered })
-                               : None<mat::ProgressBuffer>(),
-                    .live_value = live ? source_value : vui::state::Value<mat::ProgressValue> {}
-                };
-                auto visual = wavy ? mat::linear_wavy_progress_indicator(rstd::move(options))
-                                   : mat::linear_progress_indicator(rstd::move(options));
-                return with_semantics(cx::Stack { rstd::move(visual) }.hit_self(false),
-                                      { .exclude_subtree = true });
-            },
-        .thumb = rstd::move(thumb),
-    });
+        .track   = seek_track(seek, theme, wavy, playing),
+        .thumb   = rstd::move(thumb),
+    };
+}
+
+[[vui::compose]]
+auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& source,
+              const PlaybackActions& actions, Scalar width, bool wavy = false) -> Element {
+    const auto timeline = playback_timeline(snapshot);
+    // A new queue entry or source must not inherit an active seek.
+    auto slider_key =
+        cx::Key { rstd::format("{}:{}", timeline.entry.value, timeline.epoch).as_str() };
+    auto       scope    = group(slider_key);
+    const auto seek     = remember_seek_state(timeline, source, actions);
+    const auto duration = timeline.duration;
+    const auto layout   = seek_layout(width, wavy);
+    auto       control  = mat::slider(seek_slider_args(seek, source, layout, snapshot.playing));
     control     = observe_node(rstd::move(control),
                                seek.live ? source.live : vui::state::Value<PlaybackPosition> {},
                                seek.update,
                                timeline.refresh_keys());
-    auto slider = (wavy ? bar_control(rstd::move(control), slider_width)
-                        : cx::Stack { rstd::move(control) }.width(slider_width).hit_self(false))
-                      .key(rstd::move(slider_key));
+    auto slider =
+        (wavy ? bar_control(rstd::move(control), layout.slider_width)
+              : cx::Stack { rstd::move(control) }.width(layout.slider_width).hit_self(false))
+            .key(rstd::move(slider_key));
     const auto current = whole_seconds(seek.ratio * duration);
     const auto total   = whole_seconds(duration);
     const bool visible = wavy || duration > 0;
     return cx::Row {
-        seek.live ? live_seek_timestamp(seek.update.elapsed.value(), time_width, wavy, visible)
-                  : seek_timestamp(wavy ? current : current % 3600, time_width, wavy, visible),
+        seek.live
+            ? live_seek_timestamp(seek.update.elapsed.value(), layout.time_width, wavy, visible)
+            : seek_timestamp(wavy ? current : current % 3600, layout.time_width, wavy, visible),
         rstd::move(slider),
-        seek_timestamp(wavy ? total : total % 3600, time_width, wavy, visible)
+        seek_timestamp(wavy ? total : total % 3600, layout.time_width, wavy, visible)
     }
-        .gap(gap)
+        .gap(layout.gap)
         .align_x(Alignment::Center)
         .align_y(Alignment::Center)
         .hit_self(! wavy);
@@ -1112,27 +1135,26 @@ auto queue_displaced_row(Element row, const QueueList& queue, Index index) -> El
     return cx::Stack { rstd::move(row) }.style(style.build());
 }
 
+constexpr Scalar queue_left_inset  = 16;
+constexpr Scalar queue_right_inset = 4;
+
 [[vui::compose]]
-auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& actions) -> Element {
+auto queue_track(const QueueRows& rows, Index index, const String& title,
+                 cx::OptionalAction<void()> select) -> Element {
     const auto&      entry         = (*rows.entries)[usize(index)];
     const bool       current       = rows.current && *rows.current == entry.entry_id;
     const auto       marker_width  = rows.marker_width;
-    const auto       id            = entry.entry_id;
-    const auto       title         = entry.title.is_empty() ? l10n::playback::unknown_track()
-                                                            : String::make(entry.title.as_str());
     const auto       theme         = mat::current_theme();
     constexpr Scalar gap           = 12;
-    constexpr Scalar left_inset    = 16;
-    constexpr Scalar right_inset   = 4;
-    constexpr Scalar content_left  = left_inset + queue_handle_size + gap;
-    constexpr Scalar content_right = right_inset + target + gap;
+    constexpr Scalar content_left  = queue_left_inset + queue_handle_size + gap;
+    constexpr Scalar content_right = queue_right_inset + target + gap;
     const auto       title_width =
         max(Scalar(0), rows.width - content_left - marker_width - gap - content_right);
 
-    auto item = mat::list_item({
+    return mat::list_item({
         .headline          = title.clone(),
         .state_description = current ? l10n::playback::current_track() : String {},
-        .on_click          = actions.on_select(id),
+        .on_click          = select,
         .padding =
             Some(Insets { content_left, queue_row_padding, content_right, queue_row_padding }),
         .variant = mat::ListItemVariant::Baseline,
@@ -1162,55 +1184,69 @@ auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& action
                     .hit_test_visible(false);
             },
     });
+}
 
-    // Keep the handle and remove action outside the row's pressable subtree.
-    auto handle =
-        actions.move
-            ? queue_handle({ actions.press, rows.entries, *actions.move, index },
-                           rows.drag_handle,
-                           title.as_str())
-            : draw_icon({ rows.drag_handle, drag_icon.fallback }, 24, theme.colors.on_surface);
+[[vui::compose]]
+auto queue_remove_button(QueueEntryId id, ref<str> title, PlaybackIcon source,
+                         const cx::OptionalAction<void(QueueEntryId)>& remove_entry) -> Element {
     auto remove = mat::icon_button({
-        .label = l10n::playback::remove_track_from_queue(title.as_str()),
+        .label = l10n::playback::remove_track_from_queue(title),
         .on_click =
-            [remove_entry = actions.remove, id] {
+            [remove_entry, id] {
                 if (remove_entry) (*remove_entry)(id);
             },
-        .enabled = bool(actions.remove),
+        .enabled = bool(remove_entry),
         .content =
-            [source = rows.remove_icon](const mat::ButtonContentScope& s) {
+            [source](const mat::ButtonContentScope& s) {
                 return draw_icon({ source, remove_icon.fallback }, s.icon_size, s.color);
             },
     });
-    remove      = mat::tooltip_box({
+    return mat::tooltip_box({
         .anchor  = rstd::move(remove),
-        .options = { .enabled = bool(actions.remove) },
+        .options = { .enabled = bool(remove_entry) },
         .content =
             [] {
                 return mat::plain_tooltip({ .label = l10n::playback::remove_from_queue() });
             },
     });
-    return cx::Stack {
-        cx::Stack { rstd::move(item) }
-            .align_x(Alignment::Stretch)
-            .align_y(Alignment::Stretch)
-            .hit_self(false),
-        cx::Stack { rstd::move(handle) }.style(NodeStyleBuilder {}
-                                                   .width(queue_handle_size)
-                                                   .height(queue_handle_size)
-                                                   .vertical(Alignment::Center)
-                                                   .transform(Transform { .tx = left_inset })
-                                                   .hit_self(false)
-                                                   .build()),
-        cx::Stack { rstd::move(remove) }.style(NodeStyleBuilder {}
-                                                   .width(target)
-                                                   .height(target)
-                                                   .horizontal(Alignment::End)
-                                                   .vertical(Alignment::Center)
-                                                   .transform(Transform { .tx = -right_inset })
-                                                   .hit_self(false)
-                                                   .build())
-    }
+}
+
+[[vui::compose]]
+auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& actions) -> Element {
+    const auto& entry = (*rows.entries)[usize(index)];
+    const auto  id    = entry.entry_id;
+    const auto  title = entry.title.is_empty() ? l10n::playback::unknown_track()
+                                               : String::make(entry.title.as_str());
+    auto        item  = queue_track(rows, index, title, actions.on_select(id));
+    // Keep the handle and remove action outside the row's pressable subtree.
+    auto handle = actions.move ? queue_handle({ actions.press, rows.entries, *actions.move, index },
+                                              rows.drag_handle,
+                                              title.as_str())
+                               : draw_icon({ rows.drag_handle, drag_icon.fallback },
+                                           24,
+                                           mat::current_theme().colors.on_surface);
+    auto remove = queue_remove_button(id, title.as_str(), rows.remove_icon, actions.remove);
+    return cx::Stack { cx::Stack { rstd::move(item) }
+                           .align_x(Alignment::Stretch)
+                           .align_y(Alignment::Stretch)
+                           .hit_self(false),
+                       cx::Stack { rstd::move(handle) }.style(
+                           NodeStyleBuilder {}
+                               .width(queue_handle_size)
+                               .height(queue_handle_size)
+                               .vertical(Alignment::Center)
+                               .transform(Transform { .tx = queue_left_inset })
+                               .hit_self(false)
+                               .build()),
+                       cx::Stack { rstd::move(remove) }.style(
+                           NodeStyleBuilder {}
+                               .width(target)
+                               .height(target)
+                               .horizontal(Alignment::End)
+                               .vertical(Alignment::Center)
+                               .transform(Transform { .tx = -queue_right_inset })
+                               .hit_self(false)
+                               .build()) }
         .width(rows.width)
         .height(queue_row_height)
         .hit_self(false);

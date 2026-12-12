@@ -980,19 +980,20 @@ void add_album_tracks(cx::LazyListScope& content, const AlbumDisplayData& displa
     }
 }
 
+struct AlbumContentLayout {
+    Scalar                  width, spacing;
+    cx::LazyRangeDecoration decoration;
+};
+
 [[vui::compose]]
-auto detail_view(AlbumDisplayData display, cx::LazyState scroll,
-                 const cx::OptionalAction<void(AlbumTrackSelection)>& activate, bool compact,
-                 Size size, const MediaActionsHandle& actions, const AlbumDetailActions& commands,
-                 AlbumMenuState menu, const Option<CurrentSong>& current_song) -> cx::Element {
-    const auto layout       = cx::read(page_context).value;
-    auto       page_margins = layout.margins();
-    const auto content_width =
-        rstd::cmp::max(Scalar(0), size.width - page_margins.left - page_margins.right);
-    const auto      spacing = mat::list_item_segment_gap();
-    const auto      theme   = mat::current_theme();
-    const auto      decoration = detail_pane_decoration(theme, compact, layout.base_margins.bottom);
-    auto            content    = cx::remember_lazy_content(
+auto remember_album_content(const AlbumDetailArgs& args, const AlbumDetailState& state,
+                            const AlbumContentLayout& layout) -> cx::LazyContent {
+    const auto& [content_width, spacing, decoration] = layout;
+    const auto& display                              = state.display;
+    const auto  menu                                 = state.menu;
+    const auto  compact                              = args.compact;
+    const auto& commands                             = args.commands;
+    return cx::remember_lazy_content(
         { cx::by_identity(display),
           content_width,
           compact,
@@ -1000,9 +1001,9 @@ auto detail_view(AlbumDisplayData display, cx::LazyState scroll,
           cx::StableValue { decoration },
           cx::StableValue { commands },
           cx::StableValue { menu.value().id() },
-          activate,
-          cx::by_identity(actions),
-          current_song_identity(current_song) },
+          args.activate,
+          cx::by_identity(args.actions),
+          current_song_identity(args.current_song) },
         [&](cx::LazyListScope& list) {
             if (display) {
                 list.item({ .key          = Some(cx::Key { Serial(0) }),
@@ -1031,9 +1032,9 @@ auto detail_view(AlbumDisplayData display, cx::LazyState scroll,
                                          display,
                                          content_width,
                                          ! compact,
-                                         activate,
-                                         actions,
-                                         current_song);
+                                         args.activate,
+                                         args.actions,
+                                         args.current_song);
                     });
             }
             if (! display || display->discs.is_empty())
@@ -1044,16 +1045,29 @@ auto detail_view(AlbumDisplayData display, cx::LazyState scroll,
                                                  mat::current_theme());
                           });
         });
+}
+
+[[vui::compose]]
+auto detail_view(const AlbumDetailArgs& args, const AlbumDetailState& state, Size size)
+    -> cx::Element {
+    const auto layout       = cx::read(page_context).value;
+    auto       page_margins = layout.margins();
+    const auto content_width =
+        rstd::cmp::max(Scalar(0), size.width - page_margins.left - page_margins.right);
+    const auto spacing    = mat::list_item_segment_gap();
+    const auto theme      = mat::current_theme();
+    const auto decoration = detail_pane_decoration(theme, args.compact, layout.base_margins.bottom);
+    auto content = remember_album_content(args, state, { content_width, spacing, decoration });
     page_margins.bottom += 16;
     const cx::LazyOptions lazy_options {
-        .state                   = scroll,
+        .state                   = args.scroll,
         .padding                 = page_margins,
         .spacing                 = spacing,
         .estimated_extent        = row_extent,
         .max_materialized        = 160,
         .retained_slots_per_type = 4,
     };
-    const auto node = cx::node();
+    const auto node     = cx::node();
     auto       viewport = cx::lazy_column(lazy_options, rstd::move(content))
                               .width(size.width)
                               .height(size.height)
@@ -1096,41 +1110,22 @@ auto album_library(AlbumLibraryData albums, cx::LazyState scroll, OpenAlbum open
 }
 
 auto album_detail(AlbumDetailArgs args) -> cx::Element {
-    auto& [detail, scroll, activate, compact, actions, commands, viewport, memory, current_song] =
-        args;
     using namespace vui;
-    auto       album = cx::group(cx::Key { detail ? detail->album.id.as_str() : ""_str });
-    const auto [sort, menu, display] = remember_album_detail(detail, memory);
-    auto body = viewport
-                    ? detail_view(display,
-                                  scroll,
-                                  activate,
-                                  compact,
-                                  *viewport,
-                                  actions,
-                                  commands,
-                                  menu,
-                                  current_song)
-                    : cx::with_constraints(cx::Key { "album-detail-viewport"_str },
-                                           [display,
-                                            scroll,
-                                            activate = rstd::move(activate),
-                                            compact,
-                                            actions,
-                                            commands,
-                                            current_song = current_song.clone(),
-                                            menu](cx::CompositionContext&,
-                                                  vui::LayoutConstraints limits) -> cx::Element {
-                                               return detail_view(display,
-                                                                  scroll,
-                                                                  activate,
-                                                                  compact,
-                                                                  viewport_size(limits),
-                                                                  actions,
-                                                                  commands,
-                                                                  menu,
-                                                                  current_song);
-                                           });
+    auto       album = cx::group(cx::Key { args.detail ? args.detail->album.id.as_str() : ""_str });
+    const auto memory = args.memory;
+    const auto state  = remember_album_detail(args.detail, memory);
+    cx::Element body;
+    if (args.viewport) {
+        body = detail_view(args, state, *args.viewport);
+    } else {
+        body = cx::with_constraints(
+            cx::Key { "album-detail-viewport"_str },
+            [args = rstd::move(args), state](cx::CompositionContext&, LayoutConstraints limits) {
+                return detail_view(args, state, viewport_size(limits));
+            });
+    }
+
+    const auto& [sort, menu, display] = state;
     Vec<cx::Element> overlays;
     const auto       active = menu.get().menu;
     if (display && active && active->anchor.id().is_ok()) {

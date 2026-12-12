@@ -474,35 +474,53 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
     return cx::Stack { rstd::move(title), rstd::move(tools) }.width(width).hit_self(false);
 }
 
-[[vui::compose]]
-auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool invalid,
-                  const mat::Theme& theme) -> cx::Element {
-    const auto editing     = cx::state(false);
-    const auto input_focus = *cx::require(cx::remember_focus_requester().get());
-    const auto chip_focus  = *cx::require(cx::remember_focus_requester().get());
-    const auto active      = editing.get();
-    auto       name        = l10n::browse::field_value(
-        (l10n::browse::messages().*filter_field_label(row.rule.field))().as_str());
-    if (! active) {
-        const auto value      = cx::snapshot(row.editor->value());
-        const auto text  = value.value().text.text();
-        auto       chip       = mat::input_chip({
-            .label    = text->is_empty() ? l10n::browse::value() : String::make(text),
-            .selected = false,
-            .on_click =
-                [editing, input_focus] {
-                    if (editing.set(true).is_ok()) (void)input_focus.request_focus_when_ready();
-                },
-            .content_padding = Some(Insets { 16, 0, 16, 0 }),
-        });
-        auto semantics  = Button::default_semantics();
-        semantics.label = rstd::move(name);
-        semantics.value = String::make(text);
-        return cx::focus_requester(cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
-                                   chip_focus)
-            .max_width(width);
+struct RuleValueEditor {
+    cx::State<bool>    editing;
+    cx::FocusRequester input_focus, chip_focus;
+
+    void begin() const {
+        if (editing.set(true).is_ok()) (void)input_focus.request_focus_when_ready();
     }
 
+    void submit(const DraftRule& row, DraftState draft, const TextEditState& edit) const {
+        const auto rule = edited_rule(row, edit);
+        if (! rule) return;
+        change_draft(draft, [&](FilterDraft& next) {
+            const auto index = next.index_of(row.id);
+            if (! index || next.rows[*index].editor.get() != row.editor.get()) return;
+            next.rows[*index].rule.text   = rule->text;
+            next.rows[*index].rule.number = rule->number;
+        });
+        if (editing.set(false).is_ok()) (void)chip_focus.request_focus_when_ready();
+    }
+};
+
+[[vui::compose]]
+auto value_chip(const RuleValueEditor& editor, const DraftRule& row, String name, Scalar width)
+    -> cx::Element {
+    const auto value     = cx::snapshot(row.editor->value());
+    const auto text      = value.value().text.text();
+    auto       chip      = mat::input_chip({
+        .label    = text->is_empty() ? l10n::browse::value() : String::make(text),
+        .selected = false,
+        .on_click =
+            [editor] {
+                editor.begin();
+            },
+        .content_padding = Some(Insets { 16, 0, 16, 0 }),
+    });
+    auto       semantics = Button::default_semantics();
+    semantics.label      = rstd::move(name);
+    semantics.value      = String::make(text);
+    return cx::focus_requester(cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
+                               editor.chip_focus)
+        .max_width(width);
+}
+
+[[vui::compose]]
+auto value_input(const RuleValueEditor& editor, const DraftRule& row, DraftState draft, String name,
+                 Scalar width, bool invalid) -> cx::Element {
+    const auto theme  = mat::current_theme();
     const auto extent = min(Scalar(156), width);
     const auto ink    = invalid ? theme.colors.error : theme.colors.primary;
     auto       format = theme.typography.get(mat::TypographyRole::LabelLarge).format();
@@ -520,19 +538,11 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
           .max_lines           = 1,
           .select_all_on_focus = library_filter_value(row.rule.field) == Value::Number,
           .propagate_escape    = true,
-          .submitted           = Some(cx::TextFieldSubmitAction {
-              [row, draft, editing, chip_focus](const TextEditState& edit) {
-                  const auto rule = edited_rule(row, edit);
-                  if (! rule) return;
-                  change_draft(draft, [&](FilterDraft& next) {
-                      const auto index = next.index_of(row.id);
-                      if (! index || next.rows[*index].editor.get() != row.editor.get()) return;
-                      next.rows[*index].rule.text   = rule->text;
-                      next.rows[*index].rule.number = rule->number;
-                  });
-                  if (editing.set(false).is_ok()) (void)chip_focus.request_focus_when_ready();
+          .submitted =
+              Some(cx::TextFieldSubmitAction { [editor, row, draft](const TextEditState& edit) {
+                  editor.submit(row, draft, edit);
               } }) });
-    field        = cx::focus_requester(rstd::move(field), input_focus)
+    field        = cx::focus_requester(rstd::move(field), editor.input_focus)
                        .width(max(Scalar(0), extent - 16))
                        .align_x(Alignment::Center)
                        .align_y(Alignment::Stretch);
@@ -553,6 +563,19 @@ auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool inv
                                                                .hit_self(false)
                                                                .build());
     return cx::Stack { rstd::move(face) }.width(extent).height(48).hit_self(false);
+}
+
+[[vui::compose]]
+auto value_editor(const DraftRule& row, DraftState draft, Scalar width, bool invalid)
+    -> cx::Element {
+    const RuleValueEditor editor { cx::state(false),
+                                   *cx::require(cx::remember_focus_requester().get()),
+                                   *cx::require(cx::remember_focus_requester().get()) };
+    auto                  name = l10n::browse::field_value(
+        (l10n::browse::messages().*filter_field_label(row.rule.field))().as_str());
+    if (editor.editing.get())
+        return value_input(editor, row, draft, rstd::move(name), width, invalid);
+    return value_chip(editor, row, rstd::move(name), width);
 }
 
 [[vui::compose]]
@@ -596,7 +619,7 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
     auto selectors = cx::elements({ rstd::move(field), rstd::move(condition) });
     if (row.rule.condition != Condition::Any) {
         auto group = cx::group(cx::Key { Serial(row.rule.field) });
-        selectors.push(row.editor ? value_editor(row, draft, body, invalid_input, theme)
+        selectors.push(row.editor ? value_editor(row, draft, body, invalid_input)
                                   : menu_chip(option_label(type_options(category),
                                                            row.rule.number.to_primitive(),
                                                            &Messages::field_type)
