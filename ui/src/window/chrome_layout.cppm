@@ -19,9 +19,11 @@ using namespace vui;
 constexpr Scalar rail_gap = 8;
 
 struct MainChromeLayout {
-    Size   window;
-    Scalar navigation_height;
-    bool   has_rail;
+    Size          window;
+    Scalar        navigation_height;
+    bool          has_rail;
+    PaddingValues content_padding;
+    Insets        overlay;
     auto operator==(const MainChromeLayout&) const -> bool = default;
 
     auto body_index() const -> usize { return usize(has_rail ? 1 : 0); }
@@ -50,7 +52,8 @@ struct MainChromeLayout {
         const LayoutConstraints body_limits {
             Some<Scalar>(body.width), Some<Scalar>(body.height), body.width, body.height
         };
-        auto measured = context.measure_child(body_index(), body_limits);
+        auto measured =
+            context.measure_child_with_padding(body_index(), body_limits, content_padding, overlay);
         if (measured.is_err()) return Err(measured.unwrap_err());
         return Ok(size);
     }
@@ -74,18 +77,29 @@ struct MainChromeLayout {
 };
 } // namespace
 
-export auto main_page_context(bool compact, vui::Scalar bottom_inset) -> PageContext {
-    const auto vertical = compact ? vui::Scalar(0) : vui::Scalar(16);
-    return { { 4, vertical, 12, vertical }, max(vui::Scalar(0), bottom_inset) };
-}
+export struct [[pmacro::derive("rstd::Clone")]] MainChromeArgs {
+    vui::Size           size;
+    vui::Scalar         navigation_height;
+    bool                compact;
+    vui::Insets         overlay;
+    Option<cx::Element> rail;
+    cx::Element         body;
+};
 
-export auto main_chrome_layout(vui::Size size, Option<cx::Element> rail, cx::Element body,
-                               vui::Scalar navigation_height) -> cx::Element {
-    const bool       has_rail = rail.is_some();
+export [[vui::compose]]
+auto main_chrome_layout(MainChromeArgs args) -> cx::Element {
+    const auto        padding  = cx::remember([] {
+        return vui::PaddingValues::measured();
+    });
+    const auto        vertical = args.compact ? vui::Scalar(0) : vui::Scalar(16);
+    const PageContext page { .margins = { 4, vertical, 12, vertical }, .content_padding = padding };
+    const MainChromeLayout layout {
+        args.size, args.navigation_height, args.rail.is_some(), padding, args.overlay
+    };
     Vec<cx::Element> children;
-    if (has_rail) children.push(rstd::move(rail).unwrap());
-    children.push(rstd::move(body));
-    return cx::element(MainChromeLayout { size, navigation_height, has_rail }, rstd::move(children))
-        .hit_self(false);
+    if (args.rail) children.push(rstd::move(args.rail).unwrap());
+    children.push(
+        cx::provide({ page_context.provides(cx::StableValue { page }) }, rstd::move(args.body)));
+    return cx::element(layout, rstd::move(children)).hit_self(false);
 }
 } // namespace qcm::vui_ui

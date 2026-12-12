@@ -655,10 +655,13 @@ auto append_status(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Ele
 }
 
 [[vui::compose]]
-auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, ActivateMedia activate,
-                  LibraryDisplay display, AlbumLibraryFooter status, RetryAlbumAppend retry,
-                  Size size, Insets padding, MediaActionsHandle actions, MediaFocusTarget focus)
-    -> cx::Element {
+auto library_rows(const LiveLibraryPageArgs& args, BrowseRows rows, AlbumLibraryFooter status,
+                  Size size, Insets padding, PaddingValues content_padding) -> cx::Element {
+    const auto& display  = args.page.display;
+    const auto& activate = args.activate;
+    const auto& actions  = args.actions;
+    const auto& focus    = args.focus;
+    const auto& retry    = args.retry;
     const auto len = rows ? rows->len() : usize {};
     cx::require(len <= usize(~Index {}), "Too many library items"_str);
     const auto      count = Index(len.to_primitive());
@@ -703,8 +706,9 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
             });
     auto viewport =
         cx::lazy_vertical_grid(grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
-                               { .state   = scroll,
-                                 .padding = padding,
+                               { .state           = args.scroll,
+                                 .padding         = padding,
+                                 .content_padding = content_padding,
                                  .spacing = grid ? display.spacing : mat::list_item_segment_gap(),
                                  .cross_spacing    = grid ? Scalar(display.spacing) : Scalar(0),
                                  .estimated_extent = grid ? Scalar(200) : Scalar(72),
@@ -717,33 +721,31 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
     auto layers = cx::elements({ page_scrollbar(rstd::move(viewport), viewport_node) });
     if (! count && status == AlbumLibraryFooter::None) {
         const auto theme = mat::current_theme();
-        layers.push(label(empty_label(category).as_str(),
+        layers.push(label(empty_label(args.page.category).as_str(),
                           theme,
                           mat::TypographyRole::BodyMedium,
                           theme.colors.on_surface_variant)
                         .align_x(Alignment::Center)
                         .align_y(Alignment::Center)
+                        .modifier(cx::Modifier {}.padding(content_padding))
                         .hit_test_visible(false));
     }
     return cx::stack(rstd::move(layers)).width(size.width).height(size.height).hit_self(false);
 }
 
 struct LibraryPageLayout {
-    Insets               margins;
     Size                 content;
     LibraryToolbarLayout toolbar;
     Size                 body;
 };
 
-[[vui::compose]]
-auto library_page_layout(Size size, usize command_count) -> LibraryPageLayout {
-    const auto page_margins = cx::read(page_context).value.margins();
+auto library_page_layout(Size size, Insets page_margins, usize command_count) -> LibraryPageLayout {
     const Size content_size { max(Scalar(0), size.width - page_margins.left - page_margins.right),
                               max(Scalar(0), size.height - page_margins.top) };
     const auto layout = toolbar_layout(content_size.width, command_count);
     const Size body_size { content_size.width,
                            max(Scalar(0), content_size.height - layout.height) };
-    return { page_margins, content_size, layout, body_size };
+    return { content_size, layout, body_size };
 }
 
 [[vui::compose]]
@@ -800,7 +802,8 @@ auto library_menus(const LibraryToolbar& bar, SetOrder set_order,
 }
 
 [[vui::compose]]
-auto library_items(const LiveLibraryPageArgs& args, Size body_size, Scalar bottom) -> cx::Element {
+auto library_items(const LiveLibraryPageArgs& args, Size body_size, const PageContext& context)
+    -> cx::Element {
     const auto& page    = args.page;
     const auto  display = page.display;
     const auto  status =
@@ -810,19 +813,14 @@ auto library_items(const LiveLibraryPageArgs& args, Size body_size, Scalar botto
     const bool   albums = page.category == Category::Albums;
     const bool   list   = display.layout == LibraryLayout::List;
     const auto   side   = list ? Scalar(0) : Scalar(8);
-    const Insets padding { side, 0, side, bottom + 16 };
+    const Insets padding { side, 0, side, context.margins.bottom + 16 };
     if (! albums || ! page.albums || page.albums->is_empty()) {
-        return library_rows(page.category,
+        return library_rows(args,
                             albums ? BrowseRows {} : page.rows,
-                            args.scroll,
-                            args.activate,
-                            display,
                             status,
-                            args.retry,
                             body_size,
                             padding,
-                            args.actions,
-                            args.focus);
+                            context.content_padding);
     }
 
     const auto open_album =
@@ -835,17 +833,16 @@ auto library_items(const LiveLibraryPageArgs& args, Size body_size, Scalar botto
                          args.scroll,
                          open_album,
                          body_size,
-                         { .mode           = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
-                           .footer         = status,
-                           .bottom_padding = padding.bottom,
-                           .focus          = args.focus,
-                           .retry          = args.retry,
-                           .grid_spacing   = Scalar(display.spacing),
+                         { .mode    = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
+                           .footer  = status,
+                           .padding = Some(Insets(padding)),
+                           .content_padding    = context.content_padding,
+                           .focus              = args.focus,
+                           .retry              = args.retry,
+                           .grid_spacing       = Scalar(display.spacing),
                            .card_background    = display.layout == LibraryLayout::CardGrid,
                            .actions            = args.actions,
                            .play_album         = args.play_album,
-                           .horizontal_insets  = Some(AlbumLibraryOptions::HorizontalInsets {
-                               padding.left, padding.right }),
                            .list_joins_toolbar = true });
 }
 
@@ -881,8 +878,9 @@ auto live_library_page(LiveLibraryPageArgs args) -> cx::Element {
                                           args.bulk_shuffle,
                                           args.create_mix,
                                           args.link_mix);
-    const auto [page_margins, content_size, layout, body_size] =
-        library_page_layout(size, commands.len());
+    const auto  context  = cx::read(page_context).value;
+    const auto [content_size, layout, body_size] =
+        library_page_layout(size, context.margins, commands.len());
     const LibraryToolbar bar { .category    = page.category,
                                .order       = page.order,
                                .display     = page.display,
@@ -894,19 +892,20 @@ auto live_library_page(LiveLibraryPageArgs args) -> cx::Element {
                                .layout      = layout };
     auto                 children = cx::elements({ toolbar(bar, commands) });
     if (body_size.width > 0 && body_size.height > 0) {
-        auto items = library_items(args, body_size, page_margins.bottom);
+        auto items = library_items(args, body_size, context);
         children.push(
             library_body(rstd::move(items), body_size, page.display.layout == LibraryLayout::List));
     }
-    auto content = cx::column(rstd::move(children))
-                       .style(NodeStyleBuilder {}
-                                  .width(content_size.width)
-                                  .height(content_size.height)
-                                  .horizontal(Alignment::Start)
-                                  .vertical(Alignment::Start)
-                                  .transform({ .tx = page_margins.left, .ty = page_margins.top })
-                                  .hit_self(false)
-                                  .build());
+    auto content =
+        cx::column(rstd::move(children))
+            .style(NodeStyleBuilder {}
+                       .width(content_size.width)
+                       .height(content_size.height)
+                       .horizontal(Alignment::Start)
+                       .vertical(Alignment::Start)
+                       .transform({ .tx = context.margins.left, .ty = context.margins.top })
+                       .hit_self(false)
+                       .build());
     auto scaffold =
         cx::Stack { rstd::move(content) }.width(size.width).height(size.height).hit_self(false);
     auto overlays = library_menus(bar, args.set_order, args.change_display, rstd::move(commands));

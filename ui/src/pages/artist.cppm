@@ -459,21 +459,19 @@ auto remember_artist_header(const ArtistDetailArgs& args, PopupState popup, Scal
 [[vui::compose]]
 auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> AlbumLibraryOptions {
     const auto display      = args.display;
-    const auto page_margins = cx::read(page_context).value.margins();
+    const auto page         = cx::read(page_context).value;
     auto       options      = AlbumLibraryOptions {
         .mode =
             display.layout == LibraryLayout::List ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
         .footer            = args.footer,
-        .bottom_padding    = page_margins.bottom,
+        .padding           = Some(Insets(page.margins)),
+        .content_padding   = page.content_padding,
         .focus             = args.focus,
         .retry             = args.retry,
         .grid_spacing      = Scalar(display.spacing),
         .card_background   = display.layout == LibraryLayout::CardGrid,
         .grid_subtitle     = AlbumGridSubtitle::PublicationYear,
         .list_empty_tracks = AlbumListEmptyTracks::NoTrack,
-        .horizontal_insets =
-            Some(AlbumLibraryOptions::HorizontalInsets { page_margins.left, page_margins.right }),
-        .top_padding = page_margins.top,
     };
     if (args.artist) {
         const auto item_spacing = options.mode == AlbumLibraryMode::Grid

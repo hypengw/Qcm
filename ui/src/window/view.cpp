@@ -35,7 +35,6 @@ import :window.layout_diagnostics;
 import :media.actions;
 import :pages.mix;
 import :pages.mix.management;
-import :components.page_context;
 import :components.page_popup;
 import :components.nav_edge_back;
 import :playback;
@@ -2125,9 +2124,8 @@ auto remember_comment_actions(BackendStore* store) -> CommentActions {
 }
 
 struct PagePaneArgs {
-    PageLayout  layout;
-    vui::Size   size;
-    vui::Scalar play_inset;
+    PageLayout layout;
+    vui::Size  size;
 };
 
 struct ChromeNavigation {
@@ -2180,9 +2178,7 @@ auto remember_chrome_navigation(const WindowContent& window, const MainNavigatio
             open_drawer();
     };
     ChromeNavigation result {
-        .pane        = { .layout     = { current, compact, has_rail ? Scalar(16) : Scalar(0) },
-                         .size       = size,
-                         .play_inset = play_inset },
+        .pane = { .layout = { current, compact, has_rail ? Scalar(16) : Scalar(0) }, .size = size },
         .destination = page_destination(*snapshot, current),
     };
     if (has_rail) {
@@ -2205,27 +2201,20 @@ auto window_page_pane(const WindowContent& window, const MainNavigation& nav,
                       const WindowMedia& media, const PagePaneArgs& pane_args,
                       const Option<cx::Key>& destination) -> cx::Element {
     using namespace vui;
-    const auto& [layout, size, play_inset] = pane_args;
-    cx::Element pane;
-    if (destination) {
-        auto content = cx::with_constraints(
-            cx::Key { "main-content"_str },
-            [window, nav, media, layout](cx::CompositionContext&, LayoutConstraints available) {
-                return page_content(
-                    window, nav, media, layout, { available.min_width, available.min_height });
-            });
-        pane = cx::animated_content(*destination,
-                                    [content = rstd::move(content)] {
-                                        return content;
-                                    },
-                                    { .transition = Some(page_replacement_motion()) })
-                   .key(cx::Key { "main-content-motion"_str });
-    } else {
-        pane = page_content(window, nav, media, layout, size);
-    }
-    return cx::provide({ page_context.provides(
-                           cx::StableValue { main_page_context(layout.compact, play_inset) }) },
-                       rstd::move(pane));
+    const auto& [layout, size] = pane_args;
+    if (! destination) return page_content(window, nav, media, layout, size);
+    auto content = cx::with_constraints(
+        cx::Key { "main-content"_str },
+        [window, nav, media, layout](cx::CompositionContext&, LayoutConstraints available) {
+            return page_content(
+                window, nav, media, layout, { available.min_width, available.min_height });
+        });
+    return cx::animated_content(*destination,
+                                [content = rstd::move(content)] {
+                                    return content;
+                                },
+                                { .transition = Some(page_replacement_motion()) })
+        .key(cx::Key { "main-content-motion"_str });
 }
 
 [[vui::compose]]
@@ -2242,7 +2231,12 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
     if (navigation.rail)
         rail = Some(main_rail(*navigation.rail, nav).key(cx::Key { "main-rail"_str }));
     Vec<cx::Element> layers;
-    layers.push(main_chrome_layout(size, rstd::move(rail), rstd::move(pane), navigation_height)
+    layers.push(main_chrome_layout({ .size              = size,
+                                     .navigation_height = navigation_height,
+                                     .compact           = bounds.compact,
+                                     .overlay = { .bottom = rstd::cmp::max(Scalar(0), play_inset) },
+                                     .rail    = rstd::move(rail),
+                                     .body    = rstd::move(pane) })
                     .key(cx::Key { "main-pane-layout"_str }));
     if (navigation_height)
         layers.push(cx::Stack { main_bottom_bar(navigation.pane.layout.tab, nav.select)

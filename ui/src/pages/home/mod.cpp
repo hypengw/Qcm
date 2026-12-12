@@ -246,9 +246,8 @@ auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx:
                               { .label = rstd::move(title) });
 }
 
-auto home_scroll_padding(const PageContext& page) -> Insets {
-    const auto margins = page.margins(16);
-    return { 0, margins.top, 0, margins.bottom };
+auto home_scroll_padding(Insets margins) -> Insets {
+    return { .top = margins.top, .bottom = rstd::cmp::max(Scalar(16), margins.bottom) };
 }
 
 struct ShelfState {
@@ -331,7 +330,8 @@ auto home_page(HomePageArgs args) -> cx::Element {
         });
     return cx::lazy_column(
                { .state            = scroll,
-                 .padding          = home_scroll_padding(page),
+                 .padding          = home_scroll_padding(page.margins),
+                 .content_padding  = page.content_padding,
                  .spacing          = 0,
                  .estimated_extent = heading_height + heading_gap + side + caption_height },
                rstd::move(content))
@@ -859,20 +859,13 @@ auto live_home_status(const HomeFeedStatus& status, ShelfLayout layout) -> cx::E
     return home_inset(rstd::move(row), layout.width, layout.left);
 }
 
-struct LiveHomeLayout {
-    ShelfLayout shelf;
-    Insets      padding;
-};
-
-[[vui::compose]]
-auto live_home_layout(Scalar width) -> LiveHomeLayout {
-    const auto page      = cx::read(page_context).value;
-    const auto left      = rstd::cmp::min(page.base_margins.left, width / 8);
-    const auto right     = rstd::cmp::min(page.base_margins.right, width / 8);
+auto live_shelf_layout(Scalar width, Insets margins) -> ShelfLayout {
+    const auto left      = rstd::cmp::min(margins.left, width / 8);
+    const auto right     = rstd::cmp::min(margins.right, width / 8);
     const auto available = width - left - right;
     const auto columns = rstd::cmp::max(Index(1), Index((available + card_gap) / (140 + card_gap)));
     const auto side    = (available + card_gap) / columns - card_gap;
-    return { { width, left, right, side }, home_scroll_padding(page) };
+    return { width, left, right, side };
 }
 
 [[vui::compose]]
@@ -977,12 +970,14 @@ auto live_home_page(LiveHomePageArgs args) -> cx::Element {
     const auto viewport = args.viewport;
     if (! viewport.valid() || viewport.width <= 0 || viewport.height <= 0) return {};
     cx::require(bool(args.feed), "Missing home recommendations"_str);
-    const auto [layout, padding] = live_home_layout(viewport.width);
-    auto shelves                 = remember_home_shelves(args, layout);
+    const auto page    = cx::read(page_context).value;
+    const auto layout  = live_shelf_layout(viewport.width, page.margins);
+    auto       shelves = remember_home_shelves(args, layout);
     // The scrollbar measures the viewport, not the padded scroll content.
     const auto scroll = cx::node();
-    auto list = cx::lazy_column({ .state   = args.scrolling->page,
-                                  .padding = padding,
+    auto list = cx::lazy_column({ .state           = args.scrolling->page,
+                                  .padding         = home_scroll_padding(page.margins),
+                                  .content_padding = page.content_padding,
                                   .estimated_extent =
                                       heading_height + heading_gap + layout.side + caption_height },
                                 rstd::move(shelves))

@@ -158,31 +158,27 @@ struct AlbumDetailActions {
 };
 
 struct AlbumLibraryOptions {
-    struct HorizontalInsets {
-        vui::Scalar left {}, right {};
-    };
     struct DetailHeader {
         cx::RemountContent      profile;
         cx::RemountContent      controls;
         cx::LazyRangeDecoration pane;
     };
 
-    AlbumLibraryMode   mode { AlbumLibraryMode::Grid };
-    cx::GridCells      grid_cells { cx::GridCells::adaptive(140) };
-    AlbumLibraryFooter footer { AlbumLibraryFooter::None };
-    vui::Scalar        bottom_padding { 16 };
-    MediaFocusTarget   focus;
-    RetryAlbumAppend   retry;
+    AlbumLibraryMode                 mode { AlbumLibraryMode::Grid };
+    cx::GridCells                    grid_cells { cx::GridCells::adaptive(140) };
+    AlbumLibraryFooter               footer { AlbumLibraryFooter::None };
+    Option<vui::Insets>              padding;
+    vui::PaddingValues               content_padding;
+    MediaFocusTarget                 focus;
+    RetryAlbumAppend                 retry;
     rstd::rc::Rc<const DetailHeader> detail_header;
     // Match ItemView's spacing on both grid axes without changing list segments.
-    vui::Scalar              grid_spacing { 12 };
-    bool                     card_background { true }; // False matches the plain DGrid album card.
-    AlbumGridSubtitle        grid_subtitle { AlbumGridSubtitle::Credit };
-    MediaActionsHandle       actions {};
+    vui::Scalar        grid_spacing { 12 };
+    bool               card_background { true }; // False matches the plain DGrid album card.
+    AlbumGridSubtitle  grid_subtitle { AlbumGridSubtitle::Credit };
+    MediaActionsHandle actions {};
     cx::OptionalAction<void(String)> play_album {};
-    AlbumListEmptyTracks     list_empty_tracks { AlbumListEmptyTracks::Count };
-    Option<HorizontalInsets> horizontal_insets;
-    vui::Scalar              top_padding {};
+    AlbumListEmptyTracks             list_empty_tracks { AlbumListEmptyTracks::Count };
     bool                             list_joins_toolbar {};
 };
 

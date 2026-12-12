@@ -343,13 +343,11 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
     const auto   header_height = change ? rstd::cmp::min(size.height, toolbar_height) : Scalar(0);
     const auto cells         = grid ? options.grid_cells : cx::GridCells::fixed(1);
     const auto margin        = grid ? Scalar(8) : Scalar(16);
-    const auto insets        = options.horizontal_insets
-                                   ? *options.horizontal_insets
-                                   : AlbumLibraryOptions::HorizontalInsets { margin, margin };
-    const Insets padding { insets.left, options.top_padding, insets.right, options.bottom_padding };
+    const auto   padding = options.padding ? *options.padding : Insets { margin, 0, margin, 16 };
     const cx::LazyOptions lazy_options {
         .state                   = scroll,
         .padding                 = padding,
+        .content_padding         = options.content_padding,
         .spacing                 = grid ? options.grid_spacing : mat::list_item_segment_gap(),
         .cross_spacing           = grid ? options.grid_spacing : Scalar(0),
         .estimated_extent        = grid ? Scalar(200) : row_extent,
@@ -1050,18 +1048,18 @@ auto remember_album_content(const AlbumDetailArgs& args, const AlbumDetailState&
 [[vui::compose]]
 auto detail_view(const AlbumDetailArgs& args, const AlbumDetailState& state, Size size)
     -> cx::Element {
-    const auto layout       = cx::read(page_context).value;
-    auto       page_margins = layout.margins();
+    const auto page         = cx::read(page_context).value;
+    const auto page_margins = page.margins;
     const auto content_width =
         rstd::cmp::max(Scalar(0), size.width - page_margins.left - page_margins.right);
     const auto spacing    = mat::list_item_segment_gap();
     const auto theme      = mat::current_theme();
-    const auto decoration = detail_pane_decoration(theme, args.compact, layout.base_margins.bottom);
+    const auto decoration = detail_pane_decoration(theme, args.compact, page_margins.bottom);
     auto content = remember_album_content(args, state, { content_width, spacing, decoration });
-    page_margins.bottom += 16;
     const cx::LazyOptions lazy_options {
         .state                   = args.scroll,
-        .padding                 = page_margins,
+        .padding                 = page_margins + Insets { .bottom = 16 },
+        .content_padding         = page.content_padding,
         .spacing                 = spacing,
         .estimated_extent        = row_extent,
         .max_materialized        = 160,

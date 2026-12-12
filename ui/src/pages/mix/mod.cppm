@@ -493,21 +493,20 @@ export [[vui::compose]]
 auto mix_detail(MixDetailArgs args) -> cx::Element {
     using namespace vui;
     const auto size          = args.size;
-    const auto layout        = cx::read(page_context).value;
-    auto       padding       = layout.margins();
+    const auto context       = cx::read(page_context).value;
+    const auto margins       = context.margins;
     const auto spacing       = mat::list_item_segment_gap();
-    const auto content_width = rstd::cmp::max(Scalar(0), size.width - padding.left - padding.right);
+    const auto content_width = rstd::cmp::max(Scalar(0), size.width - margins.left - margins.right);
     const auto state         = mix_track_state(args.rows, args.footer, args.refreshing);
     const auto can_play_playlist = state.playable && args.play_playlist.is_some();
-    auto       content =
-        remember_mix_content(args, state, content_width, spacing, layout.base_margins.bottom);
-    padding.bottom += 16;
+    auto       content  = remember_mix_content(args, state, content_width, spacing, margins.bottom);
     const auto viewport = cx::node();
-    auto       page     = cx::lazy_column({ .state                   = args.scroll,
-                                            .padding                 = padding,
-                                            .spacing                 = spacing,
-                                            .estimated_extent        = 72,
-                                            .max_materialized        = 160,
+    auto       page     = cx::lazy_column({ .state            = args.scroll,
+                                            .padding          = margins + Insets { .bottom = 16 },
+                                            .content_padding  = context.content_padding,
+                                            .spacing          = spacing,
+                                            .estimated_extent = 72,
+                                            .max_materialized = 160,
                                             .retained_slots_per_type = 4 },
                                           rstd::move(content))
                               .key(cx::Key { "mix-tracks"_str })

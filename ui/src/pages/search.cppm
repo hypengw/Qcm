@@ -58,6 +58,7 @@ struct [[pmacro::derive("rstd::Clone")]] SearchResultsArgs {
     cx::LazyState       scroll;
     vui::Size           size;
     vui::Insets         insets;
+    vui::PaddingValues  content_padding;
     bool                wide;
     cx::Action<void()>  retry;
     Option<CurrentSong> current_song;
@@ -470,9 +471,7 @@ struct SearchLayout {
     Insets padding;
 };
 
-[[vui::compose]]
-auto search_layout(Size size) -> SearchLayout {
-    const auto page_margins  = cx::read(page_context).value.margins();
+auto search_layout(Size size, Insets page_margins) -> SearchLayout {
     const auto left          = rstd::cmp::min(page_margins.left + 12, size.width / 4);
     const auto right         = rstd::cmp::min(page_margins.right + 12, size.width / 4);
     const auto width         = size.width - left - right;
@@ -488,7 +487,17 @@ auto search_layout(Size size) -> SearchLayout {
 
 [[vui::compose]]
 auto live_results(SearchResultsArgs args) -> cx::Element {
-    auto& [page, open, scroll, size, insets, wide, retry, current_song, actions, focus] = args;
+    auto& [page,
+           open,
+           scroll,
+           size,
+           insets,
+           content_padding,
+           wide,
+           retry,
+           current_song,
+           actions,
+           focus]         = args;
     const auto len        = page.rows ? page.rows->len() : usize {};
     const bool has_status = page.loading || (page.error && ! page.error->is_empty());
     cx::require(len <= usize(~Index {}) - (has_status ? usize(1) : usize()),
@@ -535,6 +544,7 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
             });
     auto list   = cx::lazy_column({ .state            = rstd::move(scroll),
                                     .padding          = insets,
+                                    .content_padding  = content_padding,
                                     .spacing          = mat::list_item_segment_gap(),
                                     .estimated_extent = 72 },
                                   rstd::move(content))
@@ -543,8 +553,8 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
                       .height(size.height);
     auto layers = cx::elements({ page_scrollbar(rstd::move(list), viewport) });
     if (! has_status && page.submitted && ! count && ! page.has_more)
-        layers.push(
-            no_results({ size.width, rstd::cmp::max(Scalar(0), size.height - insets.bottom) }));
+        layers.push(no_results(size).modifier(
+            cx::Modifier {}.padding(content_padding).padding(Insets { .bottom = insets.bottom })));
     return cx::stack(rstd::move(layers))
         .style(NodeStyleBuilder {}
                    .width(size.width)
@@ -635,7 +645,8 @@ export [[vui::compose]]
 auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
     const auto size = args.size;
     if (size.width <= 0 || size.height <= 0) return {};
-    const auto [top, header, results, padding] = search_layout(size);
+    const auto context                         = cx::read(page_context).value;
+    const auto [top, header, results, padding] = search_layout(size, context.margins);
     Vec<cx::Element> children;
     if (top > 0) children.push(cx::native(LayoutKind::Leaf).height(top).hit_test_visible(false));
     children.push(
@@ -650,16 +661,17 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
                        .build()));
     if (results.height > 0) {
         children.push(cx::native(LayoutKind::Leaf).height(results_gap).hit_test_visible(false));
-        children.push(live_results({ .page         = args.page,
-                                     .open         = args.open,
-                                     .scroll       = args.scroll,
-                                     .size         = results,
-                                     .insets       = padding,
-                                     .wide         = ! args.compact,
-                                     .retry        = args.retry,
-                                     .current_song = rstd::move(args.current_song),
-                                     .actions      = rstd::move(args.actions),
-                                     .focus        = rstd::move(args.focus) }));
+        children.push(live_results({ .page            = args.page,
+                                     .open            = args.open,
+                                     .scroll          = args.scroll,
+                                     .size            = results,
+                                     .insets          = padding,
+                                     .content_padding = context.content_padding,
+                                     .wide            = ! args.compact,
+                                     .retry           = args.retry,
+                                     .current_song    = rstd::move(args.current_song),
+                                     .actions         = rstd::move(args.actions),
+                                     .focus           = rstd::move(args.focus) }));
     }
     return cx::column(rstd::move(children)).width(size.width).height(size.height).hit_self(false);
 }

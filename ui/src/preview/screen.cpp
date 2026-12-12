@@ -385,9 +385,9 @@ auto album_pane(preview::LibraryData library, const MediaKey& album, cx::LazySta
         .compact  = compact,
         .actions  = rstd::move(media),
     });
-    return cx::provide({ page_context.provides(
-                           cx::StableValue { PageContext { .base_margins = { 4, 0, 12, 0 } } }) },
-                       rstd::move(page));
+    return cx::provide(
+        { page_context.provides(cx::StableValue { PageContext { .margins = { 4, 0, 12, 0 } } }) },
+        rstd::move(page));
 }
 
 auto playback_actions(cx::State<preview::Playback> state, preview::LibraryData library)
