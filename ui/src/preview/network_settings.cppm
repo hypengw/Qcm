@@ -337,6 +337,7 @@ auto proxy_list(NetworkSnapshotRef snapshot, SettingsSnapshotRef settings, Netwo
         body.push(network_label(settings_text::proxies().as_str(), theme, true));
         const auto       providers = provider_rows(settings);
         const auto       count     = Index(snapshot->len().to_primitive());
+        const auto       colors    = settings_item_colors(theme);
         Vec<cx::Element> rows;
         for (Index i {}; i < count; ++i) {
             const auto& proxy = (*snapshot.get())[usize(i)];
@@ -352,6 +353,7 @@ auto proxy_list(NetworkSnapshotRef snapshot, SettingsSnapshotRef settings, Netwo
                                          .on_click   = network_click(
                                              send, { NetworkAction::BeginEdit, proxy.id }),
                                          .segment = mat::list_item_segment(i, count),
+                                         .colors  = Some(mat::ListItemColors(colors)),
                                      })
                           .key(cx::Key { Serial(proxy.id) }));
         }
@@ -376,6 +378,7 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
         body.push(network_label(settings_text::proxy_provider_empty().as_str(), theme));
     } else {
         const auto       count = Index(providers.len().to_primitive());
+        const auto       colors = settings_item_colors(theme);
         Vec<cx::Element> rows;
         for (Index i {}; i < count; ++i) {
             const auto& provider   = *providers[usize(i)];
@@ -394,6 +397,7 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
                                       send({ NetworkAction::SetProvider, id, selected });
                                   },
                               .segment = mat::list_item_segment(i, count),
+                              .colors  = Some(mat::ListItemColors(colors)),
                               .trailing =
                                   [checked] {
                                       return mat::checkbox({ .checked = checked });

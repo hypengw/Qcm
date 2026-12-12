@@ -156,9 +156,7 @@ auto admin_button(String label, AdminDispatch dispatch, ProviderAdminAction acti
 [[vui::compose]]
 auto settings_main(cx::Action<void(SettingsRoute)> open_category, cx::OptionalAction<void()> manage,
                    bool backend_available) -> cx::Element {
-    const auto theme        = mat::current_theme();
-    auto       colors       = mat::list_item_colors(theme, true);
-    colors.normal.container = theme.colors.surface_container;
+    const auto colors = settings_item_colors(mat::current_theme());
     Vec<cx::Element> rows;
     if (manage) {
         rows.push(mat::list_item({
@@ -205,6 +203,7 @@ auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminD
 
     Vec<cx::Element> rows;
     const auto       count = Index(providers->len().to_primitive());
+    const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto& provider = (*providers)[usize(i)];
         const auto  id       = provider.id;
@@ -217,6 +216,7 @@ auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminD
                           .on_click   = admin_click(dispatch, { BeginEdit, id }),
                           .enabled    = ! busy,
                           .segment    = mat::list_item_segment(i, count),
+                          .colors     = Some(mat::ListItemColors(colors)),
                           .leading =
                               [picture = provider_kind_icon(kinds, provider.type.as_str())](
                                   const mat::ListItemScope& scope) {
@@ -248,6 +248,7 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
     if (kinds && ! kinds->is_empty()) {
         Vec<cx::Element> types;
         const auto       count = Index(kinds->len().to_primitive());
+        const auto       colors = settings_item_colors(theme);
         for (Index i {}; i < count; ++i) {
             types.push(
                 mat::list_item(
@@ -256,6 +257,7 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
                         .on_click = admin_click(dispatch, { .action = BeginAdd, .index = i }),
                         .enabled  = ! snapshot->busy,
                         .segment  = mat::list_item_segment(i, count),
+                        .colors   = Some(mat::ListItemColors(colors)),
                         .leading =
                             [kinds, i](const mat::ListItemScope& scope) {
                                 return provider_logo((*kinds)[usize(i)].icon, 24, scope.color);
@@ -282,8 +284,8 @@ auto admin_input(mat::TextFieldArgs args) -> cx::Element {
 }
 
 [[vui::compose]]
-auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar width)
-    -> cx::Element {
+auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar width,
+                   const mat::Theme& theme) -> cx::Element {
     const auto& form  = *owner;
     const auto  count = Index(form.methods.len().to_primitive());
 
@@ -311,6 +313,7 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
     }
 
     Vec<cx::Element> rows;
+    const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto method = form.methods[usize(i)];
         rows.push(mat::selectable_list_item(
@@ -320,6 +323,7 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
                           .on_click = admin_click(dispatch, { .action = SelectAuth, .index = i }),
                           .enabled  = enabled,
                           .segment  = mat::list_item_segment(i, count),
+                          .colors   = Some(mat::ListItemColors(colors)),
                       })
                       .key(cx::Key { Serial(i) }));
     }
@@ -671,9 +675,9 @@ auto provider_section_title(ref<str> title, Scalar width, const mat::Theme& them
 auto provider_sections(AdminForm form, AdminDispatch dispatch, bool enabled, Scalar width,
                        const mat::Theme& theme) -> Vec<cx::Element> {
     Vec<cx::Element> rows;
-    auto             colors = mat::list_item_colors(theme, true);
-    colors.normal.container = colors.disabled.container = theme.colors.surface_container;
-    const FieldStyle style { colors, min(Scalar(190), width / 2), theme.colors.error };
+    const FieldStyle style {
+        settings_item_colors(theme), min(Scalar(190), width / 2), theme.colors.error
+    };
     for (Index first {}, count = Index(form->fields.len().to_primitive()); first < count;) {
         const auto& first_field = form->fields[usize(first)];
         const auto  name        = first_field.group.as_str();
@@ -737,7 +741,7 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                           : admin_text(title.as_str(), theme, mat::TypographyRole::TitleSmall));
         if (form->methods.len() > usize(1))
             rows.push(editing ? edit_auth_selector(form, dispatch, enabled, width)
-                              : auth_selector(form, dispatch, enabled, width));
+                              : auth_selector(form, dispatch, enabled, width, theme));
     }
     if (form->server)
         rows.push(admin_input({ .model   = form->server->clone(),

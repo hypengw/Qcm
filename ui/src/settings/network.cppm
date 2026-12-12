@@ -589,6 +589,7 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
     rows.push(label(l10n::settings::proxies().as_str(), theme, true));
     Vec<cx::Element> items;
     const auto       count = Index(proxies->len().to_primitive());
+    const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto& proxy = (*proxies)[usize(i)];
         const auto  key   = cx::Key { proxy.id.as_str() };
@@ -608,6 +609,7 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
                         },
                     .enabled = snapshot->ready,
                     .segment = mat::list_item_segment(i, count),
+                    .colors  = Some(mat::ListItemColors(colors)),
                     .trailing =
                         [](const mat::ListItemScope& scope) {
                             return mat::symbol(icons::chevron_right(), scope.icon_size, scope.color)
@@ -637,6 +639,7 @@ auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapsho
         return label(l10n::settings::proxy_provider_empty().as_str(), theme);
     Vec<cx::Element> rows;
     const auto       count = Index(providers->len().to_primitive());
+    const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto& provider = (*providers)[usize(i)];
         const auto  id       = provider.id;
@@ -663,6 +666,7 @@ auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapsho
                               },
                           .enabled = enabled,
                           .segment = mat::list_item_segment(i, count),
+                          .colors  = Some(mat::ListItemColors(colors)),
                           .leading =
                               [picture = provider_kind_icon(kinds, provider.type.as_str())](
                                   const mat::ListItemScope& scope) {

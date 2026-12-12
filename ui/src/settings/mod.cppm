@@ -49,6 +49,13 @@ constexpr auto settings_body_width(vui::Size viewport) -> vui::Scalar {
     return max(vui::Scalar(0), min(settings_max_width, viewport.width) - 2 * settings_inset);
 }
 
+auto settings_item_colors(const mat::Theme& theme) -> mat::ListItemColors {
+    auto colors               = mat::list_item_colors(theme, true);
+    colors.normal.container   = theme.colors.surface_container;
+    colors.disabled.container = theme.colors.surface_container;
+    return colors;
+}
+
 [[vui::compose]]
 auto settings_title(SettingsRoute route) -> String {
     switch (route) {
@@ -238,11 +245,13 @@ auto command_button(String title, SettingsActions send, SettingsAction action,
 }
 
 [[vui::compose]]
-auto main_settings(SettingsActions send) -> cx::Element {
+auto main_settings(SettingsActions send, const mat::Theme& theme) -> cx::Element {
+    const auto colors = settings_item_colors(theme);
     auto rows = cx::elements({ mat::list_item({
         .headline = settings_title(SettingsRoute::ProviderManage),
         .on_click = click(send, { SettingsAction::ManageProviders }),
         .segment  = mat::list_item_segment(0, 1),
+        .colors   = Some(mat::ListItemColors(colors)),
     }) });
     rows.push(mat::list_item_divider());
     constexpr Index count = sizeof(settings_categories) / sizeof(SettingsRoute);
@@ -254,6 +263,7 @@ auto main_settings(SettingsActions send) -> cx::Element {
                           .on_click = click(
                               send, { .action = SettingsAction::OpenCategory, .route = route }),
                           .segment = mat::list_item_segment(i, count),
+                          .colors  = Some(mat::ListItemColors(colors)),
                       })
                       .key(cx::Key { Serial(route) }));
     }
@@ -263,6 +273,7 @@ auto main_settings(SettingsActions send) -> cx::Element {
 [[vui::compose]]
 auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsActions send,
                    const mat::Theme& theme) -> cx::Element {
+    const auto colors = settings_item_colors(theme);
     Vec<cx::Element> rows;
     if (route == SettingsRoute::ProviderAdd) {
         const auto count = Index(snapshot->types.len().to_primitive());
@@ -273,6 +284,7 @@ auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsAc
                                    .headline = type.name.clone(),
                                    .on_click = click(send, { SettingsAction::BeginAdd, type.id }),
                                    .segment  = mat::list_item_segment(i, count),
+                                   .colors   = Some(mat::ListItemColors(colors)),
                                })
                     .key(cx::Key { vui::Serial(type.id) }));
         }
@@ -287,6 +299,7 @@ auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsAc
                                    .supporting = item.type_name.clone(),
                                    .on_click = click(send, { SettingsAction::BeginEdit, item.id }),
                                    .segment  = mat::list_item_segment(i, count),
+                                   .colors   = Some(mat::ListItemColors(colors)),
                                })
                     .key(cx::Key { vui::Serial(item.id) }));
         }
@@ -335,6 +348,7 @@ auto field_editor(ProviderDraftRef draft, usize definition_index, usize field_in
         rows.push(cx::Row { heading(caption, theme), rstd::move(toggle) }.gap(12));
     } else if (def.kind == ProviderFieldKind::Option) {
         rows.push(heading(caption, theme));
+        const auto colors = settings_item_colors(theme);
         for (const auto& option : def.options) {
             auto select = click(
                 send, { .action = SettingsAction::SetOption, .id = def.id, .option = option.id });
@@ -342,6 +356,7 @@ auto field_editor(ProviderDraftRef draft, usize definition_index, usize field_in
                                                     .headline = option.label.clone(),
                                                     .selected = field.selected_option == option.id,
                                                     .on_click = rstd::move(select),
+                                                    .colors   = Some(mat::ListItemColors(colors)),
                                                 })
                           .key(cx::Key { vui::Serial(option.id) }));
         }
@@ -447,7 +462,7 @@ auto settings_view(SettingsRoute route, SettingsSnapshotRef snapshot, ProviderDr
     const auto  theme = mat::current_theme();
     cx::Element body;
     switch (route) {
-    case SettingsRoute::Main: body = main_settings(send); break;
+    case SettingsRoute::Main: body = main_settings(send, theme); break;
     case SettingsRoute::ProviderManage:
     case SettingsRoute::ProviderAdd:
         if (! snapshot) return {};

@@ -275,8 +275,10 @@ auto language_label(UiLanguage language) -> String {
 }
 
 [[vui::compose]]
-auto language_page(UiLanguage selected, PreferencesActions send) -> cx::Element {
+auto language_page(UiLanguage selected, PreferencesActions send, const mat::Theme& theme)
+    -> cx::Element {
     constexpr Index count = sizeof(ui_languages) / sizeof(ui_languages[0]);
+    const auto colors = settings_item_colors(theme);
     Vec<cx::Element> rows;
     for (Index i {}; i < count; ++i) {
         const auto choice = ui_languages[i];
@@ -287,6 +289,7 @@ auto language_page(UiLanguage selected, PreferencesActions send) -> cx::Element 
                           .on_click =
                               pick(send, PreferencesAction::SetLanguage, unsigned(choice.language)),
                           .segment = mat::list_item_segment(i, count),
+                          .colors  = Some(mat::ListItemColors(colors)),
                       })
                       .key(cx::Key { choice.id }));
     }
@@ -331,22 +334,21 @@ auto grouped_row(mat::ListItemArgs args, mat::ListItemSegment segment, const mat
                                                               top ? medium.top_right : 0,
                                                               bottom ? medium.bottom_right : 0,
                                                               bottom ? medium.bottom_left : 0 });
-    auto       colors = mat::list_item_colors(theme, true);
-    colors.normal.container = theme.colors.surface_container;
-    args.segment            = segment;
-    args.padding            = Some(Insets(grouped_row_padding));
-    args.colors             = Some(colors);
-    args.shapes             = Some(mat::ListItemShapes { shape, shape, shape, shape });
+    args.segment = segment;
+    args.padding = Some(Insets(grouped_row_padding));
+    args.colors  = Some(settings_item_colors(theme));
+    args.shapes  = Some(mat::ListItemShapes { shape, shape, shape, shape });
     return mat::list_item(rstd::move(args));
 }
 
 [[vui::compose]]
-auto grouped_control_row(String headline, cx::Element control, mat::ListItemSegment segment,
-                         const mat::Theme& theme) -> cx::Element {
+auto theme_control_row(String headline, cx::Element control, mat::ListItemSegment segment,
+                       const mat::Theme& theme) -> cx::Element {
+    // A chip strip in the supporting text slot triggers the three-line minimum height.
     return grouped_row({ .headline = rstd::move(headline),
-                         .supporting_content =
-                             [control = rstd::move(control)] {
-                                 return control;
+                         .content =
+                             [control = rstd::move(control)](const mat::ListItemScope& scope) {
+                                 return cx::Column { scope.text(scope.headline()), control };
                              } },
                        segment,
                        theme);
@@ -393,7 +395,7 @@ auto theme_choice_row(T selected, PreferencesActions send, Scalar width,
             cx::row(rstd::move(chips)).gap(8),
             { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
             .layout(LayoutStyle { .width = Some(width), .height = Some<Scalar>(choice_height) });
-    return grouped_control_row((messages.*options.label)(), rstd::move(strip), segment, theme)
+    return theme_control_row((messages.*options.label)(), rstd::move(strip), segment, theme)
         .key(cx::Key { Serial(options.action) });
 }
 
@@ -460,10 +462,10 @@ auto custom_accent(Color selected, PreferencesActions send, Scalar width, const 
                           .key(cx::Key { Serial(choice.value) }));
     }
     auto row = cx::row(rstd::move(swatches)).layout(LayoutStyle { .width = Some(width) });
-    return grouped_control_row(l10n::settings::custom_accent_color(),
-                               rstd::move(row),
-                               mat::ListItemSegment::Middle,
-                               theme)
+    return theme_control_row(l10n::settings::custom_accent_color(),
+                             rstd::move(row),
+                             mat::ListItemSegment::Middle,
+                             theme)
         .key(cx::Key { Serial(PreferencesAction::SetAccentColor) });
 }
 
@@ -529,21 +531,26 @@ auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Sc
     auto style = mat::slider_style(theme, mat::SliderVariant::Legacy);
     // The slider measures the track and thumb together along its axis.
     style.length = rstd::cmp::max(Scalar(0), grouped_content_width(width) - style.thumb_size);
-    return grouped_control_row(l10n::settings::fade_duration(i64(value)),
-                               number_slider(l10n::settings::fade_label(),
-                                             value,
-                                             fade_range,
-                                             PreferencesAction::SetFade,
-                                             send,
-                                             style,
-                                             mat::SliderVariant::Legacy,
-                                             enabled),
-                               mat::ListItemSegment::First,
-                               theme);
+    auto slider = number_slider(l10n::settings::fade_label(),
+                                value,
+                                fade_range,
+                                PreferencesAction::SetFade,
+                                send,
+                                style,
+                                mat::SliderVariant::Legacy,
+                                enabled);
+    return grouped_row({ .headline = l10n::settings::fade_duration(i64(value)),
+                         .supporting_content =
+                             [slider = rstd::move(slider)] {
+                                 return slider;
+                             } },
+                       mat::ListItemSegment::First,
+                       theme);
 }
 
 [[vui::compose]]
-auto quality_setting(StreamingQuality current, SettingsMenu menu) -> cx::Element {
+auto quality_setting(StreamingQuality current, SettingsMenu menu, const mat::Theme& theme)
+    -> cx::Element {
     const auto messages = l10n::settings::messages();
     String label;
     for (auto choice : streaming_qualities)
@@ -553,6 +560,7 @@ auto quality_setting(StreamingQuality current, SettingsMenu menu) -> cx::Element
                               .state_description = label.clone(),
                               .on_click          = menu.show(),
                               .segment           = mat::ListItemSegment::Single,
+                              .colors            = Some(settings_item_colors(theme)),
                               .trailing =
                                   [label = rstd::move(label)](const mat::ListItemScope& scope) {
                                       return cx::Row { scope.text(label.as_str()),
@@ -622,7 +630,7 @@ auto audio_page(const Preferences& model, PreferencesActions send, Size viewport
     auto       body =
         cx::Column {
             rstd::move(fade),
-            quality_setting(model.streaming_quality, menu),
+            quality_setting(model.streaming_quality, menu, theme),
         }
             .gap(8);
     return cx::window_popup_host(settings_scroll(SettingsRoute::Audio, rstd::move(body), viewport),
@@ -630,7 +638,8 @@ auto audio_page(const Preferences& model, PreferencesActions send, Size viewport
 }
 
 [[vui::compose]]
-auto queue_page(bool random_playback, PreferencesActions send, bool enabled) -> cx::Element {
+auto queue_page(bool random_playback, PreferencesActions send, bool enabled, const mat::Theme& theme)
+    -> cx::Element {
     return mat::toggleable_list_item({
         .headline   = l10n::settings::random_playback(),
         .supporting = l10n::settings::random_playback_help(),
@@ -641,6 +650,7 @@ auto queue_page(bool random_playback, PreferencesActions send, bool enabled) -> 
             },
         .enabled = enabled,
         .segment = mat::ListItemSegment::Single,
+        .colors  = Some(settings_item_colors(theme)),
         .trailing =
             [random_playback] {
                 return mat::switch_control({ .checked = random_playback });
@@ -723,6 +733,7 @@ auto performance_page(const Preferences& model, PreferencesActions send, Scalar 
                     send({ PreferencesAction::SetDiagnostics, unsigned(value) });
                 },
             .segment = mat::ListItemSegment::Single,
+            .colors  = Some(settings_item_colors(theme)),
             .trailing =
                 [enabled] {
                     return mat::switch_control({ .checked = enabled });
@@ -866,11 +877,11 @@ auto preferences_view(PreferencesViewArgs args) -> cx::Element {
     const auto width = settings_body_width(viewport);
     auto       body  = cx::Element {};
     switch (route) {
-    case SettingsRoute::Language: body = language_page(model.language, send); break;
+    case SettingsRoute::Language: body = language_page(model.language, send, theme); break;
     case SettingsRoute::Theme: body = theme_page(model, send, width, theme); break;
     case SettingsRoute::Audio: return audio_page(model, send, viewport, theme, presentation);
     case SettingsRoute::Queue:
-        body = queue_page(model.random_playback, send, presentation.random_enabled);
+        body = queue_page(model.random_playback, send, presentation.random_enabled, theme);
         break;
     case SettingsRoute::Performance:
         body = performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
