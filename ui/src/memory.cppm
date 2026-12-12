@@ -103,10 +103,11 @@ using namespace rstd::alloc;
 using namespace rstd::literals;
 
 auto pool_options(UiMemoryKind kind, usize page_size) -> PoolOptions {
-    PoolOptions options { .retained_bytes         = usize(),
-                          .size_classes           = PoolSizeClasses::Fine,
-                          .target_blocks_per_slab = usize(32),
-                          .slab_granularity       = page_size };
+    PoolOptions options { .retained_bytes          = usize(),
+                          .size_classes            = PoolSizeClasses::Fine,
+                          .target_blocks_per_slab  = usize(32),
+                          .slab_granularity        = page_size,
+                          .initial_blocks_per_slab = usize(2) };
     if (kind == UiMemoryKind::Store) {
         options.target_blocks_per_slab = usize(16);
         options.min_slab_bytes = page_size;

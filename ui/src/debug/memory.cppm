@@ -94,6 +94,10 @@ auto pool_json(String name, ref<str> upstream, const PoolStatistics& stats,
             add_size(fields, "stride_bytes"_str, size_class.stride_bytes);
             add_size(fields, "slab_bytes"_str, size_class.slab_bytes);
             add_size(fields, "slots_per_slab"_str, size_class.slots_per_slab);
+            add_size(fields, "min_slab_bytes"_str, size_class.min_slab_bytes);
+            add_size(fields, "max_slab_bytes"_str, size_class.max_slab_bytes);
+            add_size(fields, "min_slots_per_slab"_str, size_class.min_slots_per_slab);
+            add_size(fields, "max_slots_per_slab"_str, size_class.max_slots_per_slab);
             classes.push(Value::Object(rstd::move(fields)));
         }
         Map detail;

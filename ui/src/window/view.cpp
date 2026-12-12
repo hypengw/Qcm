@@ -2327,10 +2327,11 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     }
     const auto page_size = heap->page_size();
     rstd::async::FrameAllocatorOptions frame_options;
-    frame_options.pool.slab_bytes             = (usize(96 * 1024) / page_size).max(usize(1)) * page_size;
-    frame_options.pool.min_slab_bytes         = page_size;
-    frame_options.pool.retained_bytes         = usize();
-    frame_options.pool.target_blocks_per_slab = usize(16);
+    frame_options.pool.slab_bytes              = (usize(96 * 1024) / page_size).max(usize(1)) * page_size;
+    frame_options.pool.min_slab_bytes          = page_size;
+    frame_options.pool.retained_bytes          = usize();
+    frame_options.pool.target_blocks_per_slab  = usize(16);
+    frame_options.pool.initial_blocks_per_slab = usize(2);
     auto frames = rstd::async::FrameAllocator::try_make_in(*heap, frame_options);
     if (frames.is_err()) {
         rstd::io::eprintln("Could not create the Qcm async frame allocator");
