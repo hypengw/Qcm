@@ -524,18 +524,17 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
                                                  interactive);
                           });
             if (count != usize())
-                list.items(Index(count.to_primitive()),
-                           {
-                               .key =
-                                   [rows](Index i) {
-                                       return cx::Key { (*rows.get())[usize(i)].id.as_str() };
-                                   },
-                               .content_type =
-                                   [](Index) {
-                                       return cx::Key { "comment"_str };
-                                   },
-                           },
-                           [model, rows, width, viewport, actions, interactive](Index i) {
+                list.items(rows,
+                           { .key =
+                                 [](const CommentEntry& entry) {
+                                     return cx::Key { entry.id.as_str() };
+                                 },
+                             .content_type =
+                                 [](const CommentEntry&) {
+                                     return cx::Key { "comment"_str };
+                                 } },
+                           [model, rows, width, viewport, actions, interactive](
+                               Index i, const CommentEntry&) {
                                return comment_row({ .rows = rows, .index = i },
                                                   width,
                                                   model->page.can_like,

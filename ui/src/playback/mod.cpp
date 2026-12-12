@@ -24,9 +24,20 @@ namespace qcm::vui_ui
 {
 namespace
 {
+struct ButtonIcon {
+    PlaybackIcon source;
+    ref<str>     fallback;
+
+    friend auto operator==(const ButtonIcon&, const ButtonIcon&) -> bool = default;
+};
+
 struct Icon {
     PlaybackIcon PlaybackIcons::* source;
     ref<str>                      fallback;
+
+    auto resolve(const PlaybackIcons& icons) const -> StableValue<ButtonIcon> {
+        return { { icons.*source, fallback } };
+    }
 };
 
 constexpr Icon play_icon { &PlaybackIcons::play, "\u25b6"_str },
@@ -74,8 +85,8 @@ auto ink(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Colo
                           { .role = SemanticsRole::Text, .label = String::make(value) });
 }
 
-auto draw_icon(PlaybackIcon source, Icon icon, Scalar size, Color color) -> Element {
-    if (source) return mat::symbol(source(), size, color).unwrap();
+auto draw_icon(ButtonIcon icon, Scalar size, Color color) -> Element {
+    if (icon.source) return mat::symbol(icon.source(), size, color).unwrap();
     return text(icon.fallback)
         .format(TextFormat { .size = size * .8 })
         .color(color)
@@ -84,16 +95,16 @@ auto draw_icon(PlaybackIcon source, Icon icon, Scalar size, Color color) -> Elem
 }
 
 [[vui::compose]]
-auto icon_button(const PlaybackIcons& icons, Icon icon, String label, bool enabled,
-                 mat::ClickAction click, bool filled = false, bool wide = false) -> Element {
+auto icon_button(StableValue<ButtonIcon> icon, String label, bool enabled, mat::ClickAction click,
+                 bool filled = false, bool wide = false) -> Element {
     const auto theme   = mat::current_theme();
     const auto variant = filled ? mat::IconButtonVariant::Filled : mat::IconButtonVariant::Standard;
     auto       style   = mat::icon_button_style(theme, variant);
     if (wide) style.minimum_width = wide_play_width;
-    const auto source = icons.*icon.source;
-    auto slot = source ? mat::button_icon_slot(source())
-                       : mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
-                             return draw_icon(nullptr, icon, scope.icon_size, scope.color);
+    const auto source = icon.value.source;
+    auto       slot   = source ? mat::button_icon_slot(source())
+                               : mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
+                             return draw_icon(icon.value, scope.icon_size, scope.color);
                          } };
     auto       button = mat::icon_button({
         .label    = label.clone(),
@@ -113,10 +124,14 @@ auto icon_button(const PlaybackIcons& icons, Icon icon, String label, bool enabl
     });
 }
 
+[[vui::compose]]
 auto dispatch(const PlaybackActions& actions, PlaybackControl command) -> mat::ClickAction {
-    return [control = actions.control, command] {
-        if (control) (*control)(command);
-    };
+    const auto control = actions.control;
+    return cx::remember({ control, command }, [control, command]() -> mat::ClickAction {
+        return [control, command] {
+            if (control) (*control)(command);
+        };
+    });
 }
 
 auto unit_value(Scalar value) -> Scalar {
@@ -205,8 +220,7 @@ auto play_button(const PlaybackState& snapshot, const PlaybackActions& actions,
     const bool enabled =
         snapshot.connected && snapshot.track && snapshot.can_play_pause && actions.control;
     auto button = icon_button(
-        icons,
-        snapshot.playing ? pause_icon : play_icon,
+        (snapshot.playing ? pause_icon : play_icon).resolve(icons),
         snapshot.playing ? l10n::playback::pause() : l10n::playback::play(),
         enabled,
         dispatch(actions, snapshot.playing ? PlaybackControl::Pause : PlaybackControl::Play),
@@ -244,8 +258,7 @@ auto order_button(const PlaybackState& snapshot, const PlaybackActions& actions,
                                          : l10n::playback::playback_order_shuffle();
         break;
     }
-    return icon_button(icons,
-                       icon,
+    return icon_button(icon.resolve(icons),
                        rstd::move(label),
                        snapshot.connected && snapshot.can_change_order && actions.control,
                        dispatch(actions, PlaybackControl::CycleOrder));
@@ -261,14 +274,12 @@ auto bar_control(Element content, Scalar width = target) -> Element {
 auto transport(const PlaybackState& snapshot, const PlaybackActions& actions,
                const PlaybackIcons& icons) -> Element {
     return cx::Row {
-        bar_control(icon_button(icons,
-                                previous_icon,
+        bar_control(icon_button(previous_icon.resolve(icons),
                                 l10n::playback::previous(),
                                 snapshot.connected && snapshot.can_previous && actions.control,
                                 dispatch(actions, PlaybackControl::Previous))),
         bar_control(play_button(snapshot, actions, icons, PlayButtonLayout::Wide), wide_play_width),
-        bar_control(icon_button(icons,
-                                next_icon,
+        bar_control(icon_button(next_icon.resolve(icons),
                                 l10n::playback::next(),
                                 snapshot.connected && snapshot.can_next && actions.control,
                                 dispatch(actions, PlaybackControl::Next)))
@@ -287,7 +298,8 @@ auto cover_view(const Rc<const PlaybackTrack>& track, const PlaybackIcons& icons
     auto       content =
         track && track.get()->cover
             ? image(ImageData(*track.get()->cover)).width(edge).height(edge).hit_self(false)
-            : draw_icon(icons.track, note_icon, edge * .42, theme.colors.on_surface_variant);
+            : draw_icon(
+                  { icons.track, note_icon.fallback }, edge * .42, theme.colors.on_surface_variant);
     if (track && ! track->cover)
         content = playback_cover_art(
             { MediaKind::Song, track->song_id }, edge, rstd::move(content), radius);
@@ -575,11 +587,11 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
         .enabled = enabled,
     });
     const auto level = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
-    auto       icon = cx::Stack { draw_icon(icons.*level.source, level, icon_width, color) }
-                          .width(icon_width)
-                          .height(icon_width)
-                          .align_y(Alignment::Center)
-                          .hit_self(false);
+    auto icon = cx::Stack { draw_icon({ icons.*level.source, level.fallback }, icon_width, color) }
+                    .width(icon_width)
+                    .height(icon_width)
+                    .align_y(Alignment::Center)
+                    .hit_self(false);
     return cx::Row { rstd::move(icon),
                      cx::Stack { rstd::move(control) }.width(slider_width).hit_self(false) }
         .gap(gap)
@@ -983,7 +995,7 @@ auto queue_handle(QueueHandleInput input, PlaybackIcon source, ref<str> title) -
     if (usize(input.index + 1) < input.entries->len())
         semantics.actions |= semantics_action_mask(SemanticsAction::Increment);
     auto handle =
-        vui::compose::button(draw_icon(source, drag_icon, 24, theme.colors.on_surface),
+        vui::compose::button(draw_icon({ source, drag_icon.fallback }, 24, theme.colors.on_surface),
                              [] {
                              },
                              vui::ButtonStyle { .normal  = { 0, 0, 0, 0 },
@@ -1127,12 +1139,13 @@ auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& action
         .content =
             [source = rows.current_icon, current, index, theme, marker_width, title_width](
                 const mat::ListItemScope& scope) {
-                auto marker = current ? draw_icon(source, current_icon, 24, theme.colors.primary)
-                                      : ink(rstd::format("{}", rstd::uint64_t(index) + 1).as_str(),
-                                            theme,
-                                            mat::TypographyRole::BodyMedium,
-                                            theme.colors.on_surface.opacity(.6f),
-                                            Alignment::Center);
+                auto marker =
+                    current ? draw_icon({ source, current_icon.fallback }, 24, theme.colors.primary)
+                            : ink(rstd::format("{}", rstd::uint64_t(index) + 1).as_str(),
+                                  theme,
+                                  mat::TypographyRole::BodyMedium,
+                                  theme.colors.on_surface.opacity(.6f),
+                                  Alignment::Center);
                 return cx::Row { cx::Stack { rstd::move(marker) }
                                      .width(marker_width)
                                      .align_y(Alignment::Center)
@@ -1151,11 +1164,12 @@ auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& action
     });
 
     // Keep the handle and remove action outside the row's pressable subtree.
-    auto handle = actions.move
-                      ? queue_handle({ actions.press, rows.entries, *actions.move, index },
-                                     rows.drag_handle,
-                                     title.as_str())
-                      : draw_icon(rows.drag_handle, drag_icon, 24, theme.colors.on_surface);
+    auto handle =
+        actions.move
+            ? queue_handle({ actions.press, rows.entries, *actions.move, index },
+                           rows.drag_handle,
+                           title.as_str())
+            : draw_icon({ rows.drag_handle, drag_icon.fallback }, 24, theme.colors.on_surface);
     auto remove = mat::icon_button({
         .label = l10n::playback::remove_track_from_queue(title.as_str()),
         .on_click =
@@ -1165,7 +1179,7 @@ auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& action
         .enabled = bool(actions.remove),
         .content =
             [source = rows.remove_icon](const mat::ButtonContentScope& s) {
-                return draw_icon(source, remove_icon, s.icon_size, s.color);
+                return draw_icon({ source, remove_icon.fallback }, s.icon_size, s.color);
             },
     });
     remove      = mat::tooltip_box({
@@ -1243,17 +1257,18 @@ auto remember_queue_items(const QueueList& queue, const Rc<const RemountContent>
         if (radio_header)
             list.item({ .key = Some(cx::Key { queue_radio_header_key }) }, *radio_header);
         const auto count = queue.rows.count();
-        list.items(Index(count.to_primitive()),
-                   { .key =
-                         [entries = queue.rows.entries](Index index) {
-                             return cx::Key { (*entries)[usize(index)].entry_id.value };
-                         } },
-                   [queue](Index index) -> Element {
-                       auto row = queue_row(queue.rows, index, queue.actions);
-                       if (! queue.actions.move) return row;
-                       return queue_displaced_row(rstd::move(row), queue, index);
-                   });
-        if (count == usize())
+        if (count != usize())
+            list.items(rows.entries,
+                       { .key =
+                             [](const QueueEntry& entry) {
+                                 return cx::Key { entry.entry_id.value };
+                             } },
+                       [queue](Index index, const QueueEntry&) -> Element {
+                           auto row = queue_row(queue.rows, index, queue.actions);
+                           if (! queue.actions.move) return row;
+                           return queue_displaced_row(rstd::move(row), queue, index);
+                       });
+        else
             list.item({ .key = Some(cx::Key { "queue-empty"_str }) }, [] {
                 const auto theme = mat::current_theme();
                 return ink(l10n::playback::queue_is_empty().as_str(),
@@ -1344,8 +1359,7 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
     if (layout.show_order)
         auxiliary.push(bar_control(order_button(snapshot, actions, options.icons))
                            .key(vui::compose::Key { "bar-order"_str }));
-    auxiliary.push(bar_control(icon_button(options.icons,
-                                           queue_icon,
+    auxiliary.push(bar_control(icon_button(queue_icon.resolve(options.icons),
                                            l10n::playback::queue(),
                                            actions.control.is_some(),
                                            dispatch(actions, PlaybackControl::OpenQueue)),
@@ -1355,8 +1369,7 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
         const auto icon = snapshot.volume.ratio == 0    ? mute_icon
                           : snapshot.volume.ratio <= .5 ? quiet_icon
                                                         : loud_icon;
-        auxiliary.push(bar_control(icon_button(options.icons,
-                                               icon,
+        auxiliary.push(bar_control(icon_button(icon.resolve(options.icons),
                                                l10n::playback::volume(),
                                                snapshot.connected && snapshot.can_set_volume,
                                                options.volume_popup->open))
@@ -1447,9 +1460,16 @@ auto mini_play_bar(PlaybackSnapshot snapshot, PlaybackActions actions,
                          rstd::move(media));
 }
 
-auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
-                      PlaybackActions actions, PlaybackViewOptions options) -> Element {
-    const auto       theme         = mat::current_theme();
+namespace
+{
+struct PlayingLayout {
+    Size   page, header, pane;
+    Scalar content_width, spacing, pane_padding, title_height, cover_edge;
+    bool   wide, lyrics_only, scroll;
+};
+
+auto playing_layout(const PlaybackState& snapshot, const PlaybackViewOptions& options,
+                    const mat::Theme& theme) -> PlayingLayout {
     const auto       width         = finite(options.width) ? max(Scalar(0), options.width) : 360;
     const auto       height        = finite(options.height) ? max(Scalar(0), options.height) : 500;
     const bool       wide          = options.show_lyrics && width >= lyrics_split_width;
@@ -1460,17 +1480,47 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
     const auto       body_height   = height - header_height;
     const auto       pane_width    = wide ? width / 2 : width;
     const auto       content_width = max(Scalar(0), pane_width - 2 * playback_detail::playback_pane_inset);
-    Vec<Element>     header;
-    header.push(
-        icon_button(options.icons,
-                    collapse_icon,
-                    lyrics_only ? l10n::playback::back_to_playback()
-                                : l10n::playback::collapse_now_playing(),
-                    actions.control.is_some(),
-                    dispatch(actions,
-                             lyrics_only ? PlaybackControl::HideLyrics : PlaybackControl::Collapse))
-            .align_y(Alignment::End));
-    if (! wide && ! lyrics_only && options.show_lyrics) {
+    const auto       room         = unit_value((body_height - 360) / 180);
+    const auto       spacing      = 6 + 6 * room;
+    const auto       title_margin = 4 + 8 * room;
+    const auto       pane_padding = 4 + 8 * room;
+    const auto       album        = snapshot.track ? snapshot.track->album.as_str() : ""_str;
+    const auto       artist       = snapshot.track ? snapshot.track->artist.as_str() : ""_str;
+    const auto       title_height =
+        theme.typography.get(mat::TypographyRole::TitleLarge).line_height + 2 * title_margin;
+    const auto line_height   = theme.typography.get(mat::TypographyRole::BodyMedium).line_height;
+    const auto other_lines   = Scalar(! album.is_empty()) + Scalar(! artist.is_empty());
+    const auto height_budget = body_height - 2 * pane_padding - title_height -
+                               other_lines * line_height - 3 * target - (4 + other_lines) * spacing;
+    const auto cover_edge =
+        min(min(max(Scalar(240), width / 4), content_width), max(Scalar(0), height_budget));
+
+    return { .page          = { width, height },
+             .header        = { header_width, header_height },
+             .pane          = { pane_width, body_height },
+             .content_width = content_width,
+             .spacing       = spacing,
+             .pane_padding  = pane_padding,
+             .title_height  = title_height,
+             .cover_edge    = cover_edge,
+             .wide          = wide,
+             .lyrics_only   = lyrics_only,
+             .scroll        = height_budget < 0 };
+}
+
+[[vui::compose]]
+auto playing_header(const PlayingLayout& layout, const PlaybackActions& actions,
+                    const PlaybackViewOptions& options) -> Element {
+    Vec<Element> header;
+    header.push(icon_button(collapse_icon.resolve(options.icons),
+                            layout.lyrics_only ? l10n::playback::back_to_playback()
+                                               : l10n::playback::collapse_now_playing(),
+                            actions.control.is_some(),
+                            dispatch(actions,
+                                     layout.lyrics_only ? PlaybackControl::HideLyrics
+                                                        : PlaybackControl::Collapse))
+                    .align_y(Alignment::End));
+    if (! layout.wide && ! layout.lyrics_only && options.show_lyrics) {
         mat::OptionalButtonSlot leading;
         if (options.lyrics_icon) leading = mat::button_icon_slot(options.lyrics_icon());
         header.push(mat::button({
@@ -1484,54 +1534,47 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                         .align_y(Alignment::End));
     }
 
-    const auto room         = unit_value((body_height - 360) / 180);
-    const auto spacing      = 6 + 6 * room;
-    const auto title_margin = 4 + 8 * room;
-    const auto pane_padding = 4 + 8 * room;
-    const auto album        = snapshot.track ? snapshot.track->album.as_str() : ""_str;
-    const auto artist       = snapshot.track ? snapshot.track->artist.as_str() : ""_str;
-    const auto title_height =
-        theme.typography.get(mat::TypographyRole::TitleLarge).line_height + 2 * title_margin;
-    const auto line_height   = theme.typography.get(mat::TypographyRole::BodyMedium).line_height;
-    const auto other_lines   = Scalar(! album.is_empty()) + Scalar(! artist.is_empty());
-    const auto height_budget = body_height - 2 * pane_padding - title_height -
-                               other_lines * line_height - 3 * target - (4 + other_lines) * spacing;
-    const auto cover_edge =
-        min(min(max(Scalar(240), width / 4), content_width), max(Scalar(0), height_budget));
+    return stack(rstd::move(header))
+        .width(layout.header.width)
+        .height(layout.header.height)
+        .align_x(Alignment::Center);
+}
 
-    constexpr Scalar control_gap   = 5;
-    constexpr Scalar control_width = 5 * target + 4 * control_gap;
+constexpr Scalar control_gap   = 5;
+constexpr Scalar control_width = 5 * target + 4 * control_gap;
+
+[[vui::compose]]
+auto playback_buttons(const PlaybackState& snapshot, const PlaybackActions& actions,
+                      const PlaybackViewOptions& options) -> Element {
     auto favorite = options.favorite
                         ? options.favorite->compose(vui::compose::Key { "favorite"_str })
                         : Element {};
-    auto             controls =
-        cx::Row { cx::Stack { rstd::move(favorite) }.width(target).height(target).hit_self(false),
-                  icon_button(options.icons,
-                              previous_icon,
-                              l10n::playback::previous(),
-                              snapshot.connected && snapshot.can_previous && actions.control,
-                              dispatch(actions, PlaybackControl::Previous)),
-                  play_button(snapshot, actions, options.icons),
-                  icon_button(options.icons,
-                              next_icon,
-                              l10n::playback::next(),
-                              snapshot.connected && snapshot.can_next && actions.control,
-                              dispatch(actions, PlaybackControl::Next)),
-                  order_button(snapshot, actions, options.icons) }
-            .gap(control_gap)
-            .align_x(Alignment::Center);
-    auto detail_actions = elements({ icon_button(options.icons,
-                                                 queue_icon,
-                                                 l10n::playback::queue(),
-                                                 actions.control.is_some(),
-                                                 dispatch(actions, PlaybackControl::OpenQueue)) });
-    if (options.detail_actions)
-        detail_actions.push(
-            options.detail_actions->compose(vui::compose::Key { "track-actions"_str }));
+    return cx::Row { cx::Stack { rstd::move(favorite) }.width(target).height(target).hit_self(
+                         false),
+                     icon_button(previous_icon.resolve(options.icons),
+                                 l10n::playback::previous(),
+                                 snapshot.connected && snapshot.can_previous && actions.control,
+                                 dispatch(actions, PlaybackControl::Previous)),
+                     play_button(snapshot, actions, options.icons),
+                     icon_button(next_icon.resolve(options.icons),
+                                 l10n::playback::next(),
+                                 snapshot.connected && snapshot.can_next && actions.control,
+                                 dispatch(actions, PlaybackControl::Next)),
+                     order_button(snapshot, actions, options.icons) }
+        .gap(control_gap)
+        .align_x(Alignment::Center);
+}
 
+[[vui::compose]]
+auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot,
+                      PlaybackPositionSource position, const PlaybackActions& actions,
+                      const PlaybackViewOptions& options) -> Element {
+    const auto   theme  = mat::current_theme();
+    const auto   album  = snapshot.track ? snapshot.track->album.as_str() : ""_str;
+    const auto   artist = snapshot.track ? snapshot.track->artist.as_str() : ""_str;
     Vec<Element> detail;
-    if (cover_edge > 0)
-        detail.push(cover_view(snapshot.track, options.icons, theme, cover_edge, 16));
+    if (layout.cover_edge > 0)
+        detail.push(cover_view(snapshot.track, options.icons, theme, layout.cover_edge, 16));
     const auto title = track_title(snapshot.track);
     detail.push(cx::Stack { ink(title.as_str(),
                                 theme,
@@ -1539,8 +1582,8 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                                 theme.colors.on_surface,
                                 Alignment::Center,
                                 true) }
-                    .width(content_width)
-                    .height(title_height)
+                    .width(layout.content_width)
+                    .height(layout.title_height)
                     .hit_self(false));
     for (const auto label : { album, artist })
         if (! label.is_empty())
@@ -1549,23 +1592,31 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                             mat::TypographyRole::BodyMedium,
                             theme.colors.on_surface,
                             Alignment::Center));
-    detail.push(rstd::move(controls));
-    if (content_width > 0) {
-        const auto seek_width = min(content_width, playback_detail::seek_row_width);
+    detail.push(playback_buttons(snapshot, actions, options));
+    if (layout.content_width > 0) {
+        const auto seek_width = min(layout.content_width, playback_detail::seek_row_width);
         detail.push(cx::Stack { seek_bar(snapshot, position, actions, seek_width) }
                         .width(seek_width)
                         .height(target)
                         .align_x(Alignment::Center)
                         .hit_self(false));
     }
+    auto detail_actions = elements({ icon_button(queue_icon.resolve(options.icons),
+                                                 l10n::playback::queue(),
+                                                 actions.control.is_some(),
+                                                 dispatch(actions, PlaybackControl::OpenQueue)) });
+    if (options.detail_actions)
+        detail_actions.push(
+            options.detail_actions->compose(vui::compose::Key { "track-actions"_str }));
+
     detail.push(
         cx::Stack { row(rstd::move(detail_actions)).align_x(Alignment::End).gap(control_gap) }
-            .width(min(control_width, content_width))
+            .width(min(control_width, layout.content_width))
             .height(target)
             .align_x(Alignment::Center)
             .hit_self(false));
     Vec<Element> body;
-    if (options.show_lyrics && ! wide && ! lyrics_only && actions.control) {
+    if (options.show_lyrics && ! layout.wide && ! layout.lyrics_only && actions.control) {
         // Secondary pointer target; the visible Lyrics button owns keyboard and semantics.
         body.push(with_semantics(focusable(pressable({},
                                                      dispatch(actions, PlaybackControl::ShowLyrics),
@@ -1577,46 +1628,51 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                       .key(vui::compose::Key { "lyrics-tap-target"_str }));
     }
     body.push(column(rstd::move(detail))
-                  .width(content_width)
-                  .gap(spacing)
+                  .width(layout.content_width)
+                  .gap(layout.spacing)
                   .align_x(Alignment::Center)
                   .align_y(Alignment::Center)
                   .hit_self(false)
                   .key(vui::compose::Key { "playback-controls"_str }));
-    auto playback_body =
-        stack(rstd::move(body)).width(pane_width).min_height(body_height).padding(pane_padding);
+    auto playback_body = stack(rstd::move(body))
+                             .width(layout.pane.width)
+                             .min_height(layout.pane.height)
+                             .padding(layout.pane_padding);
     // A scroll view without overflow still competes with the player's dismiss drag.
-    if (height_budget < 0)
+    if (layout.scroll)
         playback_body = scroll_view(rstd::move(playback_body), { .motion = { .enabled = true } });
-    auto playback_pane =
-        cx::Stack { rstd::move(playback_body) }.style(NodeStyleBuilder {}
-                                                          .width(pane_width)
-                                                          .height(body_height)
-                                                          .horizontal(Alignment::Start)
-                                                          .visible(! lyrics_only)
-                                                          .hit_test_visible(! lyrics_only)
-                                                          .build());
+    return cx::Stack { rstd::move(playback_body) }.style(NodeStyleBuilder {}
+                                                             .width(layout.pane.width)
+                                                             .height(layout.pane.height)
+                                                             .horizontal(Alignment::Start)
+                                                             .visible(! layout.lyrics_only)
+                                                             .hit_test_visible(! layout.lyrics_only)
+                                                             .build());
+}
 
-    auto lyrics =
+} // namespace
+
+auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
+                      PlaybackActions actions, PlaybackViewOptions options) -> Element {
+    const auto theme    = mat::current_theme();
+    const auto layout   = playing_layout(snapshot, options, theme);
+    auto       header   = playing_header(layout, actions, options);
+    auto       controls = playing_controls(layout, snapshot, position, actions, options);
+    auto       lyrics =
         playback_lyrics(snapshot,
                         position,
                         actions,
                         snapshot.track ? options.lyrics : LyricsData {},
-                        { pane_width, body_height },
-                        wide || lyrics_only,
+                        layout.pane,
+                        layout.wide || layout.lyrics_only,
                         snapshot.track ? rstd::move(options.lyrics_feedback) : LyricsFeedback {})
             .align_x(Alignment::End);
-    auto page =
-        cx::Column {
-            stack(rstd::move(header))
-                .width(header_width)
-                .height(header_height)
-                .align_x(Alignment::Center),
-            cx::Stack { rstd::move(playback_pane), rstd::move(lyrics) }.width(width).height(
-                body_height)
-        }
-            .width(width)
-            .height(height);
+    auto page = cx::Column { rstd::move(header),
+                             cx::Stack { rstd::move(controls), rstd::move(lyrics) }
+                                 .width(layout.page.width)
+                                 .height(layout.pane.height) }
+                    .width(layout.page.width)
+                    .height(layout.page.height);
     if (! options.transparent_background) page = rstd::move(page).background(theme.colors.surface);
     return page;
 }
@@ -1632,15 +1688,13 @@ auto play_queue_actions(const QueueSnapshot& snapshot, const PlaybackActions& ac
                         bool restart_busy) -> Element {
     Vec<Element> items;
     if (restart_label || snapshot.can_restart_radio)
-        items.push(icon_button(icons,
-                               restart_icon,
+        items.push(icon_button(restart_icon.resolve(icons),
                                restart_label && ! restart_label->is_empty()
                                    ? rstd::move(restart_label).unwrap()
                                    : l10n::playback::restart_radio(),
                                snapshot.connected && actions.control && ! restart_busy,
                                dispatch(actions, PlaybackControl::RestartRadio)));
-    items.push(icon_button(icons,
-                           clear_icon,
+    items.push(icon_button(clear_icon.resolve(icons),
                            l10n::playback::clear_queue(),
                            snapshot.connected && snapshot.can_remove && actions.control &&
                                snapshot.entries && ! snapshot.entries->is_empty(),

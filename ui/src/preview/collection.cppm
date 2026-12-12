@@ -97,8 +97,7 @@ auto collection_empty_message(const CollectionData& data) -> String {
 
 [[vui::compose]]
 auto collection_row(BrowseRows rows, CollectionData detail, Index index, Index count,
-                    ActivateMedia activate, MediaFocusTarget focus, MediaActionsHandle actions)
-    -> cx::Element {
+                    ActivateMedia activate, MediaActionsHandle actions) -> cx::Element {
     const auto&       entry = (*rows.get())[usize(index)];
     mat::ListItemArgs args {
         .headline   = browse_title(entry),
@@ -119,10 +118,7 @@ auto collection_row(BrowseRows rows, CollectionData detail, Index index, Index c
                                                : None<MediaKey>());
         };
     }
-    auto item = mat::list_item(rstd::move(args));
-    return focus ? focus->attach(
-                       entry.key.kind, entry.key.id.as_str(), collection_section, rstd::move(item))
-                 : rstd::move(item);
+    return mat::list_item(rstd::move(args));
 }
 
 [[vui::compose]]
@@ -174,23 +170,22 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
                           });
                 return;
             }
-            list.items(count,
-                       {
-                           .key =
-                               [rows](Index index) {
-                                   const auto& key = (*rows.get())[usize(index)].key;
-                                   const auto  name =
-                                       rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-                                   return cx::Key { name.as_str() };
-                               },
-                           .content_type =
-                               [](Index) {
-                                   return cx::Key { "collection-row"_str };
-                               },
-                       },
-                       [rows, detail, count, activate, focus, actions](Index index) {
-                           return collection_row(
-                               rows, detail, index, count, activate, focus, actions);
+            list.items(rows,
+                       { .key = browse_row_key,
+                         .content_type =
+                             [](const BrowseEntry&) {
+                                 return cx::Key { "collection-row"_str };
+                             } },
+                       [rows, detail, count, activate, focus, actions](Index              index,
+                                                                       const BrowseEntry& entry) {
+                           auto item =
+                               collection_row(rows, detail, index, count, activate, actions);
+                           if (focus)
+                               return focus->attach(entry.key.kind,
+                                                    entry.key.id.as_str(),
+                                                    collection_section,
+                                                    rstd::move(item));
+                           return item;
                        });
         });
 

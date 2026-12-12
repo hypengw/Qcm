@@ -235,11 +235,10 @@ auto mix_controls(MixDetailsData profile, Scalar width, bool playable, bool song
 }
 
 [[vui::compose]]
-auto mix_track(MixTracks rows, Index index, Index count, bool show_duration,
+auto mix_track(MixTracks rows, Index index, i64 song_id, Index count, bool show_duration,
                ActivateAlbumTrack play_track, const MediaActionsHandle& actions,
                const MixDetailsData& profile, const Option<CurrentSong>& current_song)
     -> cx::Element {
-    const auto song_id = (*rows.tracks)[usize(index)].song_id;
     const bool current = current_song && is_current_song(cx::read(*current_song), song_id);
     const auto  model         = song_row_model(song_id, actions);
     const auto& track         = (*rows.tracks)[usize(index)];
@@ -356,25 +355,75 @@ export struct [[pmacro::derive("rstd::Clone")]] MixDetailArgs {
     bool                       refreshing {};
 };
 
-export [[vui::compose]]
-auto mix_detail(MixDetailArgs args) -> cx::Element {
-    using namespace vui;
-    const auto& profile = args.profile;
-    const auto& rows    = args.rows;
-    const auto  size    = args.size;
-    const auto  compact = args.compact;
-    const auto [count, playable, songs_loading, failed, empty_mix] =
-        mix_track_state(rows, args.footer, args.refreshing);
-    const auto layout        = cx::read(page_context).value;
-    const auto page_margins = layout.margins();
-    const auto spacing       = mat::list_item_segment_gap();
-    const auto content_width =
-        rstd::cmp::max(Scalar(0), size.width - page_margins.left - page_margins.right);
+namespace
+{
+void declare_mix_tracks(cx::LazyListScope& items, const MixDetailArgs& args, Index count,
+                        Scalar content_width) {
+    if (! count) return;
+    const auto& rows = args.rows;
+    items.items(rows.tracks,
+                {
+                    .key =
+                        [](const AlbumTrack& track) {
+                            return cx::Key { track.row_key.as_str() };
+                        },
+                    .content_type =
+                        [](const AlbumTrack&) {
+                            return cx::Key { "mix-track"_str };
+                        },
+                },
+                [rows,
+                 count,
+                 content_width,
+                 show_duration = ! args.compact,
+                 play_track    = args.play_track,
+                 actions       = args.actions,
+                 profile       = args.profile,
+                 current_song  = args.current_song.clone()](Index i, const AlbumTrack& track) {
+                    const auto width = rstd::cmp::max(Scalar(0), content_width - 2 * track_margin);
+                    return cx::Stack { mix_track(rows,
+                                                 i,
+                                                 track.song_id,
+                                                 count,
+                                                 show_duration,
+                                                 play_track,
+                                                 actions,
+                                                 profile,
+                                                 current_song)
+                                           .width(width)
+                                           .align_x(Alignment::Center) }
+                        .width(content_width)
+                        .hit_self(false);
+                });
+}
 
-    const auto decoration =
-        detail_pane_decoration(mat::current_theme(), compact, layout.base_margins.bottom);
-    const bool wide    = size.width >= wide_width;
-    auto       content = cx::remember_lazy_content(
+void declare_mix_footer(cx::LazyListScope& list, const MixDetailArgs& args, MixTrackState state) {
+    if (state.failed || (state.loading && ! args.refreshing))
+        list.item({ .key          = Some(cx::Key { Serial(1) }),
+                    .content_type = Some(cx::Key { "mix-footer"_str }) },
+                  [footer = args.footer, retry = args.retry] {
+                      return mix_footer(footer, retry);
+                  });
+    else if (state.empty)
+        list.item({ .key          = Some(cx::Key { Serial(1) }),
+                    .content_type = Some(cx::Key { "mix-footer"_str }) },
+                  [] {
+                      const auto theme = mat::current_theme();
+                      return mix_notice(l10n::browse::no_songs().as_str(),
+                                        theme.colors.on_surface_variant,
+                                        theme);
+                  });
+}
+
+[[vui::compose]]
+auto remember_mix_content(const MixDetailArgs& args, MixTrackState state, Scalar content_width,
+                          Scalar spacing, Scalar base_bottom) -> cx::LazyContent {
+    const auto& profile    = args.profile;
+    const auto& rows       = args.rows;
+    const auto  compact    = args.compact;
+    const auto  decoration = detail_pane_decoration(mat::current_theme(), compact, base_bottom);
+    const bool  wide       = args.size.width >= wide_width;
+    return cx::remember_lazy_content(
         { cx::by_identity(profile),
           cx::by_identity(rows.tracks),
           content_width,
@@ -407,44 +456,6 @@ auto mix_detail(MixDetailArgs args) -> cx::Element {
                                   content_width,
                                   spacing);
                           });
-            auto add_tracks = [&](cx::LazyListScope& items) {
-                items.items(
-                    count,
-                    {
-                        .key =
-                            [rows](Index i) {
-                                return cx::Key { (*rows.tracks)[usize(i)].row_key.as_str() };
-                            },
-                        .content_type =
-                            [](Index) {
-                                return cx::Key { "mix-track"_str };
-                            },
-                    },
-                    [rows,
-                     count,
-                     content_width,
-                     show_duration = ! compact,
-                     play_track    = args.play_track,
-                     actions       = args.actions,
-                     profile,
-                     current_song = rstd::move(args.current_song)](Index i) {
-                        const auto width =
-                            rstd::cmp::max(Scalar(0), content_width - 2 * track_margin);
-                        return cx::Stack { mix_track(rows,
-                                                     i,
-                                                     count,
-                                                     show_duration,
-                                                     play_track,
-                                                     actions,
-                                                     profile,
-                                                     current_song)
-                                               .width(width)
-                                               .align_x(Alignment::Center) }
-                            .width(content_width)
-                            .hit_self(false);
-                    });
-            };
-
             list.range(cx::Key { "mix-detail-pane"_str },
                        Some(cx::LazyRangeDecoration(decoration)),
                        [&](cx::LazyListScope& pane) {
@@ -453,12 +464,12 @@ auto mix_detail(MixDetailArgs args) -> cx::Element {
                                            .content_type = Some(cx::Key { "mix-controls"_str }) },
                                          [profile,
                                           content_width,
-                                          playable,
-                                          songs_loading,
-                                          refreshing = args.refreshing,
-                                          append     = args.append,
-                                          refresh    = args.refresh,
-                                          comments   = rstd::move(args.comments)] {
+                                          playable      = state.playable,
+                                          songs_loading = state.loading,
+                                          refreshing    = args.refreshing,
+                                          append        = args.append,
+                                          refresh       = args.refresh,
+                                          comments      = args.comments] {
                                              return mix_controls(profile,
                                                                  content_width,
                                                                  playable,
@@ -469,26 +480,27 @@ auto mix_detail(MixDetailArgs args) -> cx::Element {
                                                                  comments);
                                          });
                            }
-                           pane.range(mix_track_range_key(), add_tracks);
+                           pane.range(mix_track_range_key(), [&](cx::LazyListScope& items) {
+                               declare_mix_tracks(items, args, state.count, content_width);
+                           });
                        });
-            if (failed || (songs_loading && ! args.refreshing))
-                list.item({ .key          = Some(cx::Key { Serial(1) }),
-                            .content_type = Some(cx::Key { "mix-footer"_str }) },
-                          [footer = args.footer, retry = args.retry] {
-                              return mix_footer(footer, retry);
-                          });
-            else if (empty_mix)
-                list.item({ .key          = Some(cx::Key { Serial(1) }),
-                            .content_type = Some(cx::Key { "mix-footer"_str }) },
-                          [] {
-                              const auto theme = mat::current_theme();
-                              return mix_notice(l10n::browse::no_songs().as_str(),
-                                                theme.colors.on_surface_variant,
-                                                theme);
-                          });
+            declare_mix_footer(list, args, state);
         });
-    const auto can_play_playlist = playable && args.play_playlist.is_some();
-    auto       padding           = page_margins;
+}
+} // namespace
+
+export [[vui::compose]]
+auto mix_detail(MixDetailArgs args) -> cx::Element {
+    using namespace vui;
+    const auto size          = args.size;
+    const auto layout        = cx::read(page_context).value;
+    auto       padding       = layout.margins();
+    const auto spacing       = mat::list_item_segment_gap();
+    const auto content_width = rstd::cmp::max(Scalar(0), size.width - padding.left - padding.right);
+    const auto state         = mix_track_state(args.rows, args.footer, args.refreshing);
+    const auto can_play_playlist = state.playable && args.play_playlist.is_some();
+    auto       content =
+        remember_mix_content(args, state, content_width, spacing, layout.base_margins.bottom);
     padding.bottom += 16;
     const auto viewport = cx::node();
     auto       page     = cx::lazy_column({ .state                   = args.scroll,

@@ -523,8 +523,7 @@ auto cover_placeholder(Scalar side, const mat::Theme& theme) -> cx::Element {
 
 [[vui::compose]]
 auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activate,
-                 LibraryLayout layout, const MediaActionsHandle& actions,
-                 const MediaFocusTarget& focus) -> cx::Element {
+                 LibraryLayout layout, const MediaActionsHandle& actions) -> cx::Element {
     const auto& item  = (*rows.get())[usize(index)];
     const auto  theme = mat::current_theme();
     const auto  open  = [rows, index, activate] {
@@ -548,9 +547,7 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
                 return media_actions_button(mount, row.key, scope.headline());
             };
         }
-        auto row = mat::list_item(rstd::move(args));
-        if (focus) return focus->attach(item.key.kind, item.key.id.as_str(), 0, rstd::move(row));
-        return row;
+        return mat::list_item(rstd::move(args));
     }
     auto appearance  = mat::card_style(theme);
     appearance.shape = mat::ShapeSpec::rounded(8);
@@ -558,37 +555,34 @@ auto library_row(BrowseRows rows, Index index, Index count, ActivateMedia activa
         appearance.colors.container = appearance.colors.disabled_container = Color { 0, 0, 0, 0 };
         appearance.elevation                                               = {};
     }
-    auto card =
-        mat::card({
-                      .on_click = open,
-                      .style    = Some(appearance),
-                      .content =
-                          [rows, index, theme] {
-                              return cx::with_constraints(
-                                  cx::Key { "library-card-content"_str },
-                                  [rows, index, theme](cx::CompositionContext&,
-                                                       LayoutConstraints limits) -> cx::Element {
-                                      const auto side =
-                                          limits.max_width.unwrap_or(limits.min_width);
-                                      const auto& entry = (*rows.get())[usize(index)];
-                                      auto        image = cover_art(
-                                          entry.key, side, cover_placeholder(side, theme));
-                                      return cx::Column { rstd::move(image),
-                                                          media_grid_caption(
-                                                              browse_title(entry).as_str(),
-                                                              browse_subtitle(entry).as_str(),
-                                                              side,
-                                                              theme) }
-                                          .width(side)
-                                          .gap(8)
-                                          .hit_self(false);
-                                  });
-                          },
-                  })
-            .align_x(Alignment::Stretch)
-            .hit_self(false);
-    if (focus) return focus->attach(item.key.kind, item.key.id.as_str(), 0, rstd::move(card), true);
-    return card;
+    return mat::card({
+                         .on_click = open,
+                         .style    = Some(appearance),
+                         .content =
+                             [rows, index, theme] {
+                                 return cx::with_constraints(
+                                     cx::Key { "library-card-content"_str },
+                                     [rows, index, theme](cx::CompositionContext&,
+                                                          LayoutConstraints limits) -> cx::Element {
+                                         const auto side =
+                                             limits.max_width.unwrap_or(limits.min_width);
+                                         const auto& entry = (*rows.get())[usize(index)];
+                                         auto        image = cover_art(
+                                             entry.key, side, cover_placeholder(side, theme));
+                                         return cx::Column { rstd::move(image),
+                                                             media_grid_caption(
+                                                                 browse_title(entry).as_str(),
+                                                                 browse_subtitle(entry).as_str(),
+                                                                 side,
+                                                                 theme) }
+                                             .width(side)
+                                             .gap(8)
+                                             .hit_self(false);
+                                     });
+                             },
+                     })
+        .align_x(Alignment::Stretch)
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -652,25 +646,25 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
               status,
               retry },
             [&](cx::LazyListScope& list) {
-                list.items(
-                    count,
-                    {
-                        .key =
-                            [rows](Index index) {
-                                const auto& key = (*rows.get())[usize(index)].key;
-                                const auto  id =
-                                    rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-                                return cx::Key { id.as_str() };
-                            },
-                        .content_type =
-                            [grid](Index) {
-                                return cx::Key { grid ? "media-card"_str : "media-row"_str };
-                            },
-                    },
-                    [rows, count, activate, layout = display.layout, actions, focus](
-                        Index index) -> cx::Element {
-                        return library_row(rows, index, count, activate, layout, actions, focus);
-                    });
+                if (count)
+                    list.items(
+                        rows,
+                        { .key = browse_row_key,
+                          .content_type =
+                              [grid](const BrowseEntry&) {
+                                  return cx::Key { grid ? "media-card"_str : "media-row"_str };
+                              } },
+                        [rows, count, activate, layout = display.layout, actions, focus, grid](
+                            Index index, const BrowseEntry& entry) {
+                            auto item = library_row(rows, index, count, activate, layout, actions);
+                            if (focus)
+                                return focus->attach(entry.key.kind,
+                                                     entry.key.id.as_str(),
+                                                     0,
+                                                     rstd::move(item),
+                                                     grid);
+                            return item;
+                        });
                 if (status != AlbumLibraryFooter::None)
                     list.item({ .key          = Some(cx::Key { Serial(0) }),
                                 .content_type = Some(cx::Key { "library-append"_str }),

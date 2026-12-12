@@ -35,6 +35,13 @@ class WindowCompositionStats {
                 source_text(source.file_name()), source.line(), source.column(), row.visited, row.skipped,
                 row.executed, row.speculative);
         }
+        for (const auto& row : snapshot.lazy_content) {
+            const auto& source = row.source;
+            rstd::io::eprintln(
+                "Qcm Vui compose_statistics {} provider source={}:{}:{} speculative={} created={} reused={}",
+                sample, source_text(source.file_name()), source.line(), source.column(), row.speculative,
+                row.created, row.reused);
+        }
         for (const auto& row : snapshot.lazy) {
             const auto& source = row.source;
             rstd::io::eprintln(

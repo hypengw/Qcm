@@ -91,6 +91,11 @@ inline auto browse_title(const BrowseEntry& entry) -> String {
     return entry.unknown_artist ? l10n::browse::unknown_artist() : String::make(entry.title.as_str());
 }
 
+inline auto browse_row_key(const BrowseEntry& row) -> cx::Key {
+    const auto id = rstd::format("{}:{}", unsigned(row.key.kind), row.key.id.as_str());
+    return cx::Key { id.as_str() };
+}
+
 using BrowseRowList = StoreVector<BrowseEntry>;
 using BrowseRows = rstd::rc::Rc<const BrowseRowList>;
 

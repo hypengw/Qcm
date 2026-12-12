@@ -242,13 +242,66 @@ auto library_mode_switch(AlbumLibraryMode mode, ChangeAlbumLibraryMode change) -
     });
 }
 
+void declare_albums(cx::LazyListScope& items, const AlbumResults& albums, Index count,
+                    OpenAlbum open, const AlbumLibraryOptions& options) {
+    if (! count) return;
+    const bool grid = options.mode == AlbumLibraryMode::Grid;
+    items.items(
+        albums,
+        {
+            .key =
+                [](const AlbumSummary& album) {
+                    return cx::Key { album.id.as_str() };
+                },
+            .content_type =
+                [grid](const AlbumSummary&) {
+                    return cx::Key { grid ? "album-card"_str : "album-row"_str };
+                },
+        },
+        [albums,
+         count,
+         open,
+         grid,
+         focus         = options.focus,
+         background    = options.card_background,
+         subtitle_mode = options.grid_subtitle,
+         empty_tracks  = options.list_empty_tracks,
+         joins_toolbar = options.list_joins_toolbar,
+         actions       = options.actions,
+         play_album = options.play_album](Index index, const AlbumSummary& album) -> cx::Element {
+            auto item =
+                grid ? album_card(albums, index, open, background, subtitle_mode, play_album)
+                     : album_row(albums, index, count, open, actions, empty_tracks, joins_toolbar);
+            return focus ? focus->attach(
+                               MediaKind::Album, album.id.as_str(), 0, rstd::move(item), grid)
+                         : rstd::move(item);
+        });
+}
+
+void declare_album_footer(cx::LazyListScope& items, Index count, AlbumLibraryFooter status,
+                          RetryAlbumAppend retry) {
+    if (count && status == AlbumLibraryFooter::None) return;
+    items.item({ .key          = Some(cx::Key { Serial(0) }),
+                 .content_type = Some(cx::Key { "library-footer"_str }),
+                 .span         = 0 },
+               [footer = status, empty_library = ! count, retry]() -> cx::Element {
+                   if (empty_library &&
+                       (footer == AlbumLibraryFooter::None || footer == AlbumLibraryFooter::End))
+                       return status_text(l10n::browse::no_albums().as_str(), mat::current_theme());
+                   return cx::Stack { library_footer(footer, retry).align_y(Alignment::Center) }
+                       .height(112)
+                       .align_x(Alignment::Stretch)
+                       .hit_self(false);
+               });
+}
+
 [[vui::compose]]
 auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
                   const AlbumLibraryOptions&                 options,
                   cx::OptionalAction<void(AlbumLibraryMode)> change, Size size) -> cx::Element {
-    const bool      grid  = options.mode == AlbumLibraryMode::Grid;
-    const auto      count = albums ? item_count(albums->len()) : 0;
-    auto            content = cx::remember_lazy_content(
+    const bool grid    = options.mode == AlbumLibraryMode::Grid;
+    const auto count   = albums ? item_count(albums->len()) : 0;
+    auto       content = cx::remember_lazy_content(
         { cx::by_identity(albums),
           open,
           grid,
@@ -270,66 +323,7 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
                           options.detail_header->profile);
             }
             auto add_albums = [&](cx::LazyListScope& items) {
-                items.items(
-                    count,
-                    {
-                        .key =
-                            [albums](Index index) {
-                                return cx::Key { (*albums.get())[usize(index)].id.as_str() };
-                            },
-                        .content_type =
-                            [grid](Index) {
-                                return cx::Key { grid ? "album-card"_str : "album-row"_str };
-                            },
-                    },
-                    [albums,
-                     count,
-                     open,
-                     grid,
-                     focus         = options.focus,
-                     background    = options.card_background,
-                     subtitle_mode = options.grid_subtitle,
-                     empty_tracks  = options.list_empty_tracks,
-                     joins_toolbar = options.list_joins_toolbar,
-                     actions       = options.actions,
-                     play_album    = options.play_album](Index index) -> cx::Element {
-                        auto item =
-                            grid ? album_card(
-                                       albums, index, open, background, subtitle_mode, play_album)
-                                 : album_row(albums,
-                                             index,
-                                             count,
-                                             open,
-                                             actions,
-                                             empty_tracks,
-                                             joins_toolbar);
-                        return focus ? focus->attach(MediaKind::Album,
-                                                     (*albums.get())[usize(index)].id.as_str(),
-                                                     0,
-                                                     rstd::move(item),
-                                                     grid)
-                                     : rstd::move(item);
-                    });
-            };
-            auto add_footer = [&](cx::LazyListScope& items) {
-                if (count && options.footer == AlbumLibraryFooter::None) return;
-                items.item({ .key          = Some(cx::Key { Serial(0) }),
-                             .content_type = Some(cx::Key { "library-footer"_str }),
-                             .span         = 0 },
-                           [footer        = options.footer,
-                            empty_library = ! count,
-                            retry         = options.retry]() -> cx::Element {
-                               if (empty_library && (footer == AlbumLibraryFooter::None ||
-                                                     footer == AlbumLibraryFooter::End))
-                                   return status_text(l10n::browse::no_albums().as_str(),
-                                                      mat::current_theme());
-                               return cx::Stack {
-                                   library_footer(footer, retry).align_y(Alignment::Center)
-                               }
-                                   .height(112)
-                                   .align_x(Alignment::Stretch)
-                                   .hit_self(false);
-                           });
+                declare_albums(items, albums, count, open, options);
             };
             if (options.detail_header) {
                 list.range(cx::Key { "library-detail-pane"_str },
@@ -344,7 +338,7 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
             } else {
                 add_albums(list);
             }
-            add_footer(list);
+            declare_album_footer(list, count, options.footer, options.retry);
         });
     const auto   header_height = change ? rstd::cmp::min(size.height, toolbar_height) : Scalar(0);
     const auto cells         = grid ? options.grid_cells : cx::GridCells::fixed(1);

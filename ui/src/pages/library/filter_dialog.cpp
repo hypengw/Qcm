@@ -101,6 +101,22 @@ struct FilterDraft {
         return {};
     }
 
+    void add_group(Field first_field) {
+        i32 group {};
+        for (const auto& row : rows.as_slice()) group = max(group, row.rule.group);
+        if (const auto previous = rows.last()) {
+            if (group == i32::MAX) {
+                group = i32();
+                while (group < i32::MAX && has_group(group)) group += i32(1);
+                if (group == i32::MAX) return;
+            } else {
+                group += i32(1);
+            }
+            links.push({ (*previous)->rule.group, group, false });
+        }
+        rows.push(draft_rule(next_id++, new_rule(group, first_field)));
+    }
+
     auto rules_with_links() const -> LibraryRuleSet {
         LibraryRuleSet set;
         set.rules.reserve(rows.len());
@@ -599,32 +615,30 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
             .hit_self(false)
             .build());
 }
-} // namespace
+
+constexpr Scalar filter_gap = 8;
+
+struct FilterEditor {
+    Category     category;
+    Field        first_field;
+    LibraryRules applied;
+    DraftState   draft;
+    MenuState    menu;
+};
+
+struct FilterRows {
+    Vec<cx::Element> content;
+    bool             dirty;
+    bool             can_apply;
+};
 
 [[vui::compose]]
-auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
-                           cx::Action<void(LibraryRules)>          apply,
-                           cx::Action<void(vui::PopupCloseReason)> dismiss, vui::Size size)
-    -> cx::Element {
-    if (size.width <= 0 || size.height <= 0) return {};
-    auto category_scope = cx::group(cx::Key { Serial(category) });
-    if (! applied) applied = make_rc<LibraryRuleSet>().to_const();
-    const auto       initial     = cx::remember([&] {
-        return Draft { make_rc<FilterDraft>(*applied.get()).to_const() };
-    });
-    const auto       draft       = cx::state(initial);
-    const auto       menu        = cx::state(Option<FilterMenu> {});
-    const auto       snapshot    = draft.get();
-    const auto&      current     = *snapshot.get();
-    const auto       open_menu   = menu.get();
-    const auto       theme       = mat::current_theme();
-    const auto       first_field = library_filter_fields(category)[usize()];
-    const auto       width       = min(Scalar(420), max(Scalar(1), size.width - 48));
-    const auto       padding     = min(Scalar(16), width / 12);
-    const auto       inner       = width - 2 * padding;
-    constexpr Scalar gap         = 8;
-
-    auto clear = tool_icon(
+auto filter_toolbar(const FilterEditor& editor, Scalar inner, bool has_rows) -> cx::Element {
+    const auto draft       = editor.draft;
+    const auto menu        = editor.menu;
+    const auto first_field = editor.first_field;
+    const auto theme       = mat::current_theme();
+    auto       clear       = tool_icon(
         &Messages::clear_all_rules,
         icons::clear_all(),
         [draft, menu] {
@@ -634,33 +648,30 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                 next.links.clear();
             });
         },
-        ! current.rows.is_empty());
-    auto add_group =
-        tool_icon(&Messages::add_group, icons::add(), [draft, first_field] {
-            change_draft(draft, [&](FilterDraft& next) {
-                i32 group {};
-                for (const auto& row : next.rows.as_slice()) group = max(group, row.rule.group);
-                if (const auto previous = next.rows.last()) {
-                    if (group == i32::MAX) {
-                        group = i32();
-                        while (group < i32::MAX && next.has_group(group)) group += i32(1);
-                        if (group == i32::MAX) return;
-                    } else {
-                        group += i32(1);
-                    }
-                    next.links.push({ (*previous)->rule.group, group, false });
-                }
-                next.rows.push(draft_rule(next.next_id++, new_rule(group, first_field)));
-            });
+        has_rows);
+    auto add_group = tool_icon(&Messages::add_group, icons::add(), [draft, first_field] {
+        change_draft(draft, [&](FilterDraft& next) {
+            next.add_group(first_field);
         });
-    auto toolbar =
-        cx::Stack { caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
-                    cx::Row { rstd::move(clear), rstd::move(add_group) }
-                        .align_x(Alignment::End)
-                        .hit_self(false) }
-            .width(inner)
-            .hit_self(false);
+    });
+    return cx::Stack {
+        caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
+        cx::Row { rstd::move(clear), rstd::move(add_group) }.align_x(Alignment::End).hit_self(false)
+    }
+        .width(inner)
+        .hit_self(false);
+}
 
+[[vui::compose]]
+auto filter_rows(const FilterEditor& editor, Scalar inner) -> FilterRows {
+    const auto       category    = editor.category;
+    const auto       draft       = editor.draft;
+    const auto       menu        = editor.menu;
+    const auto       snapshot    = draft.get();
+    const auto&      current     = *snapshot.get();
+    const auto       open_menu   = menu.get();
+    const auto       theme       = mat::current_theme();
+    const auto       first_field = editor.first_field;
     Vec<cx::Element> rows;
     Option<i32>      previous;
     usize            ordinal {};
@@ -693,9 +704,9 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         } else {
             edited.rules.push(LibraryRule(row.rule));
         }
-        auto editor = rule_editor(row, category, draft, menu, theme, inner, invalid_input);
+        auto input = rule_editor(row, category, draft, menu, theme, inner, invalid_input);
         Vec<cx::Element> row_content;
-        row_content.push(rstd::move(editor));
+        row_content.push(rstd::move(input));
         const auto& active = open_menu;
         if (active && active->row == row.id &&
             (active->kind != MenuKind::Type || row.rule.field == Field::Type)) {
@@ -706,7 +717,17 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         rows.push(cx::fragment(rstd::move(row_content)).key(key));
     }
 
-    const bool dirty = ! readable || edited != *applied.get();
+    const bool dirty = ! readable || edited != *editor.applied.get();
+    return { rstd::move(rows), dirty, dirty && readable && library_valid_rules(category, edited) };
+}
+
+[[vui::compose]]
+auto filter_actions(const FilterEditor& editor, bool dirty, bool can_apply,
+                    cx::Action<void(LibraryRules)> apply) -> cx::Element {
+    const auto category = editor.category;
+    const auto applied  = editor.applied;
+    const auto draft    = editor.draft;
+    const auto menu     = editor.menu;
     auto       reset   = mat::button({
         .label = l10n::browse::reset(),
         .on_click =
@@ -721,7 +742,7 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
         .enabled = dirty,
         .variant = mat::ButtonVariant::Text,
     });
-    auto       confirm = mat::button({
+    auto       confirm  = mat::button({
         .label = l10n::browse::apply(),
         .on_click =
             [draft, applied, category, apply] {
@@ -731,13 +752,40 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                 if (rules && *rules != *applied.get() && library_valid_rules(category, *rules))
                     apply(make_rc<LibraryRuleSet>(rstd::move(rules).unwrap()).to_const());
             },
-        .enabled = dirty && readable && library_valid_rules(category, edited),
+        .enabled = can_apply,
         .variant = mat::ButtonVariant::Text,
     });
-    auto       actions = cx::Row { rstd::move(reset), rstd::move(confirm) }
-                             .align_x(Alignment::End)
-                             .gap(gap)
-                             .hit_self(false);
+    return cx::Row { rstd::move(reset), rstd::move(confirm) }
+        .align_x(Alignment::End)
+        .gap(filter_gap)
+        .hit_self(false);
+}
+
+} // namespace
+
+[[vui::compose]]
+auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
+                           cx::Action<void(LibraryRules)>          apply,
+                           cx::Action<void(vui::PopupCloseReason)> dismiss, vui::Size size)
+    -> cx::Element {
+    if (size.width <= 0 || size.height <= 0) return {};
+    auto category_scope = cx::group(cx::Key { Serial(category) });
+    if (! applied) applied = make_rc<LibraryRuleSet>().to_const();
+    const auto         initial = cx::remember([&] {
+        return Draft { make_rc<FilterDraft>(*applied.get()).to_const() };
+    });
+    const auto         draft   = cx::state(initial);
+    const auto         menu    = cx::state(Option<FilterMenu> {});
+    const FilterEditor editor {
+        category, library_filter_fields(category)[usize()], applied, draft, menu
+    };
+    const auto theme              = mat::current_theme();
+    const auto width              = min(Scalar(420), max(Scalar(1), size.width - 48));
+    const auto padding            = min(Scalar(16), width / 12);
+    const auto inner              = width - 2 * padding;
+    auto [rows, dirty, can_apply] = filter_rows(editor, inner);
+    auto toolbar                  = filter_toolbar(editor, inner, ! rows.is_empty());
+    auto actions                  = filter_actions(editor, dirty, can_apply, apply);
 
     auto body = cx::elements(
         { caption(l10n::browse::filter().as_str(), theme, mat::TypographyRole::HeadlineSmall),
@@ -760,7 +808,7 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
                        .style(NodeStyleBuilder {}
                                   .width(width)
                                   .padding(padding)
-                                  .gap(gap)
+                                  .gap(filter_gap)
                                   .radius(28)
                                   .background(theme.colors.surface_container_high)
                                   .hit_self(false)

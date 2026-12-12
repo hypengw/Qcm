@@ -913,6 +913,108 @@ struct WelcomeContentLayout {
         return Ok(context.layout_adapter(previous, style, *this));
     }
 };
+
+struct WelcomeState {
+    bool    setup, loading;
+    cx::Key source;
+};
+
+auto welcome_state(const Rc<const ProviderAdminSnapshot>& snapshot) -> WelcomeState {
+    const bool active = snapshot && snapshot->onboarding;
+    const bool setup  = active && snapshot->route == ProviderAdminRoute::Setup;
+    const bool loading =
+        ! active ||
+        (snapshot->error.is_empty() &&
+         (setup ? ! snapshot->form
+                : snapshot->busy && (! snapshot->kinds || snapshot->kinds->is_empty())));
+    return { setup, loading, cx::Key { setup ? "welcome-setup"_str : "welcome-types"_str } };
+}
+
+[[vui::compose]]
+auto welcome_bar(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch dispatch)
+    -> cx::Element {
+    const bool can_back =
+        snapshot->can_navigate && snapshot->path && snapshot->path->len() > usize(1);
+    return mat::top_app_bar(
+        {
+            .title   = admin_title(ProviderAdminRoute::Setup),
+            .options = { .container_color = Some(Color(mat::current_theme().colors.surface)) },
+            .navigation =
+                [dispatch, can_back] {
+                    return admin_icon_button(l10n::provider::back(),
+                                             icons::arrow_back(),
+                                             admin_click(dispatch, { Back }),
+                                             can_back);
+                },
+        });
+}
+
+[[vui::compose]]
+auto welcome_content(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch dispatch,
+                     WelcomeContentLayout layout, bool setup) -> cx::Element {
+    const auto       theme = mat::current_theme();
+    const auto       width = layout.width;
+    Vec<cx::Element> rows;
+    if (setup) {
+        if (snapshot->form)
+            rows.push(provider_form(snapshot->form,
+                                    false,
+                                    snapshot->busy,
+                                    dispatch,
+                                    width,
+                                    theme,
+                                    issue_label(snapshot->error).as_str()));
+        else
+            rows.push(admin_text(issue_label(snapshot->error).as_str(),
+                                 theme,
+                                 mat::TypographyRole::BodyMedium,
+                                 true));
+    } else {
+        rows.push(admin_text(admin_title(ProviderAdminRoute::Add).as_str(),
+                             theme,
+                             mat::TypographyRole::TitleLarge,
+                             false,
+                             true));
+        rows.push(kind_rows(snapshot, dispatch, theme));
+    }
+    auto content = cx::element(layout, rstd::move(rows)).width(width).hit_self(false);
+    auto body    = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
+                       .width(width)
+                       .height(layout.scroll_height)
+                       .align_x(Alignment::Center)
+                       .align_y(Alignment::Start);
+    if (setup) {
+        const auto scroll = cx::node();
+        body              = page_scrollbar(rstd::move(body).reference(scroll), scroll);
+    }
+    return body;
+}
+
+[[vui::compose]]
+auto welcome_body(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch dispatch,
+                  WelcomeContentLayout layout, Scalar viewport_width, const WelcomeState& state)
+    -> cx::Element {
+    Vec<cx::Element> layers;
+    if (state.loading) {
+        layers.push(cx::Stack {
+            mat::circular_progress_indicator(
+                { .extent = Some(Scalar(32)), .label = l10n::provider::loading_providers() }) }
+                        .align_x(Alignment::Center)
+                        .align_y(Alignment::Center)
+                        .hit_self(false));
+    } else if (layout.scroll_height > 0) {
+        auto group = cx::group(state.source);
+        layers.push(welcome_content(snapshot, dispatch, layout, state.setup));
+        if (snapshot->busy && layout.body_height >= 4)
+            layers.push(
+                mat::linear_progress_indicator({ .extent = Some(Scalar(viewport_width)),
+                                                 .label = l10n::provider::request_in_progress() }));
+    }
+    return cx::stack(rstd::move(layers))
+        .width(viewport_width)
+        .height(layout.body_height)
+        .hit_self(false);
+}
 } // namespace
 
 [[vui::compose]]
@@ -932,100 +1034,26 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
     if (viewport.width <= 0 || viewport.height <= 0) return {};
 
     const auto       theme  = mat::current_theme();
-    const bool       active = snapshot && snapshot->onboarding;
-    const auto       route  = active ? snapshot->route : ProviderAdminRoute::Closed;
-    const bool       setup  = route == ProviderAdminRoute::Setup;
-    const auto       source = cx::Key { setup ? "welcome-setup"_str : "welcome-types"_str };
+    const auto       state  = welcome_state(snapshot);
     constexpr Scalar margin = 4;
     constexpr Scalar footer = 48 + 2 * margin;
-    const auto       bar    = setup ? mat::top_app_bar_collapsed_height() : Scalar(0);
+    const auto       bar    = state.setup ? mat::top_app_bar_collapsed_height() : Scalar(0);
     const auto       height = max(Scalar(0), viewport.height - bar);
     const auto       inset  = min(Scalar(16), viewport.width / 8);
-    const auto       width  = min(setup ? Scalar(300) : Scalar(400), viewport.width - 2 * inset);
-    const bool       loading =
-        ! active ||
-        (snapshot->error.is_empty() &&
-         (setup ? ! snapshot->form
-                : snapshot->busy && (! snapshot->kinds || snapshot->kinds->is_empty())));
-
+    const auto width = min(state.setup ? Scalar(300) : Scalar(400), viewport.width - 2 * inset);
+    const WelcomeContentLayout layout {
+        width, height, max(Scalar(0), height - footer), ! state.setup
+    };
     Vec<cx::Element> page;
-    if (setup) {
-        const bool can_back =
-            snapshot->can_navigate && snapshot->path && snapshot->path->len() > usize(1);
-        page.push(mat::top_app_bar({
-            .title   = admin_title(route),
-            .options = { .container_color = Some(Color(theme.colors.surface)) },
-            .navigation =
-                [dispatch, can_back] {
-                    return admin_icon_button(l10n::provider::back(),
-                                             icons::arrow_back(),
-                                             admin_click(dispatch, { Back }),
-                                             can_back);
-                },
-        }));
-    }
-
-    Vec<cx::Element> layers;
-    const auto       scroll_height = max(Scalar(0), height - footer);
-    if (loading) {
-        layers.push(cx::Stack {
-            mat::circular_progress_indicator(
-                { .extent = Some(Scalar(32)), .label = l10n::provider::loading_providers() }) }
-                        .align_x(Alignment::Center)
-                        .align_y(Alignment::Center)
-                        .hit_self(false));
-    } else if (scroll_height > 0) {
-        auto             group = cx::group(source);
-        Vec<cx::Element> rows;
-        if (setup) {
-            if (snapshot->form)
-                rows.push(provider_form(snapshot->form,
-                                        false,
-                                        snapshot->busy,
-                                        dispatch,
-                                        width,
-                                        theme,
-                                        issue_label(snapshot->error).as_str()));
-            else
-                rows.push(admin_text(issue_label(snapshot->error).as_str(),
-                                     theme,
-                                     mat::TypographyRole::BodyMedium,
-                                     true));
-        } else {
-            rows.push(admin_text(admin_title(ProviderAdminRoute::Add).as_str(),
-                                 theme,
-                                 mat::TypographyRole::TitleLarge,
-                                 false,
-                                 true));
-            rows.push(kind_rows(snapshot, dispatch, theme));
-        }
-        auto content = cx::element(WelcomeContentLayout { width, height, scroll_height, ! setup },
-                                   rstd::move(rows))
-                           .width(width)
-                           .hit_self(false);
-        auto body    = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
-                           .width(width)
-                           .height(scroll_height)
-                           .align_x(Alignment::Center)
-                           .align_y(Alignment::Start);
-        if (setup) {
-            const auto scroll = cx::node();
-            body              = page_scrollbar(rstd::move(body).reference(scroll), scroll);
-        }
-        layers.push(rstd::move(body));
-        if (snapshot->busy && height >= 4)
-            layers.push(
-                mat::linear_progress_indicator({ .extent = Some(Scalar(viewport.width)),
-                                                 .label = l10n::provider::request_in_progress() }));
-    }
-    page.push(cx::stack(rstd::move(layers)).width(viewport.width).height(height).hit_self(false));
+    if (state.setup) page.push(welcome_bar(snapshot, dispatch));
+    page.push(welcome_body(snapshot, dispatch, layout, viewport.width, state));
 
     auto current = cx::column(rstd::move(page))
-                       .key(source)
+                       .key(state.source)
                        .width(viewport.width)
                        .height(viewport.height)
                        .hit_self(false);
-    auto pages   = cx::animated_content(source,
+    auto pages   = cx::animated_content(state.source,
                                         [content = rstd::move(current)] {
                                           return content;
                                         },

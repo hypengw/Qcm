@@ -220,22 +220,15 @@ auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx:
     auto        content = cx::remember_lazy_content(
         { cx::by_identity(shelf.rows), shelf.id, side, open, play, cx::by_identity(focus) },
         [&](cx::LazyListScope& list) {
-            list.items(count,
-                       {
-                           .key =
-                               [rows = shelf.rows](Index index) {
-                                   const auto& media = (*rows.get())[usize(index)].key;
-                                   auto        key   = rstd::format(
-                                       "{}:{}", unsigned(media.kind), media.id.as_str());
-                                   return cx::Key { key.as_str() };
-                               },
-                           .content_type =
-                               [](Index) {
-                                   return cx::Key { "home-card"_str };
-                               },
-                       },
+            if (! count) return;
+            list.items(shelf.rows,
+                       { .key = browse_row_key,
+                         .content_type =
+                             [](const BrowseEntry&) {
+                                 return cx::Key { "home-card"_str };
+                             } },
                        [rows = shelf.rows, section = shelf.id, side, open, play, focus](
-                           Index index) -> cx::Element {
+                           Index index, const BrowseEntry&) {
                            return home_card(rows, index, section, side, open, play, focus);
                        });
         });

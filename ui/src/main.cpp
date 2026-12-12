@@ -1,5 +1,6 @@
 module qcm.vui_ui;
 import :window.view;
+import :window.collect_stats;
 import :window.title_bar;
 import :preview.connection;
 import :preview.engagement_preview;
@@ -139,6 +140,7 @@ extern "C++" int main(int argc, char** argv) {
             .unwrap());
     if (connection.get()->attach(session, connection.downgrade()).is_err()) return 1;
     auto composition = vui::compose::Composition::create(session, root).unwrap();
+    qcm::vui_ui::WindowCompositionStats composition_stats(composition);
     composition
         .set_content(qcm::vui_ui::screen({
             .title_bar  = &title_bar,
@@ -199,6 +201,7 @@ extern "C++" int main(int argc, char** argv) {
             return true;
         });
     auto run = app.run(hooks);
+    composition_stats.finish();
     if (run.is_err()) {
         rstd::io::eprintln("Qcm window run failed: stage={}", unsigned(run.unwrap_err().stage));
         return 1;

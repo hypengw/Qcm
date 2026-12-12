@@ -259,16 +259,16 @@ auto provider_list(ProviderStatusSnapshot providers, ProviderKinds kinds, Size s
         [&](cx::LazyListScope& list) {
             if (! providers || providers->is_empty()) return;
             list.items(
-                Index(providers->len().to_primitive()),
+                providers,
                 { .key =
-                      [providers](Index i) {
-                          return cx::Key { Serial((*providers)[usize(i)].id.to_primitive()) };
+                      [](const ProviderStatusRow& row) {
+                          return cx::Key { Serial(row.id.to_primitive()) };
                       },
                   .content_type =
-                      [](Index) {
+                      [](const ProviderStatusRow&) {
                           return cx::Key { "provider-card"_str };
                       } },
-                [providers, kinds, width, sync, toggle_library](Index i) {
+                [providers, kinds, width, sync, toggle_library](Index i, const ProviderStatusRow&) {
                     return provider_card(providers, kinds, i, width, sync, toggle_library);
                 });
         });

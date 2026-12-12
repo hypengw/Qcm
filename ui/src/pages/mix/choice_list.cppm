@@ -198,21 +198,20 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
             [&](cx::LazyListScope& list) {
                 if (header)
                     list.item({ .key = Some(cx::Key { "mix-choices-header"_str }) }, *header);
-                list.items(count,
-                           {
-                               .key =
-                                   [rows = choices.rows](Index index) {
-                                       return cx::Key { (*rows)[usize(index)].key.id.as_str() };
-                                   },
-                           },
-                           [rows        = choices.rows,
-                            enabled     = choices.enabled && ! choices.submitting,
-                            show_covers = choices.show_covers,
-                            activate,
-                            count](Index index) {
-                               return choice_row(
-                                   rows, index, count, activate, enabled, show_covers);
-                           });
+                if (count)
+                    list.items(choices.rows,
+                               { .key =
+                                     [](const BrowseEntry& entry) {
+                                         return cx::Key { entry.key.id.as_str() };
+                                     } },
+                               [rows        = choices.rows,
+                                enabled     = choices.enabled && ! choices.submitting,
+                                show_covers = choices.show_covers,
+                                activate,
+                                count](Index index, const BrowseEntry&) {
+                                   return choice_row(
+                                       rows, index, count, activate, enabled, show_covers);
+                               });
                 if (footer)
                     list.item({ .key = Some(cx::Key { "mix-choices-footer"_str }) },
                               [choices, load, style] {

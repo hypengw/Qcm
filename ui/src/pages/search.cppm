@@ -380,11 +380,9 @@ auto live_search_song_row(BrowseRows rows, Index index, Index count, ActivateMed
 
 [[vui::compose]]
 auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia open,
-                     const Option<CurrentSong>& current_song, const MediaActionsHandle& actions,
-                     bool wide, const MediaFocusTarget& focus) -> cx::Element {
+                     const MediaActionsHandle& actions, const MediaFocusTarget& focus)
+    -> cx::Element {
     const auto& row = (*rows.get())[usize(index)];
-    if (row.key.kind == MediaKind::Song)
-        return live_search_song_row(rows, index, count, open, current_song, actions, wide);
     const auto        theme = mat::current_theme();
     mat::ListItemArgs args {
         .headline   = browse_title(row),
@@ -509,31 +507,25 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
               cx::by_identity(focus),
               wide },
             [&](cx::LazyListScope& list) {
-                list.items(
-                    count,
-                    {
-                        .key =
-                            [rows = page.rows](Index index) {
-                                const auto& key = (*rows.get())[usize(index)].key;
-                                const auto  id =
-                                    rstd::format("{}:{}", unsigned(key.kind), key.id.as_str());
-                                return cx::Key { id.as_str() };
-                            },
-                        .content_type =
-                            [rows = page.rows](Index index) {
-                                return cx::Key { Serial((*rows.get())[usize(index)].key.kind) };
-                            },
-                    },
-                    [rows = page.rows,
-                     count,
-                     open,
-                     current_song = rstd::move(current_song),
-                     actions,
-                     focus,
-                     wide](Index index) -> cx::Element {
-                        return live_search_row(
-                            rows, index, count, open, current_song, actions, wide, focus);
-                    });
+                if (count)
+                    list.items(page.rows,
+                               { .key = browse_row_key,
+                                 .content_type =
+                                     [](const BrowseEntry& row) {
+                                         return cx::Key { Serial(row.key.kind) };
+                                     } },
+                               [rows = page.rows,
+                                count,
+                                open,
+                                current_song = rstd::move(current_song),
+                                actions,
+                                focus,
+                                wide](Index index, const BrowseEntry& row) {
+                                   if (row.key.kind == MediaKind::Song)
+                                       return live_search_song_row(
+                                           rows, index, count, open, current_song, actions, wide);
+                                   return live_search_row(rows, index, count, open, actions, focus);
+                               });
                 if (has_status)
                     list.item({ .key = Some(cx::Key { "search-result-status"_str }) },
                               [loading = page.loading, error = page.error, retry]() {

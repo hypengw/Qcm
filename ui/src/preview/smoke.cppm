@@ -464,7 +464,9 @@ public:
             case 58: return has(snapshot, "Night Sessions 136 Glass Signal"_str);
             case 59: return activate("Open now playing"_str);
             case 60: return activate("Lyrics"_str);
-            case 61: return activate(second_lyric);
+            case 61:
+                return ! has(snapshot, "Queue"_str) && ! has(snapshot, "Pause"_str) &&
+                       activate(second_lyric);
             case 62:
                 return marked(snapshot, second_lyric, "Current lyric"_str) &&
                        wheel(session, snapshot, second_lyric);
@@ -484,8 +486,8 @@ public:
             case 64: return escape();
             case 65: return has(snapshot, "Now playing"_str) && app.resize(1100, 740).is_ok();
             case 66:
-                return width > 1000 && has(snapshot, second_lyric) &&
-                       has(snapshot, "Pause"_str) && escape();
+                return width > 1000 && has(snapshot, second_lyric) && has(snapshot, "Pause"_str) &&
+                       has(snapshot, "Queue"_str) && ! has(snapshot, "Lyrics"_str) && escape();
             case 67: return activate("Sort library"_str);
             case 68: return activate("Name"_str);
             case 69:
@@ -575,7 +577,9 @@ public:
             case 113: return escape();
             case 114: return open_home_album();
             case 115: return click(session, snapshot, "More actions for Night Bus"_str);
-            case 116: return activate("Add to favorites"_str);
+            case 116:
+                return ! has(snapshot, "Play next"_str) && has(snapshot, add_to_mix.as_str()) &&
+                       has(snapshot, "Comments"_str) && activate("Add to favorites"_str);
             case 117:
                 return report(snapshot, "Saving..."_str) ||
                        has_value(snapshot, "Remove from favorites"_str, "Added to favorites"_str);
@@ -589,7 +593,10 @@ public:
                                "More actions for Northbound"_str,
                                vui::SemanticsAction::Focus) &&
                        press(session, vui::Key::Enter);
-            case 120: return activate(add_to_mix.as_str());
+            case 120:
+                return has(snapshot, "Play next"_str) && has(snapshot, "Comments"_str) &&
+                       ! has(snapshot, "Remove from favorites"_str) &&
+                       activate(add_to_mix.as_str());
             case 121: return activate("Cancel"_str);
             case 122:
                 return focused(snapshot, "More actions for Northbound"_str) &&
@@ -618,6 +625,7 @@ public:
             case 137:
                 return handle_at(snapshot, "Reorder Northbound in queue"_str, 1) &&
                        handle_at(snapshot, "Reorder Northbound in queue"_str, 2) &&
+                       handle_at(snapshot, "Reorder Distant Radio in queue"_str, 3) &&
                        marked(snapshot, "Distant Radio"_str, "Current track"_str);
             case 138:
                 if (const auto* moved = handle_at(snapshot, "Reorder Northbound in queue"_str, 2))
@@ -630,6 +638,7 @@ public:
                 return handle_at(snapshot, "Reorder First Light in queue"_str, 0) &&
                        handle_at(snapshot, "Reorder Northbound in queue"_str, 1) &&
                        handle_at(snapshot, "Reorder Northbound in queue"_str, 3) &&
+                       handle_at(snapshot, "Reorder Distant Radio in queue"_str, 2) &&
                        marked(snapshot, "Distant Radio"_str, "Current track"_str) &&
                        drag_at_edge(session, snapshot);
             case 140: {
