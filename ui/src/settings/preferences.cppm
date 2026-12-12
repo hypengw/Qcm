@@ -344,7 +344,7 @@ auto grouped_row(mat::ListItemArgs args, mat::ListItemSegment segment, const mat
 [[vui::compose]]
 auto theme_control_row(String headline, cx::Element control, mat::ListItemSegment segment,
                        const mat::Theme& theme) -> cx::Element {
-    // A chip strip in the supporting text slot triggers the three-line minimum height.
+    // The supporting text slot imposes a three-line minimum height on these controls.
     return grouped_row({ .headline = rstd::move(headline),
                          .content =
                              [control = rstd::move(control)](const mat::ListItemScope& scope) {
@@ -378,21 +378,44 @@ template<const auto& options, class T>
 [[vui::compose]]
 auto theme_choice_row(T selected, PreferencesActions send, Scalar width,
                       mat::ListItemSegment segment, const mat::Theme& theme) -> cx::Element {
-    const auto       messages = l10n::settings::messages();
-    Vec<cx::Element> chips;
-    for (auto choice : options.choices) {
-        auto chip = mat::input_chip({
-            .label           = (messages.*choice.label)(),
-            .selected        = selected == choice.value,
-            .on_click        = pick(send, options.action, unsigned(choice.value)),
-            .content_padding = Some(Insets { 16, 0, 16, 0 }),
+    const auto messages = l10n::settings::messages();
+    constexpr auto count = sizeof(options.choices) / sizeof(options.choices[0]);
+    cx::Element choices;
+    if constexpr (count <= 3) {
+        Vec<mat::SegmentedButtonItem> items;
+        for (auto choice : options.choices)
+            items.push({ .key      = cx::Key { Serial(choice.value) },
+                         .label    = (messages.*choice.label)(),
+                         .selected = selected == choice.value });
+        choices = mat::single_choice_segmented_button_row({
+            .items = rstd::move(items),
+            .on_selected =
+                [selected, send](cx::Key key) {
+                    for (auto choice : options.choices) {
+                        if (key != cx::Key { Serial(choice.value) }) continue;
+                        if (choice.value != selected)
+                            send({ options.action, unsigned(choice.value) });
+                        return;
+                    }
+                },
+            .options = { .show_default_icon = false, .size = Some(mat::ButtonSize::ExtraSmall) },
         });
-        chips.push(rstd::move(chip).key(cx::Key { Serial(choice.value) }));
+    } else {
+        Vec<cx::Element> chips;
+        for (auto choice : options.choices) {
+            auto chip = mat::input_chip({
+                .label           = (messages.*choice.label)(),
+                .selected        = selected == choice.value,
+                .on_click        = pick(send, options.action, unsigned(choice.value)),
+                .content_padding = Some(Insets { 16, 0, 16, 0 }),
+            });
+            chips.push(rstd::move(chip).key(cx::Key { Serial(choice.value) }));
+        }
+        choices = cx::row(rstd::move(chips)).gap(8);
     }
-    // Bound the viewport to the list slot, not the natural width of the chips.
     auto strip =
         cx::scroll_view(
-            cx::row(rstd::move(chips)).gap(8),
+            rstd::move(choices),
             { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
             .layout(LayoutStyle { .width = Some(width), .height = Some<Scalar>(choice_height) });
     return theme_control_row((messages.*options.label)(), rstd::move(strip), segment, theme)
