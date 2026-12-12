@@ -25,7 +25,6 @@
   "play_album": "播放专辑",
   "queue": "播放队列",
   "back_from_queue": "退出播放队列",
-  "volume": "音量",
   "add_to_favorites": "添加到收藏",
   "remove_from_favorites": "取消收藏",
   "updating_favorite": "正在更新收藏",

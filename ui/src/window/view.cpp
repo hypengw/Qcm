@@ -1097,7 +1097,7 @@ auto remember_window_playback(const WindowContent& window, PlayingPageState play
 
 [[vui::compose]]
 auto player_bar(BackendStore* store, const WindowPlayback& playback, const WindowLayout& layout,
-                Rc<const PlaybackVolumePopup> volume, const WindowMedia& links_for_media)
+                const WindowMedia& links_for_media)
     -> cx::Element {
     const auto  width     = layout.closed_bar.width;
     const auto  compact   = layout.compact;
@@ -1110,7 +1110,6 @@ auto player_bar(BackendStore* store, const WindowPlayback& playback, const Windo
 
     PlaybackViewOptions options { .width                  = width,
                                   .icons                  = playback_icons,
-                                  .volume_popup           = rstd::move(volume),
                                   .transparent_background = true,
                                   .compact_play_button    = compact };
     PlaybackBarActions  links;
@@ -1241,75 +1240,6 @@ auto settings_category_page(BackendStore* store, SettingsRoute route) -> Setting
                     .reference(viewport.scroll);
             },
     };
-}
-
-[[vui::compose]]
-auto volume_popup(BackendStore* store, cx::NodeRef anchor, Connect close) -> cx::Element {
-    using namespace vui;
-    using rstd::cmp::max;
-    using rstd::cmp::min;
-    constexpr Scalar height  = 120;
-    constexpr auto   variant = mat::SliderVariant::Legacy;
-    const auto       theme   = mat::current_theme();
-    const auto       player  = cx::read(store->player_value());
-    const bool       enabled = player->connected && player->can_set_volume;
-    const auto       focus   = cx::node();
-    auto             style   = mat::slider_style(theme, variant);
-    const auto       width   = style.thumb_height.unwrap_or(style.thumb_size) * 1.5;
-    // The vertical slider measures the track and thumb together along its axis.
-    style.length = height - style.thumb_size;
-    auto slider =
-        mat::slider(
-            {
-                .label = window_text::volume(),
-                .value = player->volume.ratio,
-                .on_change =
-                    [store](Scalar value) {
-                        store->set_volume({ value });
-                    },
-                .input = { .keyboard_step = .01, .axis = SliderAxis::Vertical, .reversed = true },
-                .style = Some(style),
-                .reference        = Some(cx::NodeRef(focus)),
-                .variant          = variant,
-                .label_visibility = mat::SliderLabelVisibility::Never,
-                .enabled          = enabled,
-            })
-            .style(NodeStyleBuilder {}
-                       .width(width - 2)
-                       .height(height)
-                       .horizontal(Alignment::Center)
-                       .vertical(Alignment::Center)
-                       .enabled(enabled)
-                       .build());
-    cx::PopupOptions popup;
-    popup.backdrop = Color { 0, 0, 0, 0 };
-    if (enabled) popup.initial_focus = Some(cx::NodeRef(focus));
-    popup.placement = Some(cx::PopupPlacement {
-        anchor, [](Rect button, Rect window, Size pane) {
-            const auto start = button.x;
-            const auto end   = start + button.width - pane.width;
-            const auto fits  = [&](Scalar x) {
-                return x >= window.x && x + pane.width <= window.x + window.width;
-            };
-            const auto button_bottom = button.y + button.height;
-            const auto above         = max(Scalar(0), min(window.height, button.y - window.y));
-            const auto below =
-                max(Scalar(0), min(window.height, window.y + window.height - button_bottom));
-            return Point { ! fits(start) && fits(end) ? end : start,
-                           above < pane.height && below > above ? button_bottom
-                                                                : button.y - pane.height };
-        } });
-    return cx::popup(
-        cx::Stack { rstd::move(slider) }.style(NodeStyleBuilder {}
-                                                   .width(width)
-                                                   .height(height)
-                                                   .radius(12)
-                                                   .background(theme.colors.surface_container)
-                                                   .build()),
-        [close](PopupCloseReason) {
-            close();
-        },
-        rstd::move(popup));
 }
 
 [[vui::compose]]
@@ -2247,38 +2177,10 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
     return cx::with_semantics(rstd::move(chrome), { .exclude_subtree = now_playing });
 }
 
-struct VolumeMenu {
-    Rc<const PlaybackVolumePopup> target;
-    cx::State<bool>               open;
-};
-
 [[vui::compose]]
-auto remember_volume_menu(const WindowPlayback& playback, const WindowLayout& layout)
-    -> Option<VolumeMenu> {
-    if (! playback.live || playback.expanded || ! play_bar_is_wide(layout.closed_bar.width))
-        return None();
-    auto       scope  = cx::group(cx::Key { "main-volume"_str });
-    const auto anchor = cx::node();
-    const auto open   = cx::state(false);
-    const auto target = cx::remember([anchor, open] {
-        return make_rc<PlaybackVolumePopup>(PlaybackVolumePopup { anchor,
-                                                                  [open] {
-                                                                      (void)open.set(true);
-                                                                  } })
-            .to_const();
-    });
-    return Some(VolumeMenu { target, open });
-}
-
-[[vui::compose]]
-auto content_popups(BackendStore* store, const MainNavigation& nav, bool ready,
-                    const Option<VolumeMenu>& volume) -> Vec<cx::Element> {
+auto content_popups(BackendStore* store, const MainNavigation& nav, bool ready)
+    -> Vec<cx::Element> {
     Vec<cx::Element> content_overlays;
-    if (volume && volume->open.get()) {
-        content_overlays.push(volume_popup(store, volume->target->anchor, [open = volume->open] {
-                                  (void)open.set(false);
-                              }).key(cx::Key { "volume"_str }));
-    }
     const auto radio_menu  = nav.radio_menu;
     const auto radio_popup = radio_menu.get().origin;
     if (ready && radio_popup) {
@@ -2309,20 +2211,19 @@ auto content_popups(BackendStore* store, const MainNavigation& nav, bool ready,
 
 [[vui::compose]]
 auto window_player(BackendStore* store, const WindowLayout& layout, const WindowPlayback& playback,
-                   const WindowMedia& media, Rc<const PlaybackVolumePopup> volume) -> cx::Element {
+                   const WindowMedia& media) -> cx::Element {
     const auto background = cx::read(store->ui_preferences_value()).playbar_background;
     return playback_transition(
         layout.size,
         layout.closed_bar,
         playback.expanded,
         playback.lyrics_page,
-        [store, layout, playback, media, volume, background] {
+        [store, layout, playback, media, background] {
             return playback_bar_surface({ MediaKind::Song, playback.player->track->song_id },
                                         background == PlaybarBackground::AlbumArt,
                                         { layout.closed_bar.width, layout.closed_bar.height },
-                                        [store, layout, playback, volume, media] {
-                                            return player_bar(
-                                                store, playback, layout, volume, media);
+                                        [store, layout, playback, media] {
+                                            return player_bar(store, playback, layout, media);
                                         });
         },
         [store, size = layout.size, playback, media] {
@@ -2338,8 +2239,7 @@ auto window_player(BackendStore* store, const WindowLayout& layout, const Window
 [[vui::compose]]
 auto window_scene(const WindowContent& window, const MainNavigation& nav,
                   const Rc<const BackendSnapshot>& snapshot, const WindowLayout& layout,
-                  const WindowMedia& media, const WindowPlayback& playback,
-                  Rc<const PlaybackVolumePopup> volume) -> cx::Element {
+                  const WindowMedia& media, const WindowPlayback& playback) -> cx::Element {
     using namespace vui;
     const auto       store    = window.store;
     const auto       size     = layout.size;
@@ -2353,7 +2253,7 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
     if (ready) {
         Option<cx::Element> live;
         if (playback.live)
-            live = Some(window_player(store, layout, playback, media, rstd::move(volume)));
+            live = Some(window_player(store, layout, playback, media));
         layers.push(playback_presence_surface(size,
                                               size.height - layout.closed_bar.y + play_bar_margin,
                                               playback.presence,
@@ -2419,20 +2319,13 @@ auto main_page(const WindowContent& window, const MainNavigation& nav,
     const auto popup          = cx::state(PlayerPopup::Closed);
     const auto settings_visit = cx::state(SettingsCategoryVisit {});
     const auto playback = remember_window_playback(window, playing, popup, ready, layout.size);
-    const auto volume   = remember_volume_menu(playback, layout);
     window_navigation_effect(
         window.store, window.details, playing.open, playback.back, window.quit);
     backend_phase_effect(
         window.store, window.details, snapshot->phase, nav, playing, popup, settings_visit);
 
-    auto scene = window_scene(window,
-                              nav,
-                              snapshot,
-                              layout,
-                              media,
-                              playback,
-                              volume ? volume->target : Rc<const PlaybackVolumePopup> {});
-    auto menus = content_popups(window.store, nav, ready, volume);
+    auto scene = window_scene(window, nav, snapshot, layout, media, playback);
+    auto menus = content_popups(window.store, nav, ready);
     auto frame = window_frame(window.title_bar,
                               layout.size,
                               cx::window_popup_host(rstd::move(scene), rstd::move(menus)),

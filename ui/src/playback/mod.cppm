@@ -208,25 +208,19 @@ struct PlaybackIcons {
     PlaybackIcon drag_handle {};
 };
 
-struct PlaybackVolumePopup {
-    vui::compose::NodeRef anchor;
-    mat::ClickAction      open;
-};
-
 struct PlaybackViewOptions {
-    Scalar                          width { 360 };
-    PlaybackIcons                   icons;
-    vui::Scalar                     height { 500 };
-    LyricsData                      lyrics;
-    PlaybackIcon                    lyrics_icon {};
-    bool                            lyrics_only {};
-    OptionalContent                 detail_actions;
-    Rc<const PlaybackVolumePopup>   volume_popup;
-    bool                            show_lyrics { true };
-    OptionalContent                 favorite;
-    LyricsFeedback                  lyrics_feedback;
-    bool                            transparent_background {};
-    bool                            compact_play_button {};
+    Scalar          width { 360 };
+    PlaybackIcons   icons;
+    vui::Scalar     height { 500 };
+    LyricsData      lyrics;
+    PlaybackIcon    lyrics_icon {};
+    bool            lyrics_only {};
+    OptionalContent detail_actions;
+    bool            show_lyrics { true };
+    OptionalContent favorite;
+    LyricsFeedback  lyrics_feedback;
+    bool            transparent_background {};
+    bool            compact_play_button {};
 };
 
 struct PlaybackBarActions {

@@ -59,9 +59,11 @@ constexpr Icon play_icon { &PlaybackIcons::play, "\u25b6"_str },
 constexpr Scalar target               = 48;
 constexpr Scalar wide_play_width      = 64;
 constexpr Scalar bar_transport_height = 52;
+constexpr Scalar bar_transport_gap    = 4;
+constexpr Scalar bar_volume_width     = 120;
 constexpr Scalar bar_seek_time_width  = 48;
 constexpr Scalar bar_seek_gap         = 6;
-constexpr Scalar bar_min_center_width = 120 + 2 * (bar_seek_time_width + bar_seek_gap);
+constexpr Scalar bar_min_center_width = wide_play_width + 4 * (target + bar_transport_gap);
 
 constexpr Scalar queue_handle_size = 40;
 constexpr Scalar queue_row_padding = 8;
@@ -263,6 +265,14 @@ auto order_button(const PlaybackState& snapshot, const PlaybackActions& actions,
                        dispatch(actions, PlaybackControl::CycleOrder));
 }
 
+[[vui::compose]]
+auto queue_button(const PlaybackActions& actions, const PlaybackIcons& icons) -> Element {
+    return icon_button(queue_icon.resolve(icons),
+                       l10n::playback::queue(),
+                       actions.control.is_some(),
+                       dispatch(actions, PlaybackControl::OpenQueue));
+}
+
 auto bar_control(Element content, Scalar width = target) -> Element {
     // Disabled controls are skipped by hit testing, but must still shield the expand target.
     return cx::Stack { rstd::move(content) }.layout(
@@ -273,6 +283,7 @@ auto bar_control(Element content, Scalar width = target) -> Element {
 auto transport(const PlaybackState& snapshot, const PlaybackActions& actions,
                const PlaybackIcons& icons) -> Element {
     return cx::Row {
+        bar_control(order_button(snapshot, actions, icons)),
         bar_control(icon_button(previous_icon.resolve(icons),
                                 l10n::playback::previous(),
                                 snapshot.connected && snapshot.can_previous && actions.control,
@@ -281,10 +292,11 @@ auto transport(const PlaybackState& snapshot, const PlaybackActions& actions,
         bar_control(icon_button(next_icon.resolve(icons),
                                 l10n::playback::next(),
                                 snapshot.connected && snapshot.can_next && actions.control,
-                                dispatch(actions, PlaybackControl::Next)))
+                                dispatch(actions, PlaybackControl::Next))),
+        bar_control(queue_button(actions, icons))
     }
         .layout({ .height     = Some<Scalar>(bar_transport_height),
-                  .gap        = 4,
+                  .gap        = bar_transport_gap,
                   .horizontal = Alignment::Stretch })
         .linear_layout({ .arrangement = MainAxisArrangement::Center })
         .hit_self(false);
@@ -587,25 +599,26 @@ auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& sourc
 
 [[vui::compose]]
 auto volume_control(const PlaybackState& snapshot, const PlaybackActions& actions,
-                    const PlaybackIcons& icons, Scalar width) -> Element {
+                    const PlaybackIcons& icons) -> Element {
     constexpr Scalar icon_width   = 24;
     constexpr Scalar gap          = 8;
-    const auto       theme        = mat::current_theme();
-    const auto       volume     = unit_value(snapshot.volume.ratio);
-    const bool       enabled = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
-    const auto       color   = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
-    const auto       slider_width = width - icon_width - gap;
-    auto             style        = mat::slider_style(theme, mat::SliderSize::ExtraSmall);
-    style.length                  = slider_width;
-    auto       control            = mat::slider({
+    constexpr Scalar slider_width = bar_volume_width - icon_width - gap;
+    const auto theme   = mat::current_theme();
+    const auto volume  = unit_value(snapshot.volume.ratio);
+    const bool enabled = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
+    const auto color   = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
+    auto       style   = mat::slider_style(theme, mat::SliderSize::ExtraSmall);
+    style.length       = slider_width - style.thumb_size;
+    auto control = mat::slider({
         .label = l10n::playback::volume(),
         .value = volume,
         .on_change =
             [set = actions.set_volume](Scalar value) {
                 if (set) (*set)({ unit_value(value) });
             },
-        .input   = { .keyboard_step = .05 },
+        .input   = { .keyboard_step = .01 },
         .style   = Some(style),
+        .variant = mat::SliderVariant::Expressive,
         .enabled = enabled,
     });
     const auto level = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
@@ -1336,8 +1349,8 @@ auto playback_lyrics(const PlaybackState& snapshot, const PlaybackPositionSource
 struct PlayBarLayout {
     static constexpr Scalar leading_inset = 16;
     Size                    size;
-    Scalar inner_width, gap, metadata_width, transport_width, auxiliary_width, volume_width;
-    bool   wide, show_order, show_favorite, show_more;
+    Scalar inner_width, gap, metadata_width, transport_width, auxiliary_width;
+    bool   wide, show_favorite, show_more;
 };
 
 auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarActions& media)
@@ -1346,13 +1359,11 @@ auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarAction
     constexpr Scalar section_gap    = 12;
     const auto       width          = finite(options.width) ? max(Scalar(0), options.width) : 360;
     const bool       wide           = play_bar_is_wide(width);
-    const bool       show_order     = width >= 760;
     const bool       show_favorite  = width >= 820 && options.favorite;
     const bool       show_more      = wide && media.more;
     const auto inner_width = max(Scalar(0), width - PlayBarLayout::leading_inset - trailing_inset);
-    const auto       volume_width   = options.volume_popup ? target : Scalar(120);
-    const auto       auxiliary_width =
-        wide ? volume_width + target * (1 + show_order + show_more) : min(inner_width, 2 * target);
+    const auto auxiliary_width =
+        wide ? bar_volume_width + (show_more ? target : 0) : min(inner_width, 2 * target);
     const auto gap        = min(section_gap, inner_width - auxiliary_width);
     const auto main_width = inner_width - auxiliary_width - (wide ? 2 : 1) * gap;
     const auto metadata_width =
@@ -1363,9 +1374,7 @@ auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarAction
              .metadata_width  = metadata_width,
              .transport_width = main_width - metadata_width,
              .auxiliary_width = auxiliary_width,
-             .volume_width    = volume_width,
              .wide            = wide,
-             .show_order      = show_order,
              .show_favorite   = show_favorite,
              .show_more       = show_more };
 }
@@ -1374,9 +1383,9 @@ auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarAction
 auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSource& position,
                         const PlaybackActions& actions, const PlaybackViewOptions& options,
                         const PlaybackBarActions& media, const PlayBarLayout& layout) -> Element {
-    const auto   button_width = layout.wide ? target : layout.auxiliary_width / 2;
     Vec<Element> auxiliary;
-    if (! layout.wide)
+    if (! layout.wide) {
+        const auto button_width = layout.auxiliary_width / 2;
         auxiliary.push(
             bar_control(play_button(snapshot,
                                     actions,
@@ -1386,30 +1395,11 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
                                     position),
                         button_width)
                 .key(vui::compose::Key { "bar-play"_str }));
-    if (layout.show_order)
-        auxiliary.push(bar_control(order_button(snapshot, actions, options.icons))
-                           .key(vui::compose::Key { "bar-order"_str }));
-    auxiliary.push(bar_control(icon_button(queue_icon.resolve(options.icons),
-                                           l10n::playback::queue(),
-                                           actions.control.is_some(),
-                                           dispatch(actions, PlaybackControl::OpenQueue)),
-                               button_width)
-                       .key(vui::compose::Key { "bar-queue"_str }));
-    if (layout.wide && options.volume_popup) {
-        const auto icon = snapshot.volume.ratio == 0    ? mute_icon
-                          : snapshot.volume.ratio <= .5 ? quiet_icon
-                                                        : loud_icon;
-        auxiliary.push(bar_control(icon_button(icon.resolve(options.icons),
-                                               l10n::playback::volume(),
-                                               snapshot.connected && snapshot.can_set_volume,
-                                               options.volume_popup->open))
-                           .key(vui::compose::Key { "floating-volume"_str })
-                           .reference(options.volume_popup->anchor));
-    } else if (layout.wide) {
-        auxiliary.push(
-            bar_control(volume_control(snapshot, actions, options.icons, layout.volume_width),
-                        layout.volume_width)
-                .key(vui::compose::Key { "bar-volume"_str }));
+        auxiliary.push(bar_control(queue_button(actions, options.icons), button_width)
+                           .key(vui::compose::Key { "bar-queue"_str }));
+    } else {
+        auxiliary.push(bar_control(volume_control(snapshot, actions, options.icons), bar_volume_width)
+                           .key(vui::compose::Key { "bar-volume"_str }));
     }
     if (layout.show_more)
         auxiliary.push(bar_control(media.more->compose(vui::compose::Key { "more"_str }))
@@ -1631,10 +1621,7 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
                         .align_x(Alignment::Center)
                         .hit_self(false));
     }
-    auto detail_actions = elements({ icon_button(queue_icon.resolve(options.icons),
-                                                 l10n::playback::queue(),
-                                                 actions.control.is_some(),
-                                                 dispatch(actions, PlaybackControl::OpenQueue)) });
+    auto detail_actions = elements({ queue_button(actions, options.icons) });
     if (options.detail_actions)
         detail_actions.push(
             options.detail_actions->compose(vui::compose::Key { "track-actions"_str }));
