@@ -603,23 +603,40 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
     constexpr Scalar icon_width   = 24;
     constexpr Scalar gap          = 8;
     constexpr Scalar slider_width = bar_volume_width - icon_width - gap;
-    const auto theme   = mat::current_theme();
-    const auto volume  = unit_value(snapshot.volume.ratio);
-    const bool enabled = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
-    const auto color   = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
-    auto       style   = mat::slider_style(theme, mat::SliderSize::ExtraSmall);
+    const auto theme    = mat::current_theme();
+    const auto reported = unit_value(snapshot.volume.ratio);
+    const auto drag     = cx::state(Option<Scalar> {});
+    const auto volume   = drag.get().unwrap_or(reported);
+    const bool enabled  = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
+    const auto color    = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
+    auto style         = mat::slider_style(theme, mat::SliderVariant::Expressive);
+    style.thumb_height = Some(Scalar(18));
+    style.thickness    = 9;
+    style.gap          = 2;
+    style.stop_size    = 2;
+    style.stop_inset   = 3;
     style.length       = slider_width - style.thumb_size;
     auto control = mat::slider({
         .label = l10n::playback::volume(),
         .value = volume,
         .on_change =
-            [set = actions.set_volume](Scalar value) {
-                if (set) (*set)({ unit_value(value) });
+            [drag, set = actions.set_volume](Scalar value) {
+                const auto ratio = unit_value(value);
+                // Player updates can echo an earlier pointer position during a live drag.
+                if (auto current = vui::state::read(drag.value()); current && current->value())
+                    (void)drag.set(Some(Scalar(ratio)));
+                if (set) (*set)({ ratio });
             },
         .input   = { .keyboard_step = .01 },
         .style   = Some(style),
         .variant = mat::SliderVariant::Expressive,
         .enabled = enabled,
+        .interaction = { .drag_phase = [drag, volume](SliderDragPhase phase) {
+            if (phase == SliderDragPhase::Started)
+                (void)drag.set(Some(Scalar(volume)));
+            else
+                (void)drag.set({});
+        } },
     });
     const auto level = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
     auto icon = cx::Stack { draw_icon({ icons.*level.source, level.fallback }, icon_width, color) }
