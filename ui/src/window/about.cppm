@@ -8,8 +8,8 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx          = vui::compose;
+namespace mat         = vui::material3;
 namespace window_text = qcm::vui_ui::l10n::window;
 
 namespace qcm::vui_ui
@@ -148,11 +148,16 @@ void open_project_link(ProjectLink) {}
 
 [[vui::compose]]
 auto project_link(ProjectLink link, String label, mat::ButtonSlot icon) -> cx::Element {
-    auto             entry = cx::group(cx::Key { Serial(link) });
+    auto entry = cx::group(cx::Key { Serial(link) });
     return mat::navigation_drawer_item({
         .label = rstd::move(label),
-        .on_click = [link] { open_project_link(link); },
-        .options = { .icon = rstd::move(icon), .badge = link_icon<launch_icon>(), .enabled = can_open_links },
+        .on_click =
+            [link] {
+                open_project_link(link);
+            },
+        .options = { .icon    = rstd::move(icon),
+                     .badge   = link_icon<launch_icon>(),
+                     .enabled = can_open_links },
     });
 }
 
@@ -223,17 +228,19 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
                                       .viewport_layout = { .fit_height = fit_height } })
                         .style(style.build())
                         .reference(scroll);
-    auto page =
-        cx::Column { mat::interactive_scrollbar({ .viewport = rstd::move(viewport), .scroll = scroll }), space(bottom) };
-    return page_popup(size,
-                      pane,
-                      window_text::about(),
-                      window_text::back_from_about(),
-                      close,
-                      close,
-                      rstd::move(page),
-                      {},
-                      scroll,
-                      fit_height);
+    auto page     = cx::Column { mat::interactive_scrollbar(
+                                     { .viewport = rstd::move(viewport), .scroll = scroll }),
+                                 space(bottom) };
+    return page_popup({
+        .window      = size,
+        .pane        = pane,
+        .title       = window_text::about(),
+        .back_label  = window_text::back_from_about(),
+        .back        = close,
+        .dismiss     = close,
+        .content     = rstd::move(page),
+        .scroll      = Some(cx::NodeRef(scroll)),
+        .fit_content = fit_height,
+    });
 }
 } // namespace qcm::vui_ui

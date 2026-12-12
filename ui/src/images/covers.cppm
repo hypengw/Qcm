@@ -44,14 +44,7 @@ public:
     }
 
     auto valid() const -> bool {
-        if (! is_Media()) return ! value().is_empty();
-        const auto id = rstd::from_str<i64>(value());
-        return id && *id > i64();
-    }
-
-    auto effect_key() const -> cx::Key {
-        return is_Media() ? cx::Key { vui::Serial(as_Media().key.kind) }
-                          : cx::Key { "provider-avatar"_str };
+        return is_Media() ? as_Media().key.numeric_id().is_some() : ! value().is_empty();
     }
 
     friend auto operator==(const CoverSource& a, const CoverSource& b) -> bool {

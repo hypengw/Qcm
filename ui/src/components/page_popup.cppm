@@ -257,92 +257,69 @@ auto page_stack_dialog(vui::Size window, vui::Size pane, String label, cx::Eleme
     });
 }
 
+struct [[pmacro::derive("rstd::Clone")]] PagePopupFaceArgs {
+    vui::Size               window, pane;
+    String                  title, back_label;
+    mat::ClickAction        back;
+    cx::Element             content;
+    mat::OptionalButtonSlot actions;
+    bool                    scrolled {}, fit_content {};
+};
+
 [[vui::compose]]
-auto page_popup_face(vui::Size window, vui::Size pane, String title, String back_label,
-                     mat::ClickAction back, cx::Element content, Option<mat::ButtonSlot> actions,
-                     bool scrolled, bool fit_content)
-    -> cx::Element {
+auto page_popup_face(PagePopupFaceArgs args) -> cx::Element {
     using namespace vui;
-    const auto          theme  = mat::current_theme();
-    const Scalar        radius = page_popup_corner_radius(window);
+    const auto   theme  = mat::current_theme();
+    const Scalar radius = page_popup_corner_radius(args.window);
     auto style = NodeStyleBuilder {}
-                     .width(pane.width)
+                     .width(args.pane.width)
                      .radius(radius)
                      .background(theme.colors.surface)
-                     .clip(Clip { true, Rect { 0, 0, pane.width, pane.height }, radius });
-    if (fit_content && radius > 0)
-        style.max_height(pane.height);
+                     .clip(Clip { true, Rect { 0, 0, args.pane.width, args.pane.height }, radius });
+    if (args.fit_content && radius > 0)
+        style.max_height(args.pane.height);
     else
-        style.height(pane.height);
+        style.height(args.pane.height);
     return cx::Column {
         mat::top_app_bar({
-            .title   = rstd::move(title),
-            .options = { .overlap_fraction         = scrolled ? Scalar(1) : Scalar(0),
+            .title   = rstd::move(args.title),
+            .options = { .overlap_fraction         = args.scrolled ? Scalar(1) : Scalar(0),
                          .container_color          = Some(Color(theme.colors.surface)),
                          .scrolled_container_color = Some(Color(theme.colors.surface_container)) },
             .navigation =
-                [back, label = rstd::move(back_label)] {
+                [back = args.back, label = rstd::move(args.back_label)] {
                     return mat::icon_button(
                         { .label    = label.clone(),
                           .on_click = back,
                           .content  = mat::button_icon_slot(icons::arrow_back()) });
                 },
-            .actions = rstd::move(actions),
+            .actions = rstd::move(args.actions),
         }),
-        rstd::move(content)
+        rstd::move(args.content)
     }
         .style(style.build());
 }
 
-[[vui::compose]]
-auto page_popup(vui::Size window, vui::Size pane, String title, String back_label,
-                mat::ClickAction back, mat::ClickAction dismiss, cx::Element content,
-                Option<mat::ButtonSlot> actions = {}, bool scrolled = false,
-                bool fit_content = false) -> cx::Element {
-    using namespace vui;
-    const auto radius  = page_popup_corner_radius(window);
-    const auto theme   = mat::current_theme();
-    auto       body    = page_popup_face(window,
-                                         pane,
-                                         title.clone(),
-                                         rstd::move(back_label),
-                                         back,
-                                         rstd::move(content),
-                                         rstd::move(actions),
-                                         scrolled,
-                                         fit_content);
-    if (radius > 0)
-        body =
-            cx::element(PopupHeight { window, radius }, cx::elements({ rstd::move(body) }))
-                .style(NodeStyleBuilder {}.background(theme.colors.surface).radius(radius).build())
-                .key(cx::Key { "page-popup-height"_str });
-    body = cx::with_semantics(cx::focus_group(rstd::move(body)),
-                              { .role = SemanticsRole::Dialog, .label = rstd::move(title) });
-    cx::PopupOptions options;
-    options.modal = radius > 0;
-    if (! options.modal) {
-        options.backdrop = Color { 0, 0, 0, 0 };
-        options.input.focus = Some(FocusBoundary::Contained);
-    }
-    options.content_insets.top = cx::read(page_popup_top_inset);
-    return cx::popup(
-        rstd::move(body),
-        [back, dismiss](PopupCloseReason reason) {
-            if (reason == PopupCloseReason::Escape)
-                back();
-            else
-                dismiss();
-        },
-        rstd::move(options));
-}
+struct [[pmacro::derive("rstd::Clone")]] PagePopupArgs {
+    vui::Size               window, pane;
+    String                  title, back_label;
+    mat::ClickAction        back, dismiss;
+    cx::Element             content;
+    mat::OptionalButtonSlot actions;
+    bool                    scrolled {};
+    Option<cx::NodeRef>     scroll;
+    bool                    fit_content {};
+};
+} // namespace qcm::vui_ui
 
+namespace qcm::vui_ui
+{
+namespace
+{
 [[vui::compose]]
-auto page_popup(vui::Size window, vui::Size pane, String title, String back_label,
-                mat::ClickAction back, mat::ClickAction dismiss, cx::Element content,
-                Option<mat::ButtonSlot> actions, cx::NodeRef scroll, bool fit_content = false)
-    -> cx::Element {
+auto popup_scrolled(cx::NodeRef scroll) -> bool {
     const auto scrolled = cx::state(false);
-    cx::effect({}, [scroll, scrolled](cx::CommittedContext& ctx) {
+    cx::effect({ scroll }, [scroll, scrolled](cx::CommittedContext& ctx) {
         const auto node = ctx.resolve(scroll);
         if (node.is_err()) return cx::EffectLease {};
         auto binding = vui::ScrollView::on_metrics_changed(
@@ -350,19 +327,54 @@ auto page_popup(vui::Size window, vui::Size pane, String title, String back_labe
                 (void)scrolled.set(metrics.offset.y > 0);
             });
         if (binding.is_err()) return cx::EffectLease {};
+        if (auto metrics = vui::ScrollView::metrics(ctx.session().document(), *node))
+            (void)scrolled.set(metrics->offset.y > 0);
         return cx::EffectLease([binding = rstd::move(binding).unwrap()]() mutable {
             binding.disconnect();
         });
     });
-    return page_popup(window,
-                      pane,
-                      rstd::move(title),
-                      rstd::move(back_label),
-                      back,
-                      dismiss,
-                      rstd::move(content),
-                      rstd::move(actions),
-                      scrolled.get(),
-                      fit_content);
+    return scrolled.get();
+}
+} // namespace
+
+export [[vui::compose]]
+auto page_popup(PagePopupArgs args) -> cx::Element {
+    using namespace vui;
+    const auto radius = page_popup_corner_radius(args.window);
+    const auto theme  = mat::current_theme();
+    auto       body   = page_popup_face({
+        .window      = args.window,
+        .pane        = args.pane,
+        .title       = args.title.clone(),
+        .back_label  = rstd::move(args.back_label),
+        .back        = args.back,
+        .content     = rstd::move(args.content),
+        .actions     = rstd::move(args.actions),
+        .scrolled    = args.scroll ? popup_scrolled(*args.scroll) : args.scrolled,
+        .fit_content = args.fit_content,
+    });
+    if (radius > 0)
+        body =
+            cx::element(PopupHeight { args.window, radius }, cx::elements({ rstd::move(body) }))
+                .style(NodeStyleBuilder {}.background(theme.colors.surface).radius(radius).build())
+                .key(cx::Key { "page-popup-height"_str });
+    body = cx::with_semantics(cx::focus_group(rstd::move(body)),
+                              { .role = SemanticsRole::Dialog, .label = rstd::move(args.title) });
+    cx::PopupOptions options;
+    options.modal = radius > 0;
+    if (! options.modal) {
+        options.backdrop    = Color { 0, 0, 0, 0 };
+        options.input.focus = Some(FocusBoundary::Contained);
+    }
+    options.content_insets.top = cx::read(page_popup_top_inset);
+    return cx::popup(
+        rstd::move(body),
+        [back = args.back, dismiss = args.dismiss](PopupCloseReason reason) {
+            if (reason == PopupCloseReason::Escape)
+                back();
+            else
+                dismiss();
+        },
+        rstd::move(options));
 }
 } // namespace qcm::vui_ui

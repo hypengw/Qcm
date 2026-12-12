@@ -24,16 +24,14 @@ auto show_detail_play(const cx::LazyLayoutInfo& layout) -> bool {
             }
     return true;
 }
-} // namespace
 
-export [[vui::compose]]
-auto detail_play_button(ref<str> label, mat::ClickAction play, cx::LazyState scroll) -> cx::Element {
+[[vui::compose]]
+void observe_detail_play_visibility(cx::LazyState scroll, cx::State<bool> visible) {
     using namespace vui;
-
-    const auto visible = cx::state(show_detail_play(scroll.layout_info()));
     const auto layout = cx::require(scroll.layout_info_value(), cx::state_error);
-    cx::effect(cx::EffectKeys { cx::Key { Serial(layout.id().graph) } },
-               [layout, visible](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
+    cx::effect({ scroll },
+               [layout,
+                visible](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
                    auto binding = context.session().state_bindings().watch(
                        layout,
                        [visible, previous = None<bool>()](StateUpdateContext&, const cx::LazyLayoutInfo& info)
@@ -54,6 +52,16 @@ auto detail_play_button(ref<str> label, mat::ClickAction play, cx::LazyState scr
                        binding.disconnect();
                    }));
                });
+}
+} // namespace
+
+export [[vui::compose]]
+auto detail_play_button(ref<str> label, mat::ClickAction play, cx::LazyState scroll)
+    -> cx::Element {
+    using namespace vui;
+
+    const auto visible = cx::state(show_detail_play(scroll.layout_info()));
+    observe_detail_play_visibility(scroll, visible);
 
     const auto page_margins = cx::read(page_context).value.margins();
     return cx::Stack { mat::animate_floating_action_button({

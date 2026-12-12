@@ -67,15 +67,14 @@ auto description_popup(ref<str> text, vui::Size size, mat::ClickAction close) ->
                         { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit } })
             .style(viewport.build())
             .reference(scroll_node);
-    return page_popup(size,
-                      pane,
-                      l10n::playback::description(),
-                      l10n::playback::back(),
-                      close,
-                      close,
-                      page_scrollbar(rstd::move(scroll), scroll_node),
-                      {},
-                      scroll_node,
-                      fit);
+    return page_popup({ .window      = size,
+                        .pane        = pane,
+                        .title       = l10n::playback::description(),
+                        .back_label  = l10n::playback::back(),
+                        .back        = close,
+                        .dismiss     = close,
+                        .content     = page_scrollbar(rstd::move(scroll), scroll_node),
+                        .scroll      = Some(cx::NodeRef(scroll_node)),
+                        .fit_content = fit });
 }
 } // namespace qcm::vui_ui

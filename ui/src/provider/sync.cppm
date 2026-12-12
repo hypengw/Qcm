@@ -304,28 +304,36 @@ auto provider_pane(Size viewport, usize count, const cx::LazyLayoutInfo& layout)
 }
 } // namespace
 
+export struct ProviderSyncPopupArgs {
+    ProviderStatusSnapshot      providers;
+    ProviderKinds               kinds;
+    vui::Size                   viewport;
+    mat::ClickAction            close;
+    cx::Action<void(i64)>       sync;
+    cx::Action<void(i64, bool)> toggle_library;
+};
+
 export [[vui::compose]]
-auto provider_sync_popup(ProviderStatusSnapshot providers, ProviderKinds kinds, vui::Size viewport,
-                         mat::ClickAction close, cx::Action<void(i64)> sync,
-                         cx::Action<void(i64, bool)> toggle_library) -> cx::Element {
+auto provider_sync_popup(ProviderSyncPopupArgs args) -> cx::Element {
+    auto& [providers, kinds, viewport, close, sync, toggle_library] = args;
     const auto scroll = cx::remember_lazy_state();
-    const auto held = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
+    const auto  held   = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
     const auto& layout = held.value();
-    const auto pane   = provider_pane(viewport, providers ? providers->len() : usize(), layout);
-    auto       list   = provider_list(rstd::move(providers),
-                                      rstd::move(kinds),
-                                      page_popup_content(pane),
-                                      scroll,
-                                      sync,
-                                      toggle_library);
-    return page_popup(viewport,
-                      pane,
-                      l10n::provider::provider(),
-                      l10n::provider::back(),
-                      close,
-                      close,
-                      rstd::move(list),
-                      {},
-                      layout.can_scroll_backward);
+    const auto  pane   = provider_pane(viewport, providers ? providers->len() : usize(), layout);
+    return page_popup({
+        .window     = viewport,
+        .pane       = pane,
+        .title      = l10n::provider::provider(),
+        .back_label = l10n::provider::back(),
+        .back       = close,
+        .dismiss    = close,
+        .content    = provider_list(rstd::move(providers),
+                                    rstd::move(kinds),
+                                    page_popup_content(pane),
+                                    scroll,
+                                    sync,
+                                    toggle_library),
+        .scrolled   = layout.can_scroll_backward,
+    });
 }
 } // namespace qcm::vui_ui

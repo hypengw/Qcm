@@ -286,23 +286,26 @@ struct EdgeBehavior {
         return Ok(empty {});
     }
 };
+
+[[vui::compose]]
+auto bind_current_page(Rc<nav_edge_detail::Registration> registration, const cx::PageScope& page)
+    -> void {
+    if (page.phase != cx::PagePhase::Current) return;
+    cx::effect({ registration->id, cx::StableValue { page } }, [registration, page]() mutable {
+        const auto token            = new_session();
+        registration.get()->current = Some(nav_edge_detail::CurrentPage { token, page });
+        return cx::EffectLease([registration, token]() mutable {
+            auto& current = registration.get()->current;
+            if (current && current->token == token) current = None();
+        });
+    });
+}
 } // namespace
 
 auto nav_edge_back_decorator(const NavEdgeBack& adapter) -> cx::PageDecorator {
     return { .wrap = [registration = adapter.registration_](const cx::PageScope& page,
                                                             cx::Content          inner) {
-        if (page.phase == cx::PagePhase::Current) {
-            cx::effect({ registration->id, page.id.value },
-                       [registration, page](cx::CommittedContext&) mutable {
-                           const auto token = new_session();
-                           registration.get()->current =
-                               Some(nav_edge_detail::CurrentPage { token, page });
-                           return cx::EffectLease([registration, token]() mutable {
-                               auto& current = registration.get()->current;
-                               if (current && current->token == token) current = None();
-                           });
-                       });
-        }
+        bind_current_page(registration, page);
         return inner();
     } };
 }

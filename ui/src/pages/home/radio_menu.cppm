@@ -114,9 +114,8 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
     const auto open     = cx::state(false);
     const auto expanded = open.get();
     const bool busy     = radio.busy;
-    cx::effect(cx::EffectKeys { cx::Key { Serial(busy) } }, [open, busy](cx::CommittedContext&) {
+    cx::on_change({ busy }, [open, busy] {
         if (busy) (void)open.set(false);
-        return cx::EffectLease {};
     });
     const cx::Action<void()> dismiss { [open] {
         (void)open.set(false);

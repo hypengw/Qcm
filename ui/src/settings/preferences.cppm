@@ -102,6 +102,15 @@ struct PreferencesCommand {
 };
 
 using PreferencesActions = cx::Action<void(PreferencesCommand)>;
+
+struct PreferencesViewArgs {
+    SettingsRoute        route;
+    Preferences          model;
+    PreferencesActions   send;
+    vui::Size            viewport;
+    Option<StorageUsage> usage;
+    SettingsPresentation presentation;
+};
 } // namespace qcm::vui_ui
 
 namespace qcm::vui_ui
@@ -532,8 +541,7 @@ auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Sc
 }
 
 [[vui::compose]]
-auto quality_setting(StreamingQuality current, cx::NodeRef anchor, cx::State<bool> open)
-    -> cx::Element {
+auto quality_setting(StreamingQuality current, SettingsMenu menu) -> cx::Element {
     const auto messages = l10n::settings::messages();
     String label;
     for (auto choice : streaming_qualities)
@@ -542,11 +550,8 @@ auto quality_setting(StreamingQuality current, cx::NodeRef anchor, cx::State<boo
                {
                    .headline          = l10n::settings::streaming_quality(),
                    .state_description = label.clone(),
-                   .on_click =
-                       [open] {
-                           (void)open.set(true);
-                       },
-                   .segment = mat::ListItemSegment::Single,
+                   .on_click          = menu.show(),
+                   .segment           = mat::ListItemSegment::Single,
                    .trailing =
                        [label = rstd::move(label)](const mat::ListItemScope& scope) {
                            return cx::Row { scope.text(label.as_str()),
@@ -557,22 +562,18 @@ auto quality_setting(StreamingQuality current, cx::NodeRef anchor, cx::State<boo
                                    NodeStyleBuilder {}.gap(4).vertical(Alignment::Center).build());
                        },
                })
-        .reference(anchor);
+        .reference(menu.anchor);
 }
 
 [[vui::compose]]
-auto quality_menu(StreamingQuality current, PreferencesActions send, cx::NodeRef anchor,
-                  cx::State<bool> open) -> cx::Element {
-    const auto expanded = open.get();
+auto quality_menu(StreamingQuality current, PreferencesActions send, SettingsMenu menu)
+    -> cx::Element {
     return mat::dropdown_menu({
-        .expanded = expanded,
-        .anchor   = anchor,
-        .on_dismiss_request =
-            [open](PopupCloseReason) {
-                (void)open.set(false);
-            },
+        .expanded           = menu.open.get(),
+        .anchor             = menu.anchor,
+        .on_dismiss_request = menu.dismiss(),
         .content =
-            [current, send, open]() {
+            [current, send, open = menu.open] {
                 Vec<cx::Element> items;
                 Index            index {};
                 constexpr Index  count =
@@ -615,16 +616,15 @@ auto audio_page(const Preferences& model, PreferencesActions send, Size viewport
             viewport,
             presentation.fit_height);
     auto fade = preview_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme);
-    const auto anchor = cx::node();
-    const auto open   = cx::state(false);
+    const auto menu = remember_settings_menu();
     auto       body =
         cx::Column {
             rstd::move(fade),
-            quality_setting(model.streaming_quality, anchor, open),
+            quality_setting(model.streaming_quality, menu),
         }
             .gap(8);
     return cx::window_popup_host(settings_scroll(SettingsRoute::Audio, rstd::move(body), viewport),
-                                 { quality_menu(model.streaming_quality, send, anchor, open) });
+                                 { quality_menu(model.streaming_quality, send, menu) });
 }
 
 [[vui::compose]]
@@ -860,9 +860,8 @@ auto storage_page(Option<StorageUsage> usage, PreferencesActions send, Scalar wi
 } // namespace
 
 export [[vui::compose]]
-auto preferences_view(SettingsRoute route, const Preferences& model, PreferencesActions send,
-                      vui::Size viewport, Option<StorageUsage> usage = None(),
-                      SettingsPresentation presentation = {}) -> cx::Element {
+auto preferences_view(PreferencesViewArgs args) -> cx::Element {
+    const auto& [route, model, send, viewport, usage, presentation] = args;
     const auto theme = mat::current_theme();
     const auto width = settings_body_width(viewport);
     auto       body  = cx::Element {};

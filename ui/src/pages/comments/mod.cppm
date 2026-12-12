@@ -105,12 +105,16 @@ struct CommentDialogActions {
     cx::Action<void(String)>              toggle_like;
 };
 
-} // namespace qcm::vui_ui
+struct [[pmacro::derive("rstd::Clone")]] CommentNavigationArgs {
+    Rc<const CommentNavigationView> view;
+    CommentDialogActions            actions;
+    CommentPageProjector            project;
+    cx::PopAction                   on_pop;
+    vui::Size                       window;
+    vui::Size                       pane;
+    cx::NavDisplayOptions           options {};
+};
 
-export namespace qcm::vui_ui
-{
 [[vui::compose]]
-auto comments_navigation(const Rc<const CommentNavigationView>& view, CommentDialogActions actions,
-                         CommentPageProjector project, cx::PopAction on_pop, vui::Size window,
-                         vui::Size pane, const cx::NavDisplayOptions& options = {}) -> cx::Element;
+auto comments_navigation(CommentNavigationArgs args) -> cx::Element;
 } // namespace qcm::vui_ui

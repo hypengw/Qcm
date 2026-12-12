@@ -526,45 +526,46 @@ auto choice_options(AdminForm form, Index index, AdminDispatch dispatch, cx::Sta
 }
 
 [[vui::compose]]
-auto field_choice(AdminForm form, Index index, AdminDispatch dispatch, mat::ListItemArgs row,
-                  Scalar width) -> cx::Element {
-    const auto&            field     = form->fields[usize(index)];
-    const auto             anchor    = cx::node();
-    const auto             open      = cx::state(false);
-    const bool             available = row.enabled && ! field.options.is_empty();
-    const mat::ClickAction show      = [open] {
-        (void)open.set(true);
-    };
-    cx::on_change({ cx::Key { Serial(available) } }, [open, available] {
-        if (! available) (void)open.set(false);
-    });
-    auto selected = choice_label(field);
-    if (row.state_description.is_empty()) row.state_description = selected.clone();
-    row.on_click = cx::action_if(available, show);
-    row.trailing = [selected = rstd::move(selected), anchor, show, available, width](
-                       const mat::ListItemScope& scope) {
-        return choice_trigger(scope.headline(), selected.clone(), anchor, show, available, width);
-    };
-    auto item = mat::list_item(rstd::move(row));
-    auto menu = mat::dropdown_menu({
-        .expanded = open.get() && available,
-        .anchor   = anchor,
-        .on_dismiss_request =
-            [open](PopupCloseReason) {
-                (void)open.set(false);
-            },
+auto field_menu(AdminForm form, Index index, AdminDispatch dispatch, SettingsMenu menu)
+    -> cx::Element {
+    return mat::dropdown_menu({
+        .expanded           = menu.enabled && menu.open.get(),
+        .anchor             = menu.anchor,
+        .on_dismiss_request = menu.dismiss(),
         .content =
-            [form, index, dispatch, open] {
+            [form, index, dispatch, open = menu.open] {
                 return choice_options(form, index, dispatch, open);
             },
     });
-    return cx::Column { rstd::move(item), rstd::move(menu) };
 }
 
 [[vui::compose]]
+auto field_choice(AdminForm form, Index index, AdminDispatch dispatch, mat::ListItemArgs row,
+                  Scalar width) -> cx::Element {
+    const auto& field    = form->fields[usize(index)];
+    const auto  menu     = remember_settings_menu(row.enabled && ! field.options.is_empty());
+    const auto  show     = menu.show();
+    auto selected = choice_label(field);
+    if (row.state_description.is_empty()) row.state_description = selected.clone();
+    row.on_click = cx::action_if(menu.enabled, show);
+    row.trailing =
+        [selected = rstd::move(selected), menu, show, width](const mat::ListItemScope& scope) {
+            return choice_trigger(
+                scope.headline(), selected.clone(), menu.anchor, show, menu.enabled, width);
+        };
+    return cx::Column { mat::list_item(rstd::move(row)), field_menu(form, index, dispatch, menu) };
+}
+
+struct FieldStyle {
+    mat::ListItemColors colors;
+    Scalar              control_width;
+    Color               error_color;
+};
+
+[[vui::compose]]
 auto settings_field(AdminForm form, Index index, AdminDispatch dispatch, bool enabled,
-                    mat::ListItemSegment segment, const mat::ListItemColors& colors,
-                    Scalar control_width, Color error_color) -> cx::Element {
+                    mat::ListItemSegment segment, const FieldStyle& style) -> cx::Element {
+    const auto& [colors, control_width, error_color] = style;
     const auto& field = form->fields[usize(index)];
     enabled             = enabled && field.enabled;
     const auto headline = [](const mat::ListItemScope& scope) {
@@ -666,6 +667,51 @@ auto provider_section_title(ref<str> title, Scalar width, const mat::Theme& them
 }
 
 [[vui::compose]]
+auto provider_sections(AdminForm form, AdminDispatch dispatch, bool enabled, Scalar width,
+                       const mat::Theme& theme) -> Vec<cx::Element> {
+    Vec<cx::Element> rows;
+    auto             colors = mat::list_item_colors(theme, true);
+    colors.normal.container = colors.disabled.container = theme.colors.surface_container;
+    const FieldStyle style { colors, min(Scalar(190), width / 2), theme.colors.error };
+    for (Index first {}, count = Index(form->fields.len().to_primitive()); first < count;) {
+        const auto& first_field = form->fields[usize(first)];
+        const auto  name        = first_field.group.as_str();
+        auto        end         = first + 1;
+        while (end < count && form->fields[usize(end)].group.as_str() == name) ++end;
+        Vec<cx::Element> fields;
+        for (auto i = first; i < end; ++i) {
+            const auto key   = cx::Key { form->fields[usize(i)].key.as_str() };
+            auto       group = cx::group(key);
+            fields.push(settings_field(form,
+                                       i,
+                                       dispatch,
+                                       enabled,
+                                       mat::list_item_segment(i - first, end - first),
+                                       style)
+                            .key(key));
+        }
+        auto section = cx::column(rstd::move(fields)).gap(mat::list_item_segment_gap());
+        if (! name.is_empty()) {
+            auto format      = theme.typography.get(mat::TypographyRole::TitleMedium).format();
+            format.wrap      = TextWrap::WordOrCharacter;
+            const auto label = cx::text(name)
+                                   .format(format)
+                                   .color(theme.colors.primary)
+                                   .style(NodeStyleBuilder {}
+                                              .max_width(max(Scalar(0), width - 12))
+                                              .transform({ .tx = 12 })
+                                              .hit_test_visible(false)
+                                              .build());
+            section          = cx::Column { label, rstd::move(section) }.gap(8);
+        }
+        rows.push(rstd::move(section).key(cx::Key { first_field.key.as_str() }));
+        first = end;
+    }
+
+    return rows;
+}
+
+[[vui::compose]]
 auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispatch, Scalar width,
                    const mat::Theme& theme, ref<str> error = ""_str) -> cx::Element {
     const bool qr          = form->auth && *form->auth == ProviderAuthMethod::Qr;
@@ -707,45 +753,8 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                                 .enabled = enabled,
                                 .input   = { .secure = true } }));
 
-    auto colors             = mat::list_item_colors(theme, true);
-    colors.normal.container = colors.disabled.container = theme.colors.surface_container;
-    const auto control_width                            = min(Scalar(190), width / 2);
-    for (Index first {}, count = Index(form->fields.len().to_primitive()); first < count;) {
-        const auto& first_field = form->fields[usize(first)];
-        const auto  name        = first_field.group.as_str();
-        auto        end         = first + 1;
-        while (end < count && form->fields[usize(end)].group.as_str() == name) ++end;
-        Vec<cx::Element> fields;
-        for (auto i = first; i < end; ++i) {
-            const auto key   = cx::Key { form->fields[usize(i)].key.as_str() };
-            auto       group = cx::group(key);
-            fields.push(settings_field(form,
-                                       i,
-                                       dispatch,
-                                       enabled,
-                                       mat::list_item_segment(i - first, end - first),
-                                       colors,
-                                       control_width,
-                                       theme.colors.error)
-                            .key(key));
-        }
-        auto section = cx::column(rstd::move(fields)).gap(mat::list_item_segment_gap());
-        if (! name.is_empty()) {
-            auto format = theme.typography.get(mat::TypographyRole::TitleMedium).format();
-            format.wrap = TextWrap::WordOrCharacter;
-            const auto label = cx::text(name)
-                                   .format(format)
-                                   .color(theme.colors.primary)
-                                   .style(NodeStyleBuilder {}
-                                              .max_width(max(Scalar(0), width - 12))
-                                              .transform({ .tx = 12 })
-                                              .hit_test_visible(false)
-                                              .build());
-            section = cx::Column { label, rstd::move(section) }.gap(8);
-        }
-        rows.push(rstd::move(section).key(cx::Key { first_field.key.as_str() }));
-        first = end;
-    }
+    auto sections = provider_sections(form, dispatch, enabled, width, theme);
+    for (auto& section : sections) rows.push(rstd::move(section));
 
     if (! error.is_empty())
         rows.push(admin_text(error, theme, mat::TypographyRole::BodyMedium, true));

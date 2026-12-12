@@ -128,6 +128,9 @@ public:
     auto dispatch(SettingsRoute route, SettingsCommand command) -> Option<SettingsRoute> {
         using enum SettingsRoute;
         switch (command.action) {
+        case SettingsAction::OpenCategory:
+            if (route != Main || ! is_settings_category(command.route)) return None();
+            return Some(SettingsRoute(command.route));
         case SettingsAction::ManageProviders:
             return route == Main ? Some(ProviderManage) : None<SettingsRoute>();
         case SettingsAction::ChooseProviderType:
@@ -145,6 +148,7 @@ public:
             }
             return None();
         case SettingsAction::Back:
+            if (is_settings_category(route)) return Some(Main);
             switch (route) {
             case ProviderSetup: draft_ = {}; return Some(ProviderAdd);
             case ProviderEdit: draft_ = {}; return Some(ProviderManage);

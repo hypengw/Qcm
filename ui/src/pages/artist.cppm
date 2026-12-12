@@ -345,17 +345,25 @@ auto artist_sort_menu(ArtistAlbumOrder order, SortAlbums sort, PopupState popup)
 }
 
 [[vui::compose]]
+void observe_artist_menu_anchors(PopupState popup, cx::NodeRef sort, cx::NodeRef display) {
+    cx::effect({ sort, display }, [popup, sort, display] {
+        return cx::EffectLease([popup, sort, display] {
+            const auto current = vui::state::read(popup.value());
+            if (! current || ! current->value() || ! current->value()->anchor) return;
+            const auto& request = current->value();
+            const auto& anchor  = request->kind == ArtistPopup::Sort ? sort : display;
+            if (request->anchor->link().get() == anchor.link().get()) (void)popup.set({});
+        });
+    });
+}
+
+[[vui::compose]]
 auto artist_controls(ArtistDetailsData artist, Scalar width, ArtistAlbumOrder order,
                      LibraryDisplay display, PopupState popup, cx::Action<void()> toggle_favorite,
                      bool favorite_pending) -> cx::Element {
     const auto sort_anchor   = cx::node();
     const auto layout_anchor = cx::node();
-    cx::effect({}, [popup](cx::CommittedContext&) {
-        return cx::EffectLease([popup] {
-            (void)close_popup(popup, ArtistPopup::Sort);
-            (void)close_popup(popup, ArtistPopup::Display);
-        });
-    });
+    observe_artist_menu_anchors(popup, sort_anchor, layout_anchor);
     return cx::Stack {
         artist_toolbar(rstd::cmp::max(Scalar(0), width - 2 * header_inset),
                        order,
@@ -371,23 +379,38 @@ auto artist_controls(ArtistDetailsData artist, Scalar width, ArtistAlbumOrder or
 }
 } // namespace
 
-export [[vui::compose]]
-auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState scroll,
-                   OpenAlbum open, ArtistAlbumOrder order, cx::Action<void(ArtistAlbumOrder)> sort,
-                   LibraryDisplay display, ChangeLibraryDisplay change_display,
-                   cx::Action<void()> toggle_favorite, bool favorite_pending,
-                   AlbumLibraryFooter footer, RetryAlbumAppend retry, vui::Size size, bool compact,
-                   OpenDescription description, MediaFocusTarget focus = {}) -> cx::Element {
+export struct ArtistDetailArgs {
+    ArtistDetailsData                  artist;
+    AlbumResults                       albums;
+    cx::LazyState                      scroll;
+    OpenAlbum                          open;
+    ArtistAlbumOrder                   order;
+    cx::Action<void(ArtistAlbumOrder)> sort;
+    LibraryDisplay                     display;
+    ChangeLibraryDisplay               change_display;
+    cx::Action<void()>                 toggle_favorite;
+    bool                               favorite_pending;
+    AlbumLibraryFooter                 footer;
+    RetryAlbumAppend                   retry;
+    vui::Size                          size;
+    bool                               compact;
+    OpenDescription                    description;
+    MediaFocusTarget                   focus {};
+};
+
+namespace
+{
+[[vui::compose]]
+auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> AlbumLibraryOptions {
+    const auto display      = args.display;
     const auto page_margins = cx::read(page_context).value.margins();
-    const auto popup        = cx::state(PopupRequest {});
-    const auto active       = popup.get();
     auto       options      = AlbumLibraryOptions {
         .mode =
             display.layout == LibraryLayout::List ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
-        .footer            = footer,
+        .footer            = args.footer,
         .bottom_padding    = page_margins.bottom,
-        .focus             = rstd::move(focus),
-        .retry             = rstd::move(retry),
+        .focus             = args.focus,
+        .retry             = args.retry,
         .grid_spacing      = Scalar(display.spacing),
         .card_background   = display.layout == LibraryLayout::CardGrid,
         .grid_subtitle     = AlbumGridSubtitle::PublicationYear,
@@ -396,15 +419,16 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
             Some(AlbumLibraryOptions::HorizontalInsets { page_margins.left, page_margins.right }),
         .top_padding = page_margins.top,
     };
-    if (artist) {
+    if (const auto& artist = args.artist) {
         const auto item_spacing = options.mode == AlbumLibraryMode::Grid
                                       ? options.grid_spacing
                                       : mat::list_item_segment_gap();
-        auto       profile      = cx::RemountContent { [artist,
-                                                 wide = size.width >= wide_width,
-                                                 compact,
-                                                 item_spacing,
-                                                 description] [[vui::compose]] () -> cx::Element {
+        auto profile = cx::RemountContent { [artist,
+                                             wide    = args.size.width >= wide_width,
+                                             compact = args.compact,
+                                             item_spacing,
+                                             description = args.description] [[vui::compose]] ()
+                                                -> cx::Element {
             return cx::with_constraints(
                 cx::Key { "artist-album-header"_str },
                 [artist, wide, compact, item_spacing, description](
@@ -416,9 +440,14 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                         item_spacing);
                 });
         } };
-        auto controls = cx::RemountContent {
-            [artist, order, display, popup, toggle_favorite, favorite_pending] [[vui::compose]] ()
-                -> cx::Element {
+        auto controls =
+            cx::RemountContent { [artist,
+                                  order = args.order,
+                                  display,
+                                  popup,
+                                  toggle_favorite = args.toggle_favorite,
+                                  favorite_pending =
+                                      args.favorite_pending] [[vui::compose]] () -> cx::Element {
                 return cx::with_constraints(
                     cx::Key { "artist-album-controls"_str },
                     [artist, order, display, popup, toggle_favorite, favorite_pending](
@@ -431,15 +460,23 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                                                toggle_favorite,
                                                favorite_pending);
                     });
-            }
-        };
+            } };
         const auto theme = mat::current_theme();
-        options.detail_header =
-            rstd::rc::make_rc<AlbumLibraryOptions::DetailHeader>(
-                rstd::move(profile), rstd::move(controls), detail_pane_decoration(theme, compact))
-                .to_const();
+        options.detail_header = rstd::rc::make_rc<AlbumLibraryOptions::DetailHeader>(
+                                    rstd::move(profile),
+                                    rstd::move(controls),
+                                    detail_pane_decoration(theme, args.compact))
+                                    .to_const();
     }
+    return options;
+}
+} // namespace
 
+export [[vui::compose]]
+auto artist_detail(ArtistDetailArgs args) -> cx::Element {
+    const auto       popup   = cx::state(PopupRequest {});
+    const auto       active  = popup.get();
+    const auto       options = artist_album_options(args, popup);
     Vec<cx::Element> overlays;
     if (active && active->anchor && active->anchor->id().is_ok()) {
         if (active->kind == ArtistPopup::Sort)
@@ -448,7 +485,7 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                 .anchor             = *active->anchor,
                 .on_dismiss_request = dismiss_request(popup, ArtistPopup::Sort),
                 .content =
-                    [order, sort, popup] {
+                    [order = args.order, sort = args.sort, popup] {
                         return artist_sort_menu(order, sort, popup);
                     },
             }));
@@ -458,7 +495,7 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                 .anchor             = *active->anchor,
                 .on_dismiss_request = dismiss_request(popup, ArtistPopup::Display),
                 .content =
-                    [display, change_display, popup] {
+                    [display = args.display, change_display = args.change_display, popup] {
                         return library_display_menu(
                             display, change_display, cx::Action<bool()> { [popup] {
                                 return close_popup(popup, ArtistPopup::Display);
@@ -466,7 +503,8 @@ auto artist_detail(ArtistDetailsData artist, AlbumResults albums, cx::LazyState 
                     },
             }));
     }
-    return cx::window_popup_host(album_library(rstd::move(albums), scroll, open, size, options),
-                                 rstd::move(overlays));
+    return cx::window_popup_host(
+        album_library(rstd::move(args.albums), args.scroll, args.open, args.size, options),
+        rstd::move(overlays));
 }
 } // namespace qcm::vui_ui

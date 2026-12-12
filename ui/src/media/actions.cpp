@@ -775,64 +775,79 @@ auto playlist_dialog(const MediaActionsSnapshot& snapshot, BrowseRows playlists,
             },
     });
 }
-} // namespace
 
-auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
-                        const Option<OpenMediaComments>& comments, BrowseRows playlists,
-                        cx::ContentFor<MediaActionsHandle> body,
-                        const Option<MediaPlaylistSource>& source,
-                        const Option<RelatedMediaNavigation>& related,
-                        SongRowHandle song_rows) -> cx::Element {
-    const auto  popup   = cx::state(ActionPopup {});
-    const auto  current = popup.get();
-    const auto  mount   = cx::remember([popup, song_rows] {
+[[vui::compose]]
+auto remember_media_actions(PopupState popup, SongRowHandle song_rows) -> MediaActionsHandle {
+    return cx::remember({ cx::by_identity(song_rows) }, [popup, song_rows] {
         return rstd::rc::make_rc<MediaActionsMount>(make_mount(popup, song_rows)).to_const();
     });
-
-    Vec<cx::Element> overlays;
-    if (current.origin) {
-        bool restore = current.pane == PopupPane::RestoreFocus;
-        if (! restore) {
-            const auto snapshot = read(current.origin->subject);
-            if (! snapshot || snapshot->subject != current.origin->subject) {
-                restore = true;
-            } else if (current.pane == PopupPane::Playlist) {
-                overlays.push(
-                    playlist_dialog(*snapshot, playlists, popup, current, read, dispatch, source)
-                        .key(cx::Key { "media-actions-playlist"_str }));
-            } else if (snapshot->play.visible || snapshot->play_next.visible ||
-                       snapshot->add_to_playlist.visible || snapshot->collection.visible ||
-                       snapshot->remove.visible || has_copy(*snapshot) ||
-                       (comments && snapshot->comments.visible) ||
-                       (related && (related_album_target(*snapshot, *current.origin) ||
-                                    has_related_artists(*snapshot)))) {
-                Option<cx::Action<void()>> load;
-                if (source && ! playlists && ! source->loading && ! source->error)
-                    load = Some(cx::Action<void()>(source->load));
-                overlays.push(
-                    media_menu(*snapshot, popup, current, read, dispatch, comments, load, related)
-                        .key(cx::Key { "media-actions-menu"_str }));
-            } else {
-                restore = true;
-            }
-        }
-        if (restore) {
-            cx::on_commit([popup, current](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-                const auto live = vui::state::read(popup.value());
-                if (live && live->value() == current && popup.set(ActionPopup {}).is_ok())
-                    (void)current.origin->focus.request_focus_when_ready();
-                return Ok(empty {});
-            });
-        }
-    }
-    return cx::window_popup_host(body.compose(cx::Key { "media-actions-body"_str }, mount),
-                                 rstd::move(overlays));
 }
 
-auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
-                        OpenMediaComments comments, BrowseRows playlists,
-                        cx::ContentFor<MediaActionsHandle> body) -> cx::Element {
-    return media_actions_host(read, dispatch, Some(rstd::move(comments)), playlists, body);
+[[vui::compose]]
+void restore_media_focus(PopupState popup, ActionPopup current) {
+    cx::on_commit([popup, current](cx::CommittedContext&) -> cx::ComposeResult<empty> {
+        if (transition(popup, current, PopupPane::Closed))
+            (void)current.origin->focus.request_focus_when_ready();
+        return Ok(empty {});
+    });
+}
+
+auto has_menu_actions(const MediaActionsSnapshot& snapshot, const PopupOrigin& origin,
+                      const MediaActionsHostArgs& args) -> bool {
+    return snapshot.play.visible || snapshot.play_next.visible ||
+           snapshot.add_to_playlist.visible || snapshot.collection.visible ||
+           snapshot.remove.visible || has_copy(snapshot) ||
+           (args.comments && snapshot.comments.visible) ||
+           (args.related &&
+            (related_album_target(snapshot, origin) || has_related_artists(snapshot)));
+}
+
+[[vui::compose]]
+auto media_action_overlays(PopupState popup, const MediaActionsHostArgs& args) -> Vec<cx::Element> {
+    const auto current = popup.get();
+    if (! current.origin) return {};
+    if (current.pane == PopupPane::RestoreFocus) {
+        restore_media_focus(popup, current);
+        return {};
+    }
+
+    const auto& origin   = *current.origin;
+    const auto  snapshot = args.read(origin.subject);
+    if (! snapshot || snapshot->subject != origin.subject) {
+        restore_media_focus(popup, current);
+        return {};
+    }
+    if (current.pane == PopupPane::Playlist)
+        return cx::elements(
+            { playlist_dialog(
+                  *snapshot, args.playlists, popup, current, args.read, args.dispatch, args.source)
+                  .key(cx::Key { "media-actions-playlist"_str }) });
+    if (! has_menu_actions(*snapshot, origin, args)) {
+        restore_media_focus(popup, current);
+        return {};
+    }
+
+    Option<cx::Action<void()>> load;
+    if (args.source && ! args.playlists && ! args.source->loading && ! args.source->error)
+        load = Some(cx::Action<void()>(args.source->load));
+    return cx::elements({ media_menu(*snapshot,
+                                     popup,
+                                     current,
+                                     args.read,
+                                     args.dispatch,
+                                     args.comments,
+                                     load,
+                                     args.related)
+                              .key(cx::Key { "media-actions-menu"_str }) });
+}
+} // namespace
+
+auto media_actions_host(MediaActionsHostArgs args) -> cx::Element {
+    const auto popup    = cx::state(ActionPopup {});
+    const auto mount    = remember_media_actions(popup, rstd::move(args.song_rows));
+    auto       overlays = media_action_overlays(popup, args);
+    return cx::window_popup_host(args.body.compose(cx::Key { "media-actions-body"_str }, mount),
+                                 rstd::move(overlays));
 }
 
 auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label)

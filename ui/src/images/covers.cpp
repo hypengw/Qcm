@@ -636,10 +636,83 @@ enum class ArtworkRequest
     RetainWhileLoading
 };
 
-auto artwork_changed(cx::State<vui::Serial> revision) -> cx::Action<void()> {
-    return cx::Action<void()> { [revision] {
-        (void)revision.update([](vui::Serial n) { return n + 1; });
-    } };
+[[vui::compose]]
+auto artwork_scope(const CoverStore& store) -> cx::EffectKeys {
+    const auto changes = store.scope_changes();
+    return { cx::StableValue { changes.id() }, cx::read(changes) };
+}
+
+[[vui::compose]]
+auto remember_artwork_invalidation() -> cx::Action<void()> {
+    const auto revision = cx::state(vui::Serial {});
+    (void)revision.get();
+    return [revision] {
+        (void)revision.update([](vui::Serial n) {
+            return n + 1;
+        });
+    };
+}
+
+[[vui::compose]]
+auto retained_image(const cx::EffectKeys& scope, vui::AsyncImageState status,
+                    Option<vui::ImageData> image) -> Option<vui::ImageData> {
+    using namespace vui;
+    const auto  saved    = cx::remember_ref<Option<ImageData>>(scope, [] {
+        return None<ImageData>();
+    });
+    const auto& previous = *cx::require(saved.get());
+    if (status == AsyncImageState::Pending && previous) return previous.clone();
+    if (bool(previous) != bool(image) || (image && previous->id() != image->id())) {
+        cx::on_commit([saved, next = image.clone()]() mutable -> cx::ComposeResult<empty> {
+            auto slot = saved.get();
+            if (slot.is_err()) return Err(slot.unwrap_err());
+            *slot.unwrap() = rstd::move(next);
+            return Ok(empty {});
+        });
+    }
+    return image;
+}
+
+struct Artwork {
+    Option<vui::ImageData>            image;
+    Option<vui::ImageResidentRequest> resident;
+};
+
+[[vui::compose]]
+auto cover_image(CoverSource source, vui::Scalar side, ArtworkRequest request) -> Artwork {
+    auto* store = cx::read(current_covers);
+    if (! store || ! source.valid()) return {};
+    const auto scope       = artwork_scope(*store);
+    const auto extent      = cover_extent(side, cx::read(store->scale()));
+    const bool pixels_only = request == ArtworkRequest::RetainWhileLoading;
+    auto       key         = source.image_key();
+    auto       sample      = store->image_sample(key, extent, pixels_only);
+    if (store->active()) {
+        const auto changed = remember_artwork_invalidation();
+        const auto keys    = cx::EffectKeys {
+            cx::StableValue { scope }, cx::StableValue { source.clone() }, extent, request
+        };
+        cx::effect(keys,
+                   [store,
+                    source = rstd::move(source),
+                    key    = rstd::move(key),
+                    extent,
+                    pixels_only,
+                    seen = sample.stamp(),
+                    request,
+                    changed]() mutable {
+                       return store->watch_image(rstd::move(source),
+                                                 rstd::move(key),
+                                                 extent,
+                                                 pixels_only,
+                                                 seen,
+                                                 request != ArtworkRequest::Cached,
+                                                 changed);
+                   });
+    }
+    auto image = pixels_only ? retained_image(scope, sample.status, rstd::move(sample.image))
+                             : rstd::move(sample.image);
+    return { rstd::move(image), rstd::move(sample.resident) };
 }
 
 auto artwork_frame(cx::Element content, vui::Scalar side, vui::Scalar radius) -> cx::Element {
@@ -659,68 +732,16 @@ auto image_art(CoverSource source, vui::Scalar side, cx::Element placeholder,
                vui::Scalar corner_radius, ArtworkRequest request = ArtworkRequest::Fetch)
     -> cx::Element {
     using namespace vui;
-    auto* store = cx::read(current_covers);
     if (! finite(side) || side <= 0) return placeholder;
-    if (! store || ! source.valid()) return artwork_frame(rstd::move(placeholder), side, corner_radius);
-    const auto generation = cx::read(store->scope_changes());
-    const auto extent = cover_extent(side, cx::read(store->scale()));
-    const bool pixels_only = request == ArtworkRequest::RetainWhileLoading;
-    auto key = source.image_key();
-    auto sample = store->image_sample(key, extent, pixels_only);
-    if (store->active()) {
-        const auto revision = cx::state(Serial {});
-        (void)cx::read(revision.value());
-        cx::effect({ cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(store)) },
-                     cx::Key { generation },
-                     source.effect_key(),
-                     cx::Key { source.value() },
-                     cx::Key { Serial(extent) },
-                     cx::Key { Serial(request) } },
-                   [store, source = source.clone(), key = rstd::move(key), pixels_only, extent,
-                    seen = sample.stamp(), request, revision](cx::CommittedContext&) {
-                       return store->watch_image(source.clone(), key.clone(), extent, pixels_only, seen,
-                                                 request != ArtworkRequest::Cached, artwork_changed(revision));
-                   });
-    }
-    Option<ImageData> data;
-    if (request == ArtworkRequest::RetainWhileLoading) {
-        const auto saved = cx::remember_ref<Option<ImageData>>(
-            { cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(store)) },
-              cx::Key { generation } },
-            [] {
-                return None<ImageData>();
-            });
-        const auto& previous = *cx::require(saved.get());
-        if (sample.status == AsyncImageState::Pending && previous) {
-            data = Some(ImageData(*previous));
-        } else if (sample.image) {
-            if (! previous || previous->id() != sample.image->id()) {
-                cx::on_commit([saved, next = ImageData(*sample.image)](
-                                  cx::CommittedContext&) mutable -> cx::ComposeResult<empty> {
-                    auto slot = saved.get();
-                    if (slot.is_err()) return Err(slot.unwrap_err());
-                    *slot.unwrap() = Some(rstd::move(next));
-                    return Ok(empty {});
-                });
-            }
-            data = rstd::move(sample.image);
-        } else if (previous) {
-            cx::on_commit([saved](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-                auto slot = saved.get();
-                if (slot.is_err()) return Err(slot.unwrap_err());
-                *slot.unwrap() = None();
-                return Ok(empty {});
-            });
-        }
-    } else {
-        data = rstd::move(sample.image);
-    }
-    if (data)
-        placeholder = cx::image(rstd::move(data).unwrap(), ImageFit::Cover)
-                          .style(NodeStyleBuilder {}.width(side).height(side).build());
-    else if (sample.resident)
-        placeholder = cx::resident_image(sample.resident->image, sample.resident->ticket, ImageFit::Cover)
-                          .style(NodeStyleBuilder {}.width(side).height(side).build());
+    auto artwork = cover_image(rstd::move(source), side, request);
+    if (artwork.image)
+        placeholder =
+            cx::image(rstd::move(artwork.image).unwrap(), ImageFit::Cover).width(side).height(side);
+    else if (artwork.resident)
+        placeholder =
+            cx::resident_image(artwork.resident->image, artwork.resident->ticket, ImageFit::Cover)
+                .width(side)
+                .height(side);
     return artwork_frame(rstd::move(placeholder), side, corner_radius);
 }
 
@@ -752,37 +773,28 @@ auto cached_avatar_art(String url, vui::Scalar side, cx::Element placeholder) ->
                      ArtworkRequest::Cached);
 }
 
-using BackdropContent = cx::ContentFor<const BackdropFrame&>;
-
 [[vui::compose]]
-auto with_cover_backdrop(MediaKey key, bool enabled, BackdropContent content) -> cx::Element {
-    using namespace vui;
+auto cover_backdrop(MediaKey key, bool enabled) -> BackdropTarget {
+    BackdropTarget target { rstd::move(key), {}, {} };
     auto*          store = cx::read(current_covers);
-    Serial         generation {};
-    BackdropSample sample;
-    if (store && enabled) {
-        generation = cx::read(store->scope_changes());
-        if (store->active()) {
-            auto source = CoverSource::Media(key);
-            if (source.valid()) {
-                auto image_key = source.image_key();
-                sample = store->backdrop_sample(image_key);
-                const auto revision = cx::state(Serial {});
-                (void)cx::read(revision.value());
-                cx::effect({ cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(store)) },
-                             cx::Key { generation },
-                             source.effect_key(),
-                             cx::Key { source.value() } },
-                           [store, source = source.clone(), image_key = rstd::move(image_key),
-                            seen = stamp(sample), revision](cx::CommittedContext&) {
-                               return store->watch_backdrop(source.clone(), image_key.clone(), seen,
-                                                            artwork_changed(revision));
-                           });
-            }
-        }
-    }
-    // Background modes must keep the controls and their popup anchors in the same composition.
-    return with_backdrop_transition(key, generation, rstd::move(sample), content);
+    if (! store || ! enabled) return target;
+    target.scope = artwork_scope(*store);
+    if (! store->active()) return target;
+
+    auto source = CoverSource::Media(target.source);
+    if (! source.valid()) return target;
+    auto image_key     = source.image_key();
+    target.sample      = store->backdrop_sample(image_key);
+    const auto changed = remember_artwork_invalidation();
+    cx::effect({ cx::StableValue { target.scope }, cx::StableValue { target.source } },
+               [store,
+                source = rstd::move(source),
+                key    = rstd::move(image_key),
+                seen   = stamp(target.sample),
+                changed]() mutable {
+                   return store->watch_backdrop(rstd::move(source), rstd::move(key), seen, changed);
+               });
+    return target;
 }
 
 auto backdrop_layers(const BackdropFrame& frame, vui::Size size) -> Vec<cx::Element> {
@@ -810,11 +822,12 @@ auto frame_colors(const BackdropFrame& frame) -> mat::ColorScheme {
 }
 
 [[vui::compose]]
-auto playback_bar_frame(const BackdropFrame& frame, vui::Size size, cx::Content content)
+auto playback_bar_frame(const BackdropTarget& target, vui::Size size, cx::Content content)
     -> cx::Element {
     using namespace vui;
-    auto       theme   = mat::current_theme();
-    const auto style   = NodeStyleBuilder {}.width(size.width).height(size.height);
+    const auto       frame   = remember_backdrop_transition(target);
+    auto             theme   = mat::current_theme();
+    const auto       style   = NodeStyleBuilder {}.width(size.width).height(size.height);
     const auto passive = NodeStyleBuilder(style).hit_test_visible(false);
     const bool art     = bool(frame.current);
     const auto tint    = art ? Color { 0, 0, 0, 0 }
@@ -859,19 +872,18 @@ auto playback_bar_frame(const BackdropFrame& frame, vui::Size size, cx::Content 
 
 auto playback_bar_surface(MediaKey track, bool album_art, vui::Size size, cx::Content content)
     -> cx::Element {
-    return with_cover_backdrop(rstd::move(track),
-                               album_art,
-                               BackdropContent { [size, content](const BackdropFrame& frame) {
-                                   return playback_bar_frame(frame, size, content);
-                               } });
+    // Keep the controls and popup anchors in the same composition across background modes.
+    return playback_bar_frame(
+        cover_backdrop(rstd::move(track), album_art), size, rstd::move(content));
 }
 
 [[vui::compose]]
-auto playing_background_frame(const BackdropFrame& frame, vui::Size window, cx::Content content)
+auto playing_background_frame(const BackdropTarget& target, vui::Size window, cx::Content content)
     -> cx::Element {
     using namespace vui;
-    auto theme   = mat::dark_theme();
-    theme.colors = frame_colors(frame);
+    const auto frame = remember_backdrop_transition(target);
+    auto       theme = mat::dark_theme();
+    theme.colors     = frame_colors(frame);
     const auto passive =
         NodeStyleBuilder {}.width(window.width).height(window.height).hit_test_visible(false);
     auto layers = backdrop_layers(frame, window);
@@ -900,11 +912,7 @@ auto playing_background(MediaKey key, vui::Size window, cx::Content content) -> 
         theme.colors = fallback_backdrop_colors();
         return mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) });
     }
-    return with_cover_backdrop(
-        rstd::move(key),
-        true,
-        BackdropContent { [window, content] [[vui::compose]] (const BackdropFrame& frame) {
-            return playing_background_frame(frame, window, content);
-        } });
+    return playing_background_frame(
+        cover_backdrop(rstd::move(key), true), window, rstd::move(content));
 }
 } // namespace qcm::vui_ui

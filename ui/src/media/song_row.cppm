@@ -10,7 +10,6 @@ import vui.material3;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
-using rstd::rc::make_rc;
 using rstd::rc::Rc;
 
 namespace cx  = vui::compose;
@@ -41,38 +40,28 @@ namespace qcm::vui_ui
 namespace
 {
 struct SongRowWatch {
-    Option<BackendEntities::SongObservation> observation;
+    using Value = decltype(rstd::mtp::declval<const BackendEntities::SongObservation&>().value());
+
+    SongRowHandle source;
+    Value         value;
+
+    auto operator==(const SongRowWatch& other) const -> bool {
+        return source.get() == other.source.get() && value.id() == other.value.id();
+    }
 };
 
 [[vui::compose]]
-auto song_row_model(i64 id, const SongRowHandle& access) -> SongRowModel {
-    auto       watch    = cx::remember([] {
-        return make_rc<SongRowWatch>();
-    });
-    const auto attached = cx::state(false);
-    // Observing allocates a graph cell; do it only after the row is committed.
-    cx::effect({}, [access, id, watch, attached](cx::CommittedContext&) mutable {
-        auto lease = access->watch(id);
-        if (! lease) return cx::EffectLease {};
-        watch.get()->observation = rstd::move(lease);
-        (void)attached.set(true);
-        return cx::EffectLease([watch, attached]() mutable {
-            watch.get()->observation = None();
-            (void)attached.set(false);
+void observe_song_row(i64 id, SongRowHandle source, cx::State<SongRowWatch> watch) {
+    // A prefetched row must not allocate an observation until it is committed.
+    cx::effect({ cx::by_identity(source) }, [id, source, watch] {
+        auto observation = source->watch(id);
+        if (! observation) return cx::EffectLease {};
+        (void)watch.set({ source, observation->value() });
+        return cx::EffectLease([watch, observation = rstd::move(observation)]() mutable {
+            (void)watch.set({});
+            observation = None();
         });
     });
-    auto       facts    = attached.get() && watch->observation
-                              ? BackendEntities::SongObservation::facts(
-                                    cx::snapshot(watch->observation->value()).value())
-                              : access->read(id);
-    const auto activity = cx::read(access->activity);
-    return { .id       = id,
-             .tags     = rstd::move(facts.tags),
-             .duration = facts.duration,
-             .favorite = facts.favorite,
-             .pending  = activity.writing && activity.song == id,
-             .enabled  = facts.favorite.is_some() && ! activity.writing,
-             .can_play = facts.can_play };
 }
 
 [[vui::compose]]
@@ -113,11 +102,24 @@ auto song_favorite_button(const SongRowModel& model, const SongRowAccess& action
 export namespace qcm::vui_ui
 {
 [[vui::compose]]
-auto with_song_row(i64 id, const MediaActionsHandle& actions,
-                   cx::ContentFor<const SongRowModel&> render) -> cx::Element {
-    if (! actions || ! actions->song_rows || id <= i64()) return render(SongRowModel {});
+auto song_row_model(i64 id, const MediaActionsHandle& actions) -> SongRowModel {
+    if (! actions || ! actions->song_rows || id <= i64()) return {};
+    const auto& source = actions->song_rows;
     auto group = cx::group(cx::Key { vui::Serial(id.to_primitive()) });
-    return render(song_row_model(id, actions->song_rows));
+    const auto  watch  = cx::state(SongRowWatch {});
+    observe_song_row(id, source, watch);
+    const auto bound = watch.get();
+    auto facts = bound.source.get() == source.get()
+                     ? BackendEntities::SongObservation::facts(cx::snapshot(bound.value).value())
+                     : source->read(id);
+    const auto activity = cx::read(source->activity);
+    return { .id       = id,
+             .tags     = rstd::move(facts.tags),
+             .duration = facts.duration,
+             .favorite = facts.favorite,
+             .pending  = activity.writing && activity.song == id,
+             .enabled  = facts.favorite.is_some() && ! activity.writing,
+             .can_play = facts.can_play };
 }
 
 auto song_row_support_slot(ref<str> subtitle, const SongRowModel& model)

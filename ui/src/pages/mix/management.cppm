@@ -46,19 +46,30 @@ auto valid_mix_name(const TextEditState& state) -> bool {
     return ! state.composing && ! state.text.text()->trim().is_empty();
 }
 
+struct MixNameInput {
+    TextEdit           edit;
+    cx::FocusRequester focus;
+    bool               valid;
+};
+
 [[vui::compose]]
-auto create_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String)> create,
-                   cx::Content cancel, cx::Action<void(PopupCloseReason)> dismiss,
-                   mat::DialogOptions options) -> cx::Element {
-    const auto  edit    = cx::remember([] {
+auto remember_mix_name() -> MixNameInput {
+    auto        edit    = cx::remember([] {
         return TextEdit::create(""_str).unwrap();
     });
     const auto  current = cx::snapshot(edit.value());
     const auto  focus   = *cx::require(cx::remember_focus_requester().get());
-    cx::effect({}, [focus](cx::CommittedContext&) {
+    cx::on_change({}, [focus] {
         (void)focus.request_focus_when_ready();
-        return cx::EffectLease {};
     });
+    return { rstd::move(edit), focus, valid_mix_name(current.value()) };
+}
+
+[[vui::compose]]
+auto create_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String)> create,
+                   cx::Content cancel, cx::Action<void(PopupCloseReason)> dismiss,
+                   mat::DialogOptions options) -> cx::Element {
+    const auto [edit, focus, valid] = remember_mix_name();
     const bool pending = snapshot.submitting;
     const auto submit  = cx::TextFieldSubmitAction { [create, pending](const TextEditState& state) {
         if (! pending && valid_mix_name(state)) create(String::make(state.text.text()));
@@ -92,10 +103,7 @@ auto create_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String
         },
         .dismiss_button = rstd::move(cancel),
         .confirm_button =
-            [pending,
-             enabled = ! pending && valid_mix_name(current.value()),
-             edit    = edit.clone(),
-             submit] {
+            [pending, enabled = ! pending && valid, edit = edit.clone(), submit] {
                 return mat::button({
                     .label = pending ? l10n::browse::creating_mix() : l10n::browse::create(),
                     .on_click =
@@ -139,11 +147,19 @@ auto link_dialog(const MixManagementSnapshot& snapshot, ActivateMedia link,
 }
 } // namespace
 
+export struct MixManagementArgs {
+    MixManagementSnapshot                   snapshot;
+    cx::Action<void(String)>                create;
+    ActivateMedia                           link;
+    cx::Action<void()>                      load_more;
+    cx::Action<void(vui::PopupCloseReason)> dismiss;
+    vui::Size                               size;
+};
+
 export [[vui::compose]]
-auto mix_management_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String)> create,
-                           ActivateMedia link, cx::Action<void()> load_more,
-                           cx::Action<void(vui::PopupCloseReason)> dismiss, vui::Size size)
-    -> cx::Element {
+auto mix_management_dialog(MixManagementArgs args) -> cx::Element {
+    const auto& snapshot = args.snapshot;
+    const auto  size     = args.size;
     if (snapshot.mode == MixManagementMode::Closed || size.width <= 0 || size.height <= 0)
         return {};
 
@@ -151,7 +167,7 @@ auto mix_management_dialog(const MixManagementSnapshot& snapshot, cx::Action<voi
     const auto         width      = rstd::cmp::min(Scalar(420), size.width);
     mat::DialogOptions options { .width = Some(Scalar(width)) };
     if (snapshot.submitting) options.outside_press = OutsidePressPolicy::Ignore;
-    cx::Content cancel = [dismiss, pending = snapshot.submitting] {
+    cx::Content cancel = [dismiss = args.dismiss, pending = snapshot.submitting] {
         return mat::button({
             .label = l10n::browse::cancel(),
             .on_click =
@@ -164,7 +180,9 @@ auto mix_management_dialog(const MixManagementSnapshot& snapshot, cx::Action<voi
     };
 
     if (snapshot.mode == MixManagementMode::Create)
-        return create_dialog(snapshot, create, rstd::move(cancel), dismiss, rstd::move(options));
-    return link_dialog(snapshot, link, load_more, rstd::move(cancel), dismiss, rstd::move(options));
+        return create_dialog(
+            snapshot, args.create, rstd::move(cancel), args.dismiss, rstd::move(options));
+    return link_dialog(
+        snapshot, args.link, args.load_more, rstd::move(cancel), args.dismiss, rstd::move(options));
 }
 } // namespace qcm::vui_ui

@@ -248,25 +248,14 @@ auto home_scroll_padding(const PageContext& page) -> Insets {
     const auto margins = page.margins(16);
     return { 0, margins.top, 0, margins.bottom };
 }
-} // namespace
+
+struct ShelfState {
+    usize         index;
+    cx::LazyState scroll;
+};
 
 [[vui::compose]]
-auto home_page(HomeData home, ActivateMedia open, ActivateMedia play, vui::Size viewport,
-               cx::LazyState scroll, MediaFocusTarget focus, RadioCards radio,
-               ActivateRadio activate_radio, bool show_radio)
-    -> cx::Element {
-    if (viewport.width <= 0 || viewport.height <= 0) return {};
-
-    const auto width     = viewport.width;
-    const auto margin    = rstd::cmp::min(Scalar(16), width / 8);
-    const auto available = rstd::cmp::max(Scalar(0), width - 16);
-    const auto cards =
-        rstd::cmp::max(vui::Index(1), vui::Index((available + card_gap) / (140 + card_gap)));
-    const auto      side = (available + card_gap) / cards - card_gap;
-    struct ShelfState {
-        usize         index;
-        cx::LazyState scroll;
-    };
+auto remember_home_shelves(const HomeData& home, const MediaFocusTarget& focus) -> Vec<ShelfState> {
     // Keep each row's scroll position while the outer list disposes its item.
     Vec<ShelfState> shelves;
     if (home) {
@@ -279,7 +268,22 @@ auto home_page(HomeData home, ActivateMedia open, ActivateMedia play, vui::Size 
                            }) });
         }
     }
+    return shelves;
+}
+} // namespace
 
+[[vui::compose]]
+auto home_page(HomePageArgs args) -> cx::Element {
+    auto& [home, open, play, viewport, scroll, focus, radio, activate_radio, show_radio] = args;
+    if (viewport.width <= 0 || viewport.height <= 0) return {};
+
+    const auto width     = viewport.width;
+    const auto margin    = rstd::cmp::min(Scalar(16), width / 8);
+    const auto available = rstd::cmp::max(Scalar(0), width - 16);
+    const auto cards =
+        rstd::cmp::max(vui::Index(1), vui::Index((available + card_gap) / (140 + card_gap)));
+    const auto side    = (available + card_gap) / cards - card_gap;
+    const auto shelves = remember_home_shelves(home, focus);
     const auto page = cx::read(page_context).value;
     return cx::lazy_column(
                { .state            = scroll,
@@ -781,27 +785,27 @@ auto live_home_status(String message, bool error, bool loading, Scalar width, Sc
             .linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
     return home_inset(rstd::move(row), width, left);
 }
-} // namespace
+
+struct LiveHomeLayout {
+    Scalar left;
+    Scalar right;
+    Scalar side;
+    Insets padding;
+};
 
 [[vui::compose]]
-auto live_home_page(HomeData home, const HomeRecommendations& feed, ActivateMedia open,
-                    ActivateMedia play, ActivateHomeCard activate, OpenHomeRadioMenu radio_menu,
-                    vui::Size viewport, HomeViewport* scrolling,
-                    MediaFocusTarget focus) -> cx::Element {
-    if (! viewport.valid() || viewport.width <= 0 || viewport.height <= 0) return {};
-
+auto live_home_layout(Scalar width) -> LiveHomeLayout {
     const auto          page      = cx::read(page_context).value;
-    const auto width     = viewport.width;
     const auto left      = rstd::cmp::min(page.base_margins.left, width / 8);
     const auto right     = rstd::cmp::min(page.base_margins.right, width / 8);
     const auto available = width - left - right;
     const auto columns = rstd::cmp::max(Index(1), Index((available + card_gap) / (140 + card_gap)));
     const auto side    = (available + card_gap) / columns - card_gap;
-    const LiveShelfRows for_you { .cards = feed.for_you, .radios = feed.radios };
-    const LiveShelfRows radios { .radios        = feed.radios,
-                                 .listed_radios = listed_home_radios(feed.radios) };
-    const LiveShelfRows recommended { .media = feed.recommended };
-    const auto          last_played = local_shelf_rows(home, last_played_section);
+    return { left, right, side, home_scroll_padding(page) };
+}
+
+[[vui::compose]]
+void position_last_played(HomeViewport* scrolling, BrowseRows last_played) {
     if (last_played && last_played.get() != scrolling->positioned_last_played.get()) {
         cx::on_commit([scrolling, last_played](cx::CommittedContext&) -> cx::ComposeResult<empty> {
             if (last_played.get() == scrolling->positioned_last_played.get()) return Ok(empty {});
@@ -812,19 +816,49 @@ auto live_home_page(HomeData home, const HomeRecommendations& feed, ActivateMedi
             return Ok(empty {});
         });
     }
-    const LiveShelf sections[] = {
+}
+
+struct LiveShelves {
+    LiveShelf sections[5];
+    bool      error;
+    bool      show_status;
+};
+
+[[vui::compose]]
+auto live_shelves(const HomeData& home, const HomeRecommendations& feed, HomeViewport* scrolling)
+    -> LiveShelves {
+    const LiveShelfRows for_you { .cards = feed.for_you, .radios = feed.radios };
+    const LiveShelfRows radios { .radios = feed.radios,
+                                 .listed_radios =
+                                     cx::remember({ cx::by_identity(feed.radios) }, [&] {
+                                         return listed_home_radios(feed.radios);
+                                     }) };
+    const LiveShelfRows recommended { .media = feed.recommended };
+    const auto          last_played = local_shelf_rows(home, last_played_section);
+    position_last_played(scrolling, last_played);
+    const bool error =
+        (feed.error && ! feed.error->is_empty()) || feed.radio_error != HomeRadioError::None;
+    const bool show_status = error || feed.loading || ! feed.provider_available ||
+                             (! for_you.count() && ! radios.count() && ! recommended.count());
+    return { .sections = {
         { for_you_section, for_you },
         { home_radio_section, radios },
         { recommended_mixes_section, recommended },
         { recently_added_section, { .media = local_shelf_rows(home, recently_added_section) } },
         { last_played_section, { .media = last_played } },
-    };
+    }, .error=error, .show_status=show_status };
+}
+} // namespace
 
+[[vui::compose]]
+auto live_home_page(LiveHomePageArgs args) -> cx::Element {
+    auto& [home, feed, open, play, activate, radio_menu, viewport, scrolling, focus] = args;
+    if (! viewport.valid() || viewport.width <= 0 || viewport.height <= 0) return {};
+
+    const auto width                          = viewport.width;
+    const auto [left, right, side, padding]   = live_home_layout(width);
+    const auto [sections, error, show_status] = live_shelves(home, feed, scrolling);
     auto shelves = cx::lazy_content([&](cx::LazyListScope& list) {
-        const bool error =
-            (feed.error && ! feed.error->is_empty()) || feed.radio_error != HomeRadioError::None;
-        const bool show_status = error || feed.loading || ! feed.provider_available ||
-                                 (! for_you.count() && ! radios.count() && ! recommended.count());
         for (const auto& shelf : sections) {
             if (shelf.section == home_radio_section && show_status) {
                 list.item({ .key = Some(cx::Key { "live-home-status"_str }) },
@@ -889,7 +923,7 @@ auto live_home_page(HomeData home, const HomeRecommendations& feed, ActivateMedi
     const auto scroll = cx::node();
     auto       list   = cx::lazy_column(
                             { .state   = scrolling->page,
-                              .padding = home_scroll_padding(page),
+                              .padding = padding,
                               .estimated_extent = heading_height + heading_gap + side + caption_height },
                             rstd::move(shelves))
                             .style(NodeStyleBuilder {}.width(width).height(viewport.height).build())

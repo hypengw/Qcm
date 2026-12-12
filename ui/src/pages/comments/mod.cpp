@@ -614,6 +614,21 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
 }
 
 [[vui::compose]]
+auto remember_comment_viewport(PageId id) -> Viewport {
+    const auto  scroll        = cx::remember_saveable_lazy_state(cx::Key { "comment-scroll"_str });
+    const auto  origin_memory = cx::saved_state(cx::Key { "comment-reply-origin"_str }, String {});
+    const auto  origin        = cx::snapshot(origin_memory.value());
+    return cx::remember({ id.value }, [=] {
+        return make_store_rc<CommentViewport>(CommentViewport {
+            scroll,
+            origin_memory,
+            store_text(origin.value().as_str()),
+            id,
+        });
+    });
+}
+
+[[vui::compose]]
 auto comment_destination(const Rc<const CommentDialogView>& model,
                          const CommentDialogActions& actions, Size window, Size pane)
     -> cx::Element {
@@ -622,17 +637,7 @@ auto comment_destination(const Rc<const CommentDialogView>& model,
     const auto& view          = *model.get();
     const bool  replies       = view.depth != u32();
     const bool  interactive   = scope->phase == cx::PagePhase::Current;
-    const auto  scroll        = cx::remember_saveable_lazy_state(cx::Key { "comment-scroll"_str });
-    const auto  origin_memory = cx::saved_state(cx::Key { "comment-reply-origin"_str }, String {});
-    const auto  origin        = cx::snapshot(origin_memory.value());
-    const auto  viewport      = cx::remember([=] {
-        return make_store_rc<CommentViewport>(CommentViewport {
-            scroll,
-            origin_memory,
-            store_text(origin.value().as_str()),
-            model->id,
-        });
-    });
+    const auto  viewport      = remember_comment_viewport(model->id);
     const auto  size          = page_popup_content(pane);
     const auto availability =
         cx::read(cx::require(viewport->scroll.scroll_availability_value(), cx::state_error));
@@ -650,61 +655,56 @@ auto comment_destination(const Rc<const CommentDialogView>& model,
                            comment_list(model, size.width, viewport, actions, interactive) }))
             .style(
                 NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
-    const auto tools =
-        mat::ButtonSlot { [refresh = actions.refresh, busy = view.page.busy] [[vui::compose]] (
-                              const mat::ButtonContentScope&) {
-            return refresh_button(refresh, busy);
-        } };
-    return page_popup_face(window,
-                           pane,
-                           rstd::move(title),
-                           rstd::move(label),
-                           back,
-                           rstd::move(body),
-                           Some(mat::ButtonSlot(tools)),
-                           availability.can_scroll_backward,
-                           false);
+    return page_popup_face({
+        .window     = window,
+        .pane       = pane,
+        .title      = rstd::move(title),
+        .back_label = rstd::move(label),
+        .back       = back,
+        .content    = rstd::move(body),
+        .actions =
+            [refresh = actions.refresh, busy = view.page.busy](const mat::ButtonContentScope&) {
+                return refresh_button(refresh, busy);
+            },
+        .scrolled = availability.can_scroll_backward,
+    });
 }
 
 [[vui::compose]]
-auto projected_comment_destination(Rc<const CommentDialogView> model, vui::PageId id,
-                                   Serial revision, const CommentPageProjector& project,
-                                   const CommentDialogActions& actions, Size window, Size pane)
-    -> cx::Element {
-    if (! model) {
-        model = cx::remember(cx::EffectKeys { cx::Key { revision } }, [id, revision, project] {
-            auto view = project(id, revision);
-            if (! view) return Rc<const CommentDialogView> {};
-            return make_store_rc<CommentDialogView>(rstd::move(view).unwrap()).to_const();
-        });
-    }
-    if (! model) return cx::fragment();
-    return comment_destination(model, actions, window, pane);
+auto comment_page_model(Rc<const CommentDialogView> model, PageId id, Serial revision,
+                        const CommentPageProjector& project) -> Rc<const CommentDialogView> {
+    if (model) return model;
+    return cx::remember({ id.value, revision }, [id, revision, project] {
+        auto view = project(id, revision);
+        if (! view) return Rc<const CommentDialogView> {};
+        return make_store_rc<CommentDialogView>(rstd::move(view).unwrap()).to_const();
+    });
 }
 } // namespace
 
-auto comments_navigation(const Rc<const CommentNavigationView>& view, CommentDialogActions actions,
-                         CommentPageProjector project, cx::PopAction on_pop, vui::Size window,
-                         vui::Size pane, const cx::NavDisplayOptions& options) -> cx::Element {
+auto comments_navigation(CommentNavigationArgs args) -> cx::Element {
+    const auto& view = args.view;
     if (! view || ! view->pages || ! view->current) return cx::fragment();
     auto pages = make_store_rc<Vec<cx::PageEntry>>();
     pages.get()->reserve(view->pages->len());
     for (const auto id : view->pages->as_slice()) {
         auto current = id == view->current->id ? view->current : Rc<const CommentDialogView> {};
         pages.get()->push({
-            id,
-            cx::Content { [id,
-                           revision = view->revision,
-                           current  = rstd::move(current),
-                           project,
-                           actions,
-                           window,
-                           pane] [[vui::compose]] {
-                return projected_comment_destination(
-                    current, id, revision, project, actions, window, pane);
-            } },
+            .id = id,
+            .content =
+                [id,
+                 revision = view->revision,
+                 current  = rstd::move(current),
+                 project  = args.project,
+                 actions  = args.actions,
+                 window   = args.window,
+                 pane     = args.pane] {
+                    const auto model = comment_page_model(current, id, revision, project);
+                    if (! model) return cx::fragment();
+                    return comment_destination(model, actions, window, pane);
+                },
         });
     }
-    return cx::nav_display({ pages.to_const(), None() }, rstd::move(on_pop), options);
+    return cx::nav_display({ pages.to_const(), None() }, rstd::move(args.on_pop), args.options);
 }
 } // namespace qcm::vui_ui

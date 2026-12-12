@@ -174,18 +174,19 @@ struct MediaActionsMount {
 };
 using MediaActionsHandle = rstd::rc::Rc<const MediaActionsMount>;
 
-[[vui::compose]]
-auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
-                        const Option<OpenMediaComments>& comments, BrowseRows playlists,
-                        cx::ContentFor<MediaActionsHandle> body,
-                        const Option<MediaPlaylistSource>& source = {},
-                        const Option<RelatedMediaNavigation>& related = {},
-                        SongRowHandle song_rows = {}) -> cx::Element;
+struct [[pmacro::derive("rstd::Clone")]] MediaActionsHostArgs {
+    ReadMediaActions                   read;
+    DispatchMediaAction                dispatch;
+    Option<OpenMediaComments>          comments {};
+    BrowseRows                         playlists;
+    cx::ContentFor<MediaActionsHandle> body;
+    Option<MediaPlaylistSource>        source {};
+    Option<RelatedMediaNavigation>     related {};
+    SongRowHandle                      song_rows {};
+};
 
 [[vui::compose]]
-auto media_actions_host(ReadMediaActions read, DispatchMediaAction dispatch,
-                        OpenMediaComments comments, BrowseRows playlists,
-                        cx::ContentFor<MediaActionsHandle> body) -> cx::Element;
+auto media_actions_host(MediaActionsHostArgs args) -> cx::Element;
 
 [[vui::compose]]
 auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label)

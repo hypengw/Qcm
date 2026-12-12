@@ -23,6 +23,15 @@ struct SettingsPanelViewport {
     bool        fit_height {};
 };
 
+struct SettingsPanelArgs {
+    vui::Size        window, pane;
+    cx::NavSnapshot  snapshot;
+    cx::PopAction    on_pop;
+    mat::ClickAction dismiss;
+    vui::SpringSpec  settle;
+    bool             compact {};
+};
+
 struct SettingsPanelPage {
     String                                title;
     cx::ContentFor<SettingsPanelViewport> content;
@@ -35,33 +44,50 @@ namespace qcm::vui_ui
 {
 namespace
 {
+struct SettingsDestination {
+    SettingsPanelViewport viewport;
+    mat::ClickAction      back;
+    bool                  scrolled;
+};
+
 [[vui::compose]]
-auto settings_destination(vui::Size window, vui::Size pane, const Rc<const SettingsPanelPage>& model,
-                          bool has_parent, mat::ClickAction dismiss) -> cx::Element {
-    const auto& page  = *model;
+auto remember_settings_destination(vui::Size window, vui::Size pane, bool content_ready,
+                                   bool has_parent, mat::ClickAction dismiss)
+    -> SettingsDestination {
     const auto scope = cx::current_page();
     cx::require(bool(scope), "Settings destination requires a page scope"_str);
-    const auto fit_height = page_popup_corner_radius(window) > 0;
-    const auto scroll     = cx::node();
-    const bool ready      = page.content_ready;
-    const bool active     = scope->phase == cx::PagePhase::Current;
-    const auto scrolled   = cx::bind_saveable_scroll(
-        cx::Key { "settings-scroll-offset"_str }, scroll, { .content_ready = ready, .write = active });
-    const auto back = has_parent ? mat::ClickAction { [request = scope->request_back] {
+    const auto scroll   = cx::node();
+    const auto scrolled = cx::bind_saveable_scroll(
+        cx::Key { "settings-scroll-offset"_str },
+        scroll,
+        { .content_ready = content_ready, .write = scope->phase == cx::PagePhase::Current });
+    auto back = has_parent ? mat::ClickAction { [request = scope->request_back] {
         (void)request(cx::BackSource::Action);
     } }
-                                 : dismiss;
-    auto       body = page.content.compose(cx::Key { "settings-page-body"_str },
-                                           { page_popup_content(pane), scroll, fit_height });
-    return page_popup_face(window,
-                           pane,
-                           page.title.clone(),
-                           l10n::settings::back(),
-                           back,
-                           page_scrollbar(rstd::move(body), scroll),
-                           page.actions.clone(),
-                           cx::read(scrolled),
-                           fit_height);
+                           : dismiss;
+    return { { page_popup_content(pane), scroll, page_popup_corner_radius(window) > 0 },
+             rstd::move(back),
+             cx::read(scrolled) };
+}
+
+[[vui::compose]]
+auto settings_destination(vui::Size window, vui::Size pane,
+                          const Rc<const SettingsPanelPage>& model, bool has_parent,
+                          mat::ClickAction dismiss) -> cx::Element {
+    const auto state =
+        remember_settings_destination(window, pane, model->content_ready, has_parent, dismiss);
+    auto body = model->content.compose(cx::Key { "settings-page-body"_str }, state.viewport);
+    return page_popup_face({
+        .window      = window,
+        .pane        = pane,
+        .title       = model->title.clone(),
+        .back_label  = l10n::settings::back(),
+        .back        = state.back,
+        .content     = page_scrollbar(rstd::move(body), state.viewport.scroll),
+        .actions     = model->actions.clone(),
+        .scrolled    = state.scrolled,
+        .fit_content = state.viewport.fit_height,
+    });
 }
 } // namespace
 
@@ -79,9 +105,8 @@ export auto settings_panel_entry(vui::PageId id, vui::Size window, vui::Size pan
 }
 
 export [[vui::compose]]
-auto settings_panel(vui::Size window, vui::Size pane, const cx::NavSnapshot& snapshot,
-                    cx::PopAction on_pop, mat::ClickAction dismiss, vui::SpringSpec settle,
-                    bool compact) -> cx::Element {
+auto settings_panel(SettingsPanelArgs args) -> cx::Element {
+    auto& [window, pane, snapshot, on_pop, dismiss, settle, compact] = args;
     const auto edge       = cx::remember([] {
         return NavEdgeBack {};
     });

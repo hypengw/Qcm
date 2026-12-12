@@ -26,9 +26,15 @@ enum class ArtworkLoad
     Ready
 };
 
-struct BackdropSample {
+struct [[pmacro::derive("rstd::Clone")]] BackdropSample {
     ArtworkLoad             status { ArtworkLoad::Absent };
     Option<PlayingBackdrop> value;
+};
+
+struct [[pmacro::derive("rstd::Clone")]] BackdropTarget {
+    MediaKey       source;
+    cx::EffectKeys scope;
+    BackdropSample sample;
 };
 
 struct BackdropFrame {
@@ -36,23 +42,6 @@ struct BackdropFrame {
     vui::Scalar             progress {};
 };
 } // namespace qcm::vui_ui
-
-export template<>
-struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::BackdropSample>
-    : rstd::DefaultInImpl<rstd::clone::Clone, qcm::vui_ui::BackdropSample> {
-    auto clone() const -> qcm::vui_ui::BackdropSample {
-        return { this->self().status, this->self().value.clone() };
-    }
-};
-
-export template<>
-struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::BackdropFrame>
-    : rstd::DefaultInImpl<rstd::clone::Clone, qcm::vui_ui::BackdropFrame> {
-    auto clone() const -> qcm::vui_ui::BackdropFrame {
-        const auto& frame = this->self();
-        return { frame.current.clone(), frame.incoming.clone(), frame.progress };
-    }
-};
 
 namespace qcm::vui_ui
 {
@@ -67,8 +56,8 @@ struct BackdropHistory {
     Option<BackdropSlot> current, incoming;
 };
 
-auto advance_backdrop(const BackdropHistory& history, const MediaKey& source, BackdropSample sample,
-                      bool finished) -> Option<BackdropHistory> {
+auto advance_backdrop(const BackdropHistory& history, const MediaKey& source,
+                      const BackdropSample& sample, bool finished) -> Option<BackdropHistory> {
     if (sample.status == ArtworkLoad::Absent && (history.current || history.incoming))
         return Some(BackdropHistory {});
     // The caller's latest sample is replayed at completion; do not queue skipped targets.
@@ -77,7 +66,7 @@ auto advance_backdrop(const BackdropHistory& history, const MediaKey& source, Ba
     const auto& visible = history.incoming ? history.incoming : history.current;
     const bool  ready   = sample.status == ArtworkLoad::Ready && sample.value;
     if (ready && (! visible || visible->source != source)) {
-        auto target = Some(BackdropSlot { source, sample.value.unwrap() });
+        auto target = Some(BackdropSlot { source, *sample.value });
         if (! visible) return Some(BackdropHistory { rstd::move(target), {} });
         return Some(BackdropHistory { visible.clone(), rstd::move(target) });
     }
@@ -177,23 +166,22 @@ auto attach_motion(cx::CommittedContext& context, rstd::rc::Rc<BackdropMotion> m
 } // namespace
 
 export [[vui::compose]]
-auto with_backdrop_transition(const MediaKey& source, vui::Serial epoch, BackdropSample sample,
-                              cx::ContentFor<const BackdropFrame&> render) -> cx::Element {
-    const auto  scope    = cx::EffectKeys { cx::Key { epoch } };
-    const auto  memory   = cx::remember_ref<BackdropHistory>(scope, [] {
+auto remember_backdrop_transition(const BackdropTarget& target) -> BackdropFrame {
+    const auto& [source, scope, sample] = target;
+    const auto  memory                  = cx::remember_ref<BackdropHistory>(scope, [] {
         return BackdropHistory {};
     });
-    const auto& previous = *cx::require(memory.get());
-    const auto  linear   = cx::state(vui::Scalar(0));
-    auto motion = cx::remember(scope, [linear] {
+    const auto& previous                = *cx::require(memory.get());
+    const auto  linear                  = cx::state(vui::Scalar(0));
+    auto        motion                  = cx::remember(scope, [linear] {
         return rstd::rc::make_rc<BackdropMotion>(BackdropMotion { linear });
     });
-    const auto  progress = linear.get();
-    auto        update   = advance_backdrop(previous, source, rstd::move(sample), progress >= 1);
-    const auto& history  = update ? *update : previous;
-    const bool  starts   = update && update->incoming;
+    const auto  progress                = linear.get();
+    auto        update                  = advance_backdrop(previous, source, sample, progress >= 1);
+    const auto& history                 = update ? *update : previous;
+    const bool  starts                  = update && update->incoming;
 
-    const BackdropFrame frame {
+    BackdropFrame frame {
         backdrop_value(history.current),
         backdrop_value(history.incoming),
         history.incoming && ! starts ? in_out_quad(progress) : 0,
@@ -212,6 +200,6 @@ auto with_backdrop_transition(const MediaKey& source, vui::Serial epoch, Backdro
     cx::effect(scope, [motion](cx::CommittedContext& context) {
         return attach_motion(context, motion);
     });
-    return render(frame);
+    return frame;
 }
 } // namespace qcm::vui_ui

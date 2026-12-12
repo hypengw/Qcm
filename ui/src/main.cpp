@@ -143,13 +143,15 @@ extern "C++" int main(int argc, char** argv) {
         (void)append.set(qcm::vui_ui::AlbumLibraryFooter::Loading);
     });
     composition
-        .set_content(qcm::vui_ui::screen(&title_bar,
-                                         viewport.value(),
-                                         { append.value(), retry.to_const() },
-                                         library,
-                                         writer,
-                                         engagement,
-                                         connection))
+        .set_content(qcm::vui_ui::screen({
+            .title_bar  = &title_bar,
+            .viewport   = viewport.value(),
+            .append     = { append.value(), retry.to_const() },
+            .library    = library,
+            .writer     = writer,
+            .engagement = engagement,
+            .connection = connection,
+        }))
         .unwrap();
 
     qcm::vui_ui::Smoke scenario;

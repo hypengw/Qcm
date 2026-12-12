@@ -68,6 +68,33 @@ auto settings_title(SettingsRoute route) -> String {
     rstd::unreachable();
 }
 
+struct SettingsMenu {
+    cx::NodeRef     anchor;
+    cx::State<bool> open;
+    bool            enabled;
+
+    auto show() const -> mat::ClickAction {
+        return [open = open] {
+            (void)open.set(true);
+        };
+    }
+    auto dismiss() const -> cx::Action<void(vui::PopupCloseReason)> {
+        return [open = open](vui::PopupCloseReason) {
+            (void)open.set(false);
+        };
+    }
+};
+
+[[vui::compose]]
+auto remember_settings_menu(bool enabled = true) -> SettingsMenu {
+    SettingsMenu menu { cx::node(), cx::state(false), enabled };
+    if (! enabled)
+        cx::on_change({}, [open = menu.open] {
+            (void)open.set(false);
+        });
+    return menu;
+}
+
 using SettingsId = vui::Index;
 
 enum class ProviderFieldKind

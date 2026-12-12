@@ -710,6 +710,22 @@ auto proxy_form(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot p
         .gap(12);
 }
 
+struct ProxyActions {
+    bool reset, remove, save;
+};
+
+[[vui::compose]]
+auto proxy_actions(const LiveNetworkSnapshot& snapshot) -> ProxyActions {
+    if (! snapshot.ready || snapshot.saving || ! snapshot.draft) return {};
+    const auto& draft     = *snapshot.draft;
+    const auto  name_read = cx::snapshot(draft.name.value());
+    const auto  url_read  = cx::snapshot(draft.url.value());
+    const auto  name      = *name_read.value().text.text();
+    const auto  url       = *url_read.value().text.text();
+    const bool  composing = name_read.value().composing || url_read.value().composing;
+    return { draft.modified(name, url), true, ! composing && draft.savable(name, url) };
+}
+
 auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> Option<mat::ButtonSlot> {
     if (snapshot->route == Route::Network) {
         return Some(mat::ButtonSlot {
@@ -724,31 +740,25 @@ auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> Optio
     if (! snapshot->draft) return {};
     return Some(
         mat::ButtonSlot { [snapshot, dispatch] [[vui::compose]] (const mat::ButtonContentScope&) {
-            const auto& draft     = *snapshot->draft;
-            const auto  name_read = cx::snapshot(draft.name.value());
-            const auto  url_read  = cx::snapshot(draft.url.value());
-            const auto  name      = *name_read.value().text.text();
-            const auto  url       = *url_read.value().text.text();
-            const bool  enabled   = snapshot->ready && ! snapshot->saving;
-            const bool  composing = name_read.value().composing || url_read.value().composing;
-            auto        buttons   = cx::elements({
+            const auto controls = proxy_actions(*snapshot);
+            auto       buttons  = cx::elements({
                 icon_button(l10n::settings::proxy_reset(),
                             icons::restart_alt(),
                             dispatch,
                             Action::Reset,
-                            enabled && draft.modified(name, url)),
+                            controls.reset),
             });
             if (snapshot->route == Route::Edit)
                 buttons.push(icon_button(l10n::settings::proxy_delete(),
                                          icons::icon_delete(),
                                          dispatch,
                                          Action::Delete,
-                                         enabled));
+                                         controls.remove));
             buttons.push(icon_button(l10n::settings::proxy_save(),
                                      icons::save(),
                                      dispatch,
                                      Action::Save,
-                                     enabled && ! composing && draft.savable(name, url),
+                                     controls.save,
                                      snapshot->saving));
             return cx::row(rstd::move(buttons));
         } });

@@ -52,6 +52,19 @@ struct rstd::Impl<rstd::clone::Clone, qcm::vui_ui::LiveSearchPage>
 
 namespace qcm::vui_ui
 {
+struct [[pmacro::derive("rstd::Clone")]] SearchResultsArgs {
+    LiveSearchPage      page;
+    ActivateMedia       open;
+    cx::LazyState       scroll;
+    vui::Size           size;
+    vui::Insets         insets;
+    bool                wide;
+    cx::Action<void()>  retry;
+    Option<CurrentSong> current_song;
+    MediaActionsHandle  actions;
+    MediaFocusTarget    focus;
+};
+
 namespace
 {
 using namespace vui;
@@ -181,15 +194,27 @@ auto no_results(Size size) -> cx::Element {
 }
 
 [[vui::compose]]
+auto remember_search_matches(const SearchSource& source, ref<str> query, SearchCategory category)
+    -> rstd::rc::Rc<const Vec<usize>> {
+    return cx::remember({ cx::by_identity(source.albums),
+                          cx::by_identity(source.rows),
+                          category,
+                          cx::Key { query } },
+                        [&] {
+                            auto indices = matching_rows(source, query, category);
+                            cx::require(indices.len() <= usize(~Index {}),
+                                        "Too many search results"_str);
+                            return rstd::rc::make_rc<Vec<usize>>(rstd::move(indices)).to_const();
+                        });
+}
+
+[[vui::compose]]
 auto search_results(SearchSource source, ref<str> query, SearchCategory category,
                     ActivateMedia activate, Size size, cx::LazyState scroll, MediaFocusTarget focus)
     -> cx::Element {
-    auto indices = matching_rows(source, query, category);
-    if (indices.is_empty()) return no_results(size);
-
-    cx::require(indices.len() <= usize(~Index {}), "Too many search results"_str);
-    const auto      count   = Index(indices.len().to_primitive());
-    const auto      matches = rstd::rc::make_rc<Vec<usize>>(rstd::move(indices)).to_const();
+    const auto matches = remember_search_matches(source, query, category);
+    if (matches->is_empty()) return no_results(size);
+    const auto count = Index(matches->len().to_primitive());
     return cx::lazy_column(
                { .state            = scroll,
                  .padding          = { 0, 0, 0, 16 },
@@ -320,39 +345,33 @@ auto live_search_song_row(BrowseRows rows, Index index, Index count, ActivateMed
     const auto& key = (*rows.get())[usize(index)].key;
     const auto song_id = key.numeric_id().unwrap_or(i64());
     const bool  current = current_song && is_current_song(cx::read(*current_song), song_id);
-    return with_song_row(
-        song_id,
-        actions,
-        [rows, index, count, open, actions, current, wide](const SongRowModel& model) {
-            const auto& row           = (*rows.get())[usize(index)];
-            const auto  theme         = mat::current_theme();
-            auto        colors        = mat::list_item_colors(theme, true);
-            colors.normal.container   = theme.colors.surface;
-            colors.disabled.container = theme.colors.surface;
-            set_song_row_title_color(colors, current, theme);
-            mat::ListItemArgs args {
-                .headline          = String::make(row.title.as_str()),
-                .supporting        = String::make(row.subtitle.as_str()),
-                .state_description = current ? l10n::browse::current_track() : String(),
-                .on_click =
-                    [key = row.key, open] {
-                        open({ .key = key, .section = 0 });
-                    },
-                .enabled            = model.can_play,
-                .segment            = mat::list_item_segment(index, count),
-                .colors             = Some(rstd::move(colors)),
-                .leading            = song_row_marker(index + 1, current, theme),
-                .supporting_content = song_row_support_slot(row.subtitle.as_str(), model),
-            };
-            if (actions) {
-                args.trailing =
-                    [actions, key = row.key, wide, model](const mat::ListItemScope& scope) {
-                        return song_row_trailing(
-                            model, actions, key, scope.headline(), ""_str, wide, scope);
-                    };
-            }
-            return mat::list_item(rstd::move(args));
-        });
+    const auto  model         = song_row_model(song_id, actions);
+    const auto& row           = (*rows.get())[usize(index)];
+    const auto  theme         = mat::current_theme();
+    auto        colors        = mat::list_item_colors(theme, true);
+    colors.normal.container   = theme.colors.surface;
+    colors.disabled.container = theme.colors.surface;
+    set_song_row_title_color(colors, current, theme);
+    mat::ListItemArgs args {
+        .headline          = String::make(row.title.as_str()),
+        .supporting        = String::make(row.subtitle.as_str()),
+        .state_description = current ? l10n::browse::current_track() : String(),
+        .on_click =
+            [key = row.key, open] {
+                open({ .key = key, .section = 0 });
+            },
+        .enabled            = model.can_play,
+        .segment            = mat::list_item_segment(index, count),
+        .colors             = Some(rstd::move(colors)),
+        .leading            = song_row_marker(index + 1, current, theme),
+        .supporting_content = song_row_support_slot(row.subtitle.as_str(), model),
+    };
+    if (actions) {
+        args.trailing = [actions, key = row.key, wide, model](const mat::ListItemScope& scope) {
+            return song_row_trailing(model, actions, key, scope.headline(), ""_str, wide, scope);
+        };
+    }
+    return mat::list_item(rstd::move(args));
 }
 
 [[vui::compose]]
@@ -447,11 +466,32 @@ auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx
             .build());
 }
 
+struct SearchLayout {
+    Scalar top;
+    Size   header;
+    Size   results;
+    Insets padding;
+};
+
 [[vui::compose]]
-auto live_results(const LiveSearchPage& page, ActivateMedia open, cx::LazyState scroll, Size size,
-                  Insets insets, bool wide, cx::Action<void()> retry,
-                  Option<CurrentSong> current_song, MediaActionsHandle actions,
-                  MediaFocusTarget focus) -> cx::Element {
+auto search_layout(Size size) -> SearchLayout {
+    const auto page_margins  = cx::read(page_context).value.margins();
+    const auto left          = rstd::cmp::min(page_margins.left + 12, size.width / 4);
+    const auto right         = rstd::cmp::min(page_margins.right + 12, size.width / 4);
+    const auto width         = size.width - left - right;
+    const auto top           = page_margins.top;
+    const auto header_height = search_bar_height + header_gap + filter_height;
+    const auto body_height =
+        rstd::cmp::max(Scalar(0), size.height - top - header_height - results_gap);
+    return { .top     = top,
+             .header  = { width, header_height },
+             .results = { size.width, body_height },
+             .padding = { left, 8, right, page_margins.bottom + 16 } };
+}
+
+[[vui::compose]]
+auto live_results(SearchResultsArgs args) -> cx::Element {
+    auto& [page, open, scroll, size, insets, wide, retry, current_song, actions, focus] = args;
     const auto len        = page.rows ? page.rows->len() : usize {};
     const bool has_status = page.loading || (page.error && ! page.error->is_empty());
     cx::require(len <= usize(~Index {}) - (has_status ? usize(1) : usize()),
@@ -513,10 +553,21 @@ auto live_results(const LiveSearchPage& page, ActivateMedia open, cx::LazyState 
 }
 } // namespace
 
+export struct [[pmacro::derive("rstd::Clone")]] SearchPageArgs {
+    SearchData       data;
+    vui::TextEdit    edit;
+    String           submitted;
+    SearchCategory   category;
+    SubmitSearch     submit;
+    ActivateMedia    activate;
+    vui::Size        viewport;
+    cx::LazyState    scroll;
+    MediaFocusTarget focus;
+};
+
 export [[vui::compose]]
-auto search_page(SearchData data, const vui::TextEdit& edit, String submitted,
-                 SearchCategory category, SubmitSearch submit, ActivateMedia activate,
-                 vui::Size viewport, cx::LazyState scroll, MediaFocusTarget focus) -> cx::Element {
+auto search_page(SearchPageArgs args) -> cx::Element {
+    auto& [data, edit, submitted, category, submit, activate, viewport, scroll, focus] = args;
     if (viewport.width <= 0 || viewport.height <= 0) return {};
 
     constexpr Scalar gap             = 12;
@@ -565,49 +616,54 @@ auto search_page(SearchData data, const vui::TextEdit& edit, String submitted,
                    .build());
 }
 
-export [[vui::compose]]
-auto live_search_page(LiveSearchPage page, const vui::TextEdit& edit, SearchCategory category,
-                      SubmitSearch submit, ActivateMedia open, cx::LazyState scroll, vui::Size size,
-                      bool compact, cx::Action<void()> retry,
-                      Option<CurrentSong> current_song = {}, MediaActionsHandle actions = {},
-                      MediaFocusTarget focus = {}) -> cx::Element {
-    if (size.width <= 0 || size.height <= 0) return {};
+export struct [[pmacro::derive("rstd::Clone")]] LiveSearchPageArgs {
+    LiveSearchPage      page;
+    vui::TextEdit       edit;
+    SearchCategory      category;
+    SubmitSearch        submit;
+    ActivateMedia       open;
+    cx::LazyState       scroll;
+    vui::Size           size;
+    bool                compact;
+    cx::Action<void()>  retry;
+    Option<CurrentSong> current_song {};
+    MediaActionsHandle  actions {};
+    MediaFocusTarget    focus {};
+};
 
-    const auto page_margins  = cx::read(page_context).value.margins();
-    const auto left          = rstd::cmp::min(page_margins.left + 12, size.width / 4);
-    const auto right         = rstd::cmp::min(page_margins.right + 12, size.width / 4);
-    const auto width         = size.width - left - right;
-    const auto top           = page_margins.top;
-    const auto header_height = search_bar_height + header_gap + filter_height;
-    const auto body_height =
-        rstd::cmp::max(Scalar(0), size.height - top - header_height - results_gap);
+export [[vui::compose]]
+auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
+    const auto size = args.size;
+    if (size.width <= 0 || size.height <= 0) return {};
+    const auto [top, header, results, padding] = search_layout(size);
     Vec<cx::Element> children;
     if (top > 0)
         children.push(cx::native(LayoutKind::Leaf)
                           .style(NodeStyleBuilder {}.height(top).hit_test_visible(false).build()));
-    children.push(cx::Column { editable_search_bar(edit, category, submit, width),
-                               search_filters(category, submit, width) }
-                      .style(NodeStyleBuilder {}
-                                 .width(width)
-                                 .height(header_height)
-                                 .gap(header_gap)
-                                 .transform({ .tx = left })
-                                 .hit_self(false)
-                                 .build()));
-    if (body_height > 0) {
+    children.push(
+        cx::Column { editable_search_bar(args.edit, args.category, args.submit, header.width),
+                     search_filters(args.category, args.submit, header.width) }
+            .style(NodeStyleBuilder {}
+                       .width(header.width)
+                       .height(header.height)
+                       .gap(header_gap)
+                       .transform({ .tx = padding.left })
+                       .hit_self(false)
+                       .build()));
+    if (results.height > 0) {
         children.push(
             cx::native(LayoutKind::Leaf)
                 .style(NodeStyleBuilder {}.height(results_gap).hit_test_visible(false).build()));
-        children.push(live_results(page,
-                                   open,
-                                   rstd::move(scroll),
-                                   { size.width, body_height },
-                                   { left, 8, right, page_margins.bottom + 16 },
-                                   ! compact,
-                                   retry,
-                                   rstd::move(current_song),
-                                   rstd::move(actions),
-                                   rstd::move(focus)));
+        children.push(live_results({ .page         = args.page,
+                                     .open         = args.open,
+                                     .scroll       = args.scroll,
+                                     .size         = results,
+                                     .insets       = padding,
+                                     .wide         = ! args.compact,
+                                     .retry        = args.retry,
+                                     .current_song = rstd::move(args.current_song),
+                                     .actions      = rstd::move(args.actions),
+                                     .focus        = rstd::move(args.focus) }));
     }
     return cx::column(rstd::move(children))
         .style(NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());

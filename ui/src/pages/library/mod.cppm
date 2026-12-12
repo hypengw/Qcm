@@ -327,13 +327,21 @@ auto album_library(AlbumLibraryData albums, cx::LazyState scroll, OpenAlbum open
                    const AlbumLibraryOptions&     options = {},
                    Option<ChangeAlbumLibraryMode> change  = {}) -> cx::Element;
 
+struct [[pmacro::derive("rstd::Clone")]] AlbumDetailArgs {
+    AlbumDetailData               detail;
+    cx::LazyState                 scroll;
+    Option<ActivateAlbumTrack>    activate;
+    bool                          compact;
+    MediaActionsHandle            actions {};
+    AlbumDetailActions            commands {};
+    Option<vui::Size>             viewport {};
+    rstd::rc::Rc<AlbumViewMemory> memory {};
+    Option<CurrentSong>           current_song {};
+};
+
 // Use an independent scroll state for each album. Row keys and disc numbers must be unique.
 [[vui::compose]]
-auto album_detail(AlbumDetailData detail, cx::LazyState scroll, Option<ActivateAlbumTrack> activate,
-                  bool compact, MediaActionsHandle actions = {},
-                  const AlbumDetailActions& commands = {}, Option<vui::Size> viewport = {},
-                  rstd::rc::Rc<AlbumViewMemory> memory = {},
-                  const Option<CurrentSong>& current_song = {}) -> cx::Element;
+auto album_detail(AlbumDetailArgs args) -> cx::Element;
 
 [[vui::compose]]
 auto album_artist_picker(BrowseRows artists, ActivateMedia select, mat::ClickAction close)

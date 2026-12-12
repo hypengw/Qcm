@@ -329,11 +329,23 @@ auto toolbar_button(MessageLabel name, MessageLabel tooltip, mat::VectorIcon ico
             NodeStyleBuilder {}.width(toolbar_button_width).height(toolbar_button_width).build());
 }
 
+struct LibraryMenus {
+    PopupState  popup;
+    cx::NodeRef order;
+    cx::NodeRef display;
+    cx::NodeRef actions;
+};
+
 [[vui::compose]]
-auto toolbar(const LiveLibraryPage& page, SelectCategory select, PopupState popup,
-             cx::NodeRef order_anchor, cx::NodeRef display_anchor, cx::NodeRef actions_anchor,
+auto remember_library_menus() -> LibraryMenus {
+    return { cx::state(LibraryPopup::None), cx::node(), cx::node(), cx::node() };
+}
+
+[[vui::compose]]
+auto toolbar(const LiveLibraryPage& page, SelectCategory select, LibraryMenus menus,
              mat::ClickAction open_filter, const Vec<LibraryTool>& commands,
              const LibraryToolbarLayout& layout, bool compact) -> cx::Element {
+    const auto& [popup, order_anchor, display_anchor, actions_anchor] = menus;
     const auto theme          = mat::current_theme();
     const auto field          = order_label(page.category, page.order.field);
     const auto arrow          = direction_icon(page.order.ascending);
@@ -705,103 +717,41 @@ auto library_rows(Category category, BrowseRows rows, cx::LazyState scroll, Acti
     return cx::stack(rstd::move(layers)).style(
         NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
 }
-} // namespace
+
+struct LibraryPageLayout {
+    Insets               margins;
+    Size                 content;
+    LibraryToolbarLayout toolbar;
+    Size                 body;
+};
 
 [[vui::compose]]
-auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, ActivateMedia activate,
-                       cx::Action<void(LibraryCategory)> select,
-                       cx::Action<void(LibraryOrder)> set_order, mat::ClickAction open_filter,
-                       ChangeLibraryDisplay change_display, PlayLibrary play, bool has_scope,
-                       Option<bool> bulk_shuffle, RetryAlbumAppend retry, vui::Size size,
-                       bool compact, MediaActionsHandle actions,
-                       Option<OpenAlbum> play_album, Option<mat::ClickAction> create_mix,
-                       Option<mat::ClickAction> link_mix, MediaFocusTarget focus)
-    -> cx::Element {
-    if (size.width <= 0 || size.height <= 0) return {};
-    const auto page_margins   = cx::read(page_context).value.margins();
-    const auto popup          = cx::state(LibraryPopup::None);
-    const auto active         = popup.get();
-    const auto order_anchor   = cx::node();
-    const auto display_anchor = cx::node();
-    const auto actions_anchor = cx::node();
-    const auto display        = page.display;
-    auto       commands =
-        category_tools(page.category, play, has_scope, bulk_shuffle, create_mix, link_mix);
+auto library_page_layout(Size size, usize command_count) -> LibraryPageLayout {
+    const auto page_margins = cx::read(page_context).value.margins();
     const Size content_size { max(Scalar(0), size.width - page_margins.left - page_margins.right),
                               max(Scalar(0), size.height - page_margins.top) };
-    const auto layout = toolbar_layout(content_size.width, commands.len());
-    auto       status =
-        page.append == AlbumLibraryFooter::Loading || page.append == AlbumLibraryFooter::Error
-            ? page.append
-            : AlbumLibraryFooter::None;
-
+    const auto layout = toolbar_layout(content_size.width, command_count);
     const Size body_size { content_size.width,
                            max(Scalar(0), content_size.height - layout.height) };
-    auto       children = cx::elements({ toolbar(page,
-                                                 select,
-                                                 popup,
-                                                 order_anchor,
-                                                 display_anchor,
-                                                 actions_anchor,
-                                                 open_filter,
-                                                 commands,
-                                                 layout,
-                                                 compact) });
-    const bool albums   = page.category == Category::Albums;
-    if (body_size.width > 0 && body_size.height > 0) {
-        const bool   list = display.layout == LibraryLayout::List;
-        const auto   side = list ? Scalar(0) : Scalar(8);
-        const Insets padding { side, 0, side, page_margins.bottom + 16 };
-        auto         view =
-            albums && page.albums && ! page.albums->is_empty()
-                ? album_library(
-                      page.albums,
-                      scroll,
-                      OpenAlbum { [activate](String id) {
-                          activate({ .key = { MediaKind::Album, id.as_str() }, .section = 0 });
-                      } },
-                      body_size,
-                      { .mode              = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
-                        .footer            = status,
-                        .bottom_padding    = padding.bottom,
-                        .focus             = focus,
-                        .retry             = retry,
-                        .grid_spacing      = Scalar(display.spacing),
-                        .card_background   = display.layout == LibraryLayout::CardGrid,
-                        .actions           = actions,
-                        .play_album        = rstd::move(play_album),
-                        .horizontal_insets = Some(AlbumLibraryOptions::HorizontalInsets {
-                            padding.left, padding.right }),
-                        .list_joins_toolbar = true })
-                : library_rows(page.category,
-                               albums ? BrowseRows {} : page.rows,
-                               scroll,
-                               activate,
-                               display,
-                               status,
-                               retry,
-                               body_size,
-                               padding,
-                               actions,
-                               focus);
-        auto body = cx::Stack { rstd::move(view) }.style(
-            NodeStyleBuilder {}
-                .width(body_size.width)
-                .height(body_size.height)
-                .clip({ true, Shape::rectangle({ 0, 0, body_size.width, body_size.height }) })
-                .hit_self(false)
-                .build());
-        if (! list) {
-            const auto theme   = mat::current_theme();
-            const auto corners = theme.shapes.large.radii;
-            body               = rstd::move(body).behavior(
-                LibrarySurface {
-                    theme.colors.surface,
-                    { .bottom_right = corners.bottom_right, .bottom_left = corners.bottom_left } });
-        }
-        children.push(rstd::move(body));
-    }
-    auto overlays = cx::elements({
+    return { page_margins, content_size, layout, body_size };
+}
+
+[[vui::compose]]
+void dismiss_hidden_actions(PopupState popup) {
+    cx::on_commit([popup](cx::CommittedContext&) -> cx::ComposeResult<empty> {
+        (void)close_popup(popup, LibraryPopup::Actions);
+        return Ok(empty {});
+    });
+}
+
+[[vui::compose]]
+auto library_menus(const LiveLibraryPage& page, LibraryMenus menus, SetOrder set_order,
+                   ChangeLibraryDisplay change_display, Vec<LibraryTool> commands, bool overflow)
+    -> Vec<cx::Element> {
+    const auto& [popup, order_anchor, display_anchor, actions_anchor] = menus;
+    const auto active                                                 = popup.get();
+    const auto display                                                = page.display;
+    auto       overlays                                               = cx::elements({
         mat::dropdown_menu({
             .expanded           = active == LibraryPopup::Order,
             .anchor             = order_anchor,
@@ -825,7 +775,7 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
         }),
     });
     if (active == LibraryPopup::Actions) {
-        if (layout.overflow)
+        if (overflow)
             overlays.push(mat::dropdown_menu({
                 .expanded           = true,
                 .anchor             = actions_anchor,
@@ -836,10 +786,87 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
                     },
             }));
         else
-            cx::on_commit([popup](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-                (void)close_popup(popup, LibraryPopup::Actions);
-                return Ok(empty {});
-            });
+            dismiss_hidden_actions(popup);
+    }
+    return overlays;
+}
+} // namespace
+
+[[vui::compose]]
+auto live_library_page(LiveLibraryPageArgs args) -> cx::Element {
+    const auto size = args.size;
+    if (size.width <= 0 || size.height <= 0) return {};
+    const auto& page     = args.page;
+    const auto  display  = page.display;
+    const auto  menus    = remember_library_menus();
+    auto        commands = category_tools(page.category,
+                                          args.play,
+                                          args.has_scope,
+                                          rstd::move(args.bulk_shuffle),
+                                          args.create_mix,
+                                          args.link_mix);
+    const auto [page_margins, content_size, layout, body_size] =
+        library_page_layout(size, commands.len());
+    auto children = cx::elements(
+        { toolbar(page, args.select, menus, args.open_filter, commands, layout, args.compact) });
+    auto       status =
+        page.append == AlbumLibraryFooter::Loading || page.append == AlbumLibraryFooter::Error
+            ? page.append
+            : AlbumLibraryFooter::None;
+
+    const bool albums   = page.category == Category::Albums;
+    if (body_size.width > 0 && body_size.height > 0) {
+        const bool   list = display.layout == LibraryLayout::List;
+        const auto   side = list ? Scalar(0) : Scalar(8);
+        const Insets padding { side, 0, side, page_margins.bottom + 16 };
+        auto         view =
+            albums && page.albums && ! page.albums->is_empty()
+                ? album_library(
+                      page.albums,
+                      args.scroll,
+                      OpenAlbum { [activate = args.activate](String id) {
+                          activate({ .key = { MediaKind::Album, id.as_str() }, .section = 0 });
+                      } },
+                      body_size,
+                      { .mode              = list ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
+                        .footer            = status,
+                        .bottom_padding    = padding.bottom,
+                        .focus             = args.focus,
+                        .retry             = args.retry,
+                        .grid_spacing      = Scalar(display.spacing),
+                        .card_background   = display.layout == LibraryLayout::CardGrid,
+                        .actions           = args.actions,
+                        .play_album        = rstd::move(args.play_album),
+                        .horizontal_insets = Some(
+                            AlbumLibraryOptions::HorizontalInsets { padding.left, padding.right }),
+                        .list_joins_toolbar = true })
+                : library_rows(page.category,
+                               albums ? BrowseRows {} : page.rows,
+                               args.scroll,
+                               args.activate,
+                               display,
+                               status,
+                               args.retry,
+                               body_size,
+                               padding,
+                               args.actions,
+                               args.focus);
+        auto body = cx::Stack { rstd::move(view) }.style(
+            NodeStyleBuilder {}
+                .width(body_size.width)
+                .height(body_size.height)
+                .clip({ true, Shape::rectangle({ 0, 0, body_size.width, body_size.height }) })
+                .hit_self(false)
+                .build());
+        if (! list) {
+            const auto theme   = mat::current_theme();
+            const auto corners = theme.shapes.large.radii;
+            body               = rstd::move(body).behavior(
+                LibrarySurface {
+                    theme.colors.surface,
+                    { .bottom_right = corners.bottom_right, .bottom_left = corners.bottom_left } });
+        }
+        children.push(rstd::move(body));
     }
     auto content = cx::column(rstd::move(children))
                        .style(NodeStyleBuilder {}
@@ -852,6 +879,8 @@ auto live_library_page(const LiveLibraryPage& page, cx::LazyState scroll, Activa
                                   .build());
     auto scaffold = cx::Stack { rstd::move(content) }.style(
         NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build());
+    auto overlays = library_menus(
+        page, menus, args.set_order, args.change_display, rstd::move(commands), layout.overflow);
     return cx::window_popup_host(rstd::move(scaffold), rstd::move(overlays));
 }
 } // namespace qcm::vui_ui

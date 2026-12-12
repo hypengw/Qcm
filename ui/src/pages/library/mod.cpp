@@ -478,10 +478,32 @@ struct AlbumMenuSelection {
 };
 using AlbumMenuState = cx::State<AlbumMenuSelection>;
 
+struct AlbumDetailState {
+    cx::State<AlbumSortSelection> sort;
+    AlbumMenuState                menu;
+    AlbumDisplayData              display;
+};
+
 [[vui::compose]]
-auto album_menu_anchor(cx::Element trigger, AlbumMenuState state, cx::NodeRef anchor)
-    -> cx::Element {
-    cx::effect({}, [state, anchor](cx::CommittedContext&) {
+auto remember_album_detail(const AlbumDetailData&               detail,
+                           const rstd::rc::Rc<AlbumViewMemory>& memory) -> AlbumDetailState {
+    const auto sort =
+        cx::state(AlbumSortSelection { memory ? memory->display : AlbumDisplayData() });
+    const auto menu    = cx::state(AlbumMenuSelection {});
+    auto       display = sort.get().display;
+    if (detail && (! display || display->detail.get() != detail.get())) {
+        const auto order = display ? display->order : AlbumTrackOrder {};
+        display = cx::remember({ cx::by_identity(detail), order.field, order.ascending }, [&] {
+            return sort_album(detail, order);
+        });
+    }
+    if (! detail) display = {};
+    return { sort, menu, display };
+}
+
+[[vui::compose]]
+void observe_album_menu_anchor(AlbumMenuState state, cx::NodeRef anchor) {
+    cx::effect({ anchor }, [state, anchor] {
         return cx::EffectLease([state, anchor] {
             const auto current = vui::state::read(state.value());
             if (current && current->value().menu &&
@@ -489,7 +511,6 @@ auto album_menu_anchor(cx::Element trigger, AlbumMenuState state, cx::NodeRef an
                 (void)state.set({});
         });
     });
-    return rstd::move(trigger).reference(anchor);
 }
 
 auto open_album_menu(AlbumMenuState state, cx::NodeRef anchor) -> mat::ClickAction {
@@ -718,7 +739,8 @@ auto detail_toolbar(AlbumDisplayData display, Scalar width, const AlbumDetailAct
             }),
             name));
     }
-    return cx::Stack { album_menu_anchor(rstd::move(chip), menu, anchor),
+    observe_album_menu_anchor(menu, anchor);
+    return cx::Stack { rstd::move(chip).reference(anchor),
                        cx::row(rstd::move(actions))
                            .style(NodeStyleBuilder {}
                                       .horizontal(Alignment::End)
@@ -844,59 +866,47 @@ auto track_row(AlbumDetailData detail, usize disc, usize source_index, Index ind
     -> cx::Element {
     const auto song_id = detail->discs[disc].tracks[source_index].song_id;
     const bool current = current_song && is_current_song(cx::read(*current_song), song_id);
-    return with_song_row(
-        song_id,
-        actions,
-        [detail,
-         disc,
-         source_index,
-         index,
-         count,
-         show_duration,
-         activate = activate.clone(),
-         actions,
-         current](const SongRowModel& model) {
-            const auto& track         = detail->discs[disc].tracks[source_index];
-            const auto  theme         = mat::current_theme();
-            auto        colors        = mat::list_item_colors(theme, true);
-            colors.normal.container   = theme.colors.surface_container;
-            colors.disabled.container = theme.colors.surface_container;
-            set_song_row_title_color(colors, current, theme);
-            mat::ListItemArgs args {
-                .headline   = String::make(track.title.as_str()),
-                .supporting = String::make(track.artist.as_str()),
-                .trailing_text =
-                    show_duration && ! actions ? String::make(track.duration.as_str()) : String(),
-                .state_description  = current ? l10n::browse::current_track() : String(),
-                .enabled            = track.can_play,
-                .segment            = mat::list_item_segment(index, count),
-                .colors             = Some(rstd::move(colors)),
-                .leading            = song_row_marker(track.track_number, current, theme),
-                .supporting_content = song_row_support_slot(track.artist.as_str(), model),
-            };
-            if (activate) {
-                args.on_click = [detail, disc, source_index, activate = *activate] {
-                    const auto& song = detail->discs[disc].tracks[source_index];
-                    activate({ .row_key = song.row_key.clone(), .song_id = song.song_id });
-                };
-            }
-            if (actions) {
-                args.trailing = [actions, detail, disc, source_index, show_duration, model](
-                                    const mat::ListItemScope& scope) {
-                    const auto& song = detail->discs[disc].tracks[source_index];
-                    return song_row_trailing(
-                        model,
-                        actions,
-                        { MediaKind::Song, song.song_id },
-                        scope.headline(),
-                        song.duration.as_str(),
-                        show_duration,
-                        scope,
-                        Some(MediaKey { MediaKind::Album, detail->album.id.as_str() }));
-                };
-            }
-            return mat::list_item(rstd::move(args));
-        });
+    const auto  model         = song_row_model(song_id, actions);
+    const auto& track         = detail->discs[disc].tracks[source_index];
+    const auto  theme         = mat::current_theme();
+    auto        colors        = mat::list_item_colors(theme, true);
+    colors.normal.container   = theme.colors.surface_container;
+    colors.disabled.container = theme.colors.surface_container;
+    set_song_row_title_color(colors, current, theme);
+    mat::ListItemArgs args {
+        .headline   = String::make(track.title.as_str()),
+        .supporting = String::make(track.artist.as_str()),
+        .trailing_text =
+            show_duration && ! actions ? String::make(track.duration.as_str()) : String(),
+        .state_description  = current ? l10n::browse::current_track() : String(),
+        .enabled            = track.can_play,
+        .segment            = mat::list_item_segment(index, count),
+        .colors             = Some(rstd::move(colors)),
+        .leading            = song_row_marker(track.track_number, current, theme),
+        .supporting_content = song_row_support_slot(track.artist.as_str(), model),
+    };
+    if (activate) {
+        args.on_click = [detail, disc, source_index, activate = *activate] {
+            const auto& song = detail->discs[disc].tracks[source_index];
+            activate({ .row_key = song.row_key.clone(), .song_id = song.song_id });
+        };
+    }
+    if (actions) {
+        args.trailing = [actions, detail, disc, source_index, show_duration, model](
+                            const mat::ListItemScope& scope) {
+            const auto& song = detail->discs[disc].tracks[source_index];
+            return song_row_trailing(
+                model,
+                actions,
+                { MediaKind::Song, song.song_id },
+                scope.headline(),
+                song.duration.as_str(),
+                show_duration,
+                scope,
+                Some(MediaKey { MediaKind::Album, detail->album.id.as_str() }));
+        };
+    }
+    return mat::list_item(rstd::move(args));
 }
 
 void add_album_tracks(cx::LazyListScope& content, const AlbumDisplayData& display,
@@ -1069,28 +1079,12 @@ auto album_library(AlbumLibraryData albums, cx::LazyState scroll, OpenAlbum open
                          rstd::move(change));
 }
 
-auto album_detail(AlbumDetailData detail, cx::LazyState scroll, Option<ActivateAlbumTrack> activate,
-                  bool compact, MediaActionsHandle actions,
-                  const AlbumDetailActions& commands, Option<vui::Size> viewport,
-                  rstd::rc::Rc<AlbumViewMemory> memory,
-                  const Option<CurrentSong>& current_song) -> cx::Element {
+auto album_detail(AlbumDetailArgs args) -> cx::Element {
+    auto& [detail, scroll, activate, compact, actions, commands, viewport, memory, current_song] =
+        args;
     using namespace vui;
     auto       album = cx::group(cx::Key { detail ? detail->album.id.as_str() : ""_str });
-    const auto sort =
-        cx::state(AlbumSortSelection { memory ? memory->display : AlbumDisplayData() });
-    const auto menu    = cx::state(AlbumMenuSelection {});
-    auto       display = sort.get().display;
-    if (detail && (! display || display->detail.get() != detail.get())) {
-        const auto order = display ? display->order : AlbumTrackOrder {};
-        display =
-            cx::remember({ cx::Key { Serial(reinterpret_cast<rstd::uintptr_t>(detail.get())) },
-                           cx::Key { Serial(order.field) },
-                           cx::Key { Serial(order.ascending) } },
-                         [&] {
-                             return sort_album(detail, order);
-                         });
-    }
-    if (! detail) display = {};
+    const auto [sort, menu, display] = remember_album_detail(detail, memory);
     auto body = viewport
                     ? detail_view(display,
                                   scroll,
