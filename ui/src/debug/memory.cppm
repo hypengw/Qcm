@@ -136,6 +136,7 @@ auto upstream_json(ref<str> name, const vui::MemoryStats& stats) -> Value {
     add_number(fields, "reserved_bytes"_str, u64(stats.heap_reserved_bytes));
     add_number(fields, "retained_bytes"_str, u64(stats.heap_retained_bytes));
     add_number(fields, "free_bytes"_str, u64(stats.heap_free_bytes));
+    add_number(fields, "discarded_free_bytes"_str, u64(stats.heap_discarded_free_bytes));
     add_number(fields, "metadata_bytes"_str, u64(stats.heap_metadata_bytes));
     return Value::Object(rstd::move(fields));
 }
@@ -149,6 +150,7 @@ auto upstream_json(ref<str> name, const PageAllocatorSnapshot& snapshot) -> Valu
     add_size(fields, "reserved_bytes"_str, usage.reserved_bytes);
     add_size(fields, "retained_bytes"_str, usage.retained_bytes);
     add_size(fields, "free_bytes"_str, usage.free_bytes);
+    add_size(fields, "discarded_free_bytes"_str, usage.discarded_free_bytes);
     add_size(fields, "metadata_bytes"_str, usage.metadata_bytes);
     Map detail;
     add_size(detail, "page_size"_str, snapshot.page_size);
