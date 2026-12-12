@@ -1145,46 +1145,35 @@ auto player_bar(BackendStore* store, const WindowPlayback& playback, const Windo
 [[vui::compose]]
 auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size size,
                  mat::ClickAction close) -> cx::Element {
-    const auto queue  = cx::read(store->queue_value());
-    const auto feed   = cx::read(store->home_feed_value());
-    const auto radio  = home_radio(*feed, store->active_home_radio_id());
-    const auto radius = page_popup_corner_radius(size);
-    auto       scroll = cx::remember_lazy_state();
-    const auto layout_snapshot =
-        cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
-    const auto& layout     = layout_snapshot.value();
-    const bool  scrolled   = layout.can_scroll_backward;
-    const bool  has_fields = radio && home_radio_has_options(*radio);
-    cx::on_change({ has_fields }, [scroll, has_fields, scrolled]() mutable {
-        if (has_fields && ! scrolled) (void)scroll.request_scroll_to_item(0);
-    });
-    auto pane = page_popup_size(size, 400, size.height);
-    if (radius > 0) {
-        auto header = has_fields ? None<vui::Scalar>() : Some(vui::Scalar(0));
-        if (has_fields && layout.viewport_size.width == pane.width)
-            header = queue_radio_header_height(layout);
-        if (header)
-            pane.height = rstd::cmp::min(pane.height,
-                                         mat::top_app_bar_collapsed_height() +
-                                             queue_content_height(*queue) + *header + radius);
-    }
+    const auto queue           = cx::read(store->queue_value());
+    const auto feed            = cx::read(store->home_feed_value());
+    const auto radio           = home_radio(*feed, store->active_home_radio_id());
+    const auto radius          = page_popup_corner_radius(size);
+    const auto scroll          = cx::remember_lazy_state();
+    const auto availability    = cx::require(scroll.scroll_availability_value(), cx::state_error);
+    const bool scrolled        = cx::read(availability).can_scroll_backward;
+    const bool has_fields      = radio && home_radio_has_options(*radio);
+    const auto controls_height = has_fields ? home_radio_controls_height : vui::Scalar(0);
+    auto       pane            = page_popup_size(size, 400, size.height);
+    if (radius > 0)
+        pane.height = rstd::cmp::min(pane.height,
+                                     mat::top_app_bar_collapsed_height() + controls_height +
+                                         queue_content_height(*queue) + radius);
     const auto       inner = page_popup_content(pane);
-    QueueViewOptions options { inner.width, inner.height, scroll, playback_icons, radius };
+    const auto       list_height = rstd::cmp::max(vui::Scalar(0), inner.height - controls_height);
+    Vec<cx::Element> body;
     if (has_fields) {
-        options.radio_header = cx::remember(
-            { cx::by_identity(feed->radios), radio->definition->id, inner.width }, [&] {
-                cx::RemountContent content = [store, radio = *radio, width = inner.width] {
-                    auto group =
-                        cx::group(cx::Key { vui::Serial(radio.definition->id.to_primitive()) });
-                    return home_radio_chips(
-                        radio, width, [store](i64 id, String key, String value) {
-                            store->play_home_radio(
-                                id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
-                        });
-                };
-                return make_rc<cx::RemountContent>(rstd::move(content)).to_const();
-            });
+        const auto radio_key = cx::Key { vui::Serial(radio->definition->id.to_primitive()) };
+        auto       group     = cx::group(radio_key);
+        auto controls = home_radio_controls(*radio, inner.width, [store](i64 id, String key, String value) {
+            store->play_home_radio(id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
+        });
+        body.push(rstd::move(controls).key(radio_key));
     }
+    body.push(play_queue(*queue,
+                         actions,
+                         { inner.width, list_height, scroll, playback_icons, radius })
+                  .key(cx::Key { "queue-tracks"_str }));
     const bool restart_available = radio && radio->definition->can_restart;
     const bool restart_busy      = radio && radio->busy;
     auto       restart_label = restart_available
@@ -1199,7 +1188,7 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
         .back_label = window_text::back_from_queue(),
         .back       = close,
         .dismiss    = close,
-        .content    = play_queue(*queue, actions, rstd::move(options)),
+        .content    = cx::column(rstd::move(body)).width(inner.width).height(inner.height),
         .actions =
             [queue, actions, label = rstd::move(restart_label), restart_busy](
                 const mat::ButtonContentScope&) {

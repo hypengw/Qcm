@@ -1,6 +1,5 @@
 export module qcm.vui_ui:pages.home.radio_menu;
 import :l10n.browse;
-import :components.chip_flow;
 import :pages.home.recommendations;
 import :icons;
 import rstd;
@@ -16,6 +15,8 @@ namespace mat = vui::material3;
 
 namespace qcm::vui_ui
 {
+export inline constexpr vui::Scalar home_radio_controls_height = 40;
+
 namespace
 {
 using namespace vui;
@@ -118,40 +119,38 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
     const cx::Action<void()> dismiss { [open] {
         (void)open.set(false);
     } };
-    auto                     chip       = mat::assist_chip({
-                                                               .label = String::make(label),
-                                                               .on_click =
-                                                                   [open, expanded] {
-                                             (void)open.set(! expanded);
-                                                                   },
-                                                               .enabled = ! busy,
-                                                               .trailing =
-                                                                   [](const mat::ChipContentScope& scope) {
-                                             return mat::symbol(icons::expand_more(),
-                                                                scope.icon_size,
-                                                                scope.color)
-                                                 .unwrap();
-                                                                   },
-                                                           })
-                                              .reference(anchor);
+    auto chip = mat::assist_chip({
+        .label = String::make(label),
+        .on_click =
+            [open, expanded] {
+                (void)open.set(! expanded);
+            },
+        .enabled                  = ! busy,
+        .minimum_interactive_size = Some(Scalar(home_radio_controls_height)),
+        .trailing =
+            [](const mat::ChipContentScope& scope) {
+                return mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap();
+            },
+    });
     auto semantics  = Button::default_semantics();
     semantics.label = String::make(name);
     semantics.value = String::make(label);
-    auto menu                           = mat::dropdown_menu({
+    auto menu = mat::dropdown_menu({
         .expanded = expanded && ! busy,
         .anchor   = anchor,
         .on_dismiss_request =
             [dismiss](PopupCloseReason) {
                 dismiss();
             },
+        .options = { .presentation = cx::PopupPresentation::Overlay },
         .content =
             [radio = rstd::move(radio), field_index, dismiss, configure]() {
                 return field_group(radio, field_index, {}, dismiss, configure, false);
             },
     });
-    return cx::Column { cx::with_semantics(rstd::move(chip), rstd::move(semantics)),
-                        rstd::move(menu) }
-        .hit_self(false);
+    return cx::fragment({ cx::with_semantics(rstd::move(chip).reference(anchor),
+                                            rstd::move(semantics)),
+                          rstd::move(menu) });
 }
 
 [[vui::compose]]
@@ -193,10 +192,10 @@ export auto home_radio_has_options(const HomeRadioState& radio) -> bool {
 }
 
 export [[vui::compose]]
-auto home_radio_chips(const HomeRadioState& radio, vui::Scalar width, ConfigureHomeRadio configure)
+auto home_radio_controls(const HomeRadioState& radio, vui::Scalar width, ConfigureHomeRadio configure)
     -> cx::Element {
+    using namespace vui;
     if (! radio.definition) return {};
-    constexpr Scalar inset = 8;
     Vec<cx::Element> chips;
     for (usize index; index < radio.definition->fields.len(); ++index) {
         const auto& field = radio.definition->fields[index];
@@ -205,10 +204,17 @@ auto home_radio_chips(const HomeRadioState& radio, vui::Scalar width, ConfigureH
         auto       group = cx::group(key);
         chips.push(radio_field_chip(radio, index, configure).key(key));
     }
-    return cx::Column { chip_flow(rstd::move(chips), rstd::cmp::max(Scalar(0), width - 2 * inset)) }
+    auto strip = cx::row(rstd::move(chips))
+                     .height(home_radio_controls_height)
+                     .gap(8)
+                     .hit_self(false)
+                     .modifier(cx::Modifier {}.padding(Insets { .left = 8, .right = 8 }));
+    return cx::scroll_view(rstd::move(strip),
+                           { .axes       = { .horizontal = true, .vertical = false },
+                             .wheel_mode = ScrollWheelMode::SingleAxis,
+                             .motion     = { .enabled = true } })
         .width(width)
-        .padding(inset)
-        .hit_self(false);
+        .height(home_radio_controls_height);
 }
 
 export [[vui::compose]]

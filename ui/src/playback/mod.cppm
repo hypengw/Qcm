@@ -243,11 +243,10 @@ constexpr auto play_bar_height(Scalar width) -> Scalar {
 }
 
 struct QueueViewOptions {
-    Scalar                   width { 360 }, viewport_height { 320 };
-    LazyState                scroll;
-    PlaybackIcons            icons;
-    Scalar                   bottom_inset {};
-    Rc<const RemountContent> radio_header;
+    Scalar        width { 360 }, viewport_height { 320 };
+    LazyState     scroll;
+    PlaybackIcons icons;
+    Scalar        bottom_inset {};
 };
 
 [[vui::compose]]
@@ -272,8 +271,6 @@ auto play_queue_actions(const QueueSnapshot& snapshot, const PlaybackActions& ac
                         bool restart_busy = false) -> Element;
 
 auto queue_content_height(const QueueSnapshot& snapshot) -> Scalar;
-
-auto queue_radio_header_height(const LazyLayoutInfo& layout) -> Option<Scalar>;
 
 [[vui::compose]]
 auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOptions options = {})

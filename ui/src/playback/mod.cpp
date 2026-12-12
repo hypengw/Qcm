@@ -63,10 +63,9 @@ constexpr Scalar bar_seek_time_width  = 48;
 constexpr Scalar bar_seek_gap         = 6;
 constexpr Scalar bar_min_center_width = 120 + 2 * (bar_seek_time_width + bar_seek_gap);
 
-constexpr Scalar queue_handle_size      = 40;
-constexpr Scalar queue_row_padding      = 8;
-constexpr Scalar queue_row_height       = target + 2 * queue_row_padding;
-constexpr auto   queue_radio_header_key = "queue-radio-header"_str;
+constexpr Scalar queue_handle_size = 40;
+constexpr Scalar queue_row_padding = 8;
+constexpr Scalar queue_row_height  = target + 2 * queue_row_padding;
 
 auto ink(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
          Alignment alignment = Alignment::Start, bool bold = false) -> Element {
@@ -1071,12 +1070,11 @@ struct QueueList {
 auto remember_queue_list(const QueueSnapshot& snapshot, const PlaybackActions& actions,
                          const QueueViewOptions& options, Scalar font_size) -> QueueList {
     const auto count = snapshot.entries ? snapshot.entries->len() : usize();
-    require(count <= usize(~Index {}) - (options.radio_header ? usize(1) : usize()),
-            "Queue exceeds the lazy list item limit"_str);
+    require(count <= usize(~Index {}), "Queue exceeds the lazy list item limit"_str);
     const auto      digits = Scalar(rstd::format("{}", count.to_primitive()).len().to_primitive());
     const auto      can_remove = snapshot.connected && snapshot.can_remove;
-    const auto      can_move   = can_remove && ! snapshot.radio && ! options.radio_header &&
-                                 actions.move_entry && count > usize(1);
+    const auto      can_move   = can_remove && ! snapshot.radio && actions.move_entry &&
+                                 count > usize(1);
     const auto      press      = remember([] {
         return rstd::rc::make_rc<Option<QueueDragStart>>();
     });
@@ -1273,8 +1271,7 @@ auto queue_drag_preview(const QueueList& queue) -> Element {
 }
 
 [[vui::compose]]
-auto remember_queue_items(const QueueList& queue, const Rc<const RemountContent>& radio_header)
-    -> cx::LazyContent {
+auto remember_queue_items(const QueueList& queue) -> cx::LazyContent {
     const auto& rows    = queue.rows;
     const auto& actions = queue.actions;
     const auto  inputs  = EffectKeys { by_identity(rows.entries),
@@ -1287,11 +1284,8 @@ auto remember_queue_items(const QueueList& queue, const Rc<const RemountContent>
                                        actions.select,
                                        actions.remove,
                                        actions.move,
-                                       queue.scroll,
-                                       by_identity(radio_header) };
+                                       queue.scroll };
     return remember_lazy_content(inputs, [&](LazyListScope& list) {
-        if (radio_header)
-            list.item({ .key = Some(cx::Key { queue_radio_header_key }) }, *radio_header);
         const auto count = queue.rows.count();
         if (count != usize())
             list.items(rows.entries,
@@ -1744,13 +1738,6 @@ auto queue_content_height(const QueueSnapshot& snapshot) -> Scalar {
            (snapshot.radio && snapshot.exhausted ? Scalar(32) : Scalar(0));
 }
 
-auto queue_radio_header_height(const LazyLayoutInfo& layout) -> Option<Scalar> {
-    const auto key = vui::compose::Key { queue_radio_header_key };
-    for (const auto& item : layout.visible_items())
-        if (item.key && *item.key == key) return Some(Scalar(item.bounds.height));
-    return None();
-}
-
 auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOptions options)
     -> Element {
     const auto       theme     = mat::current_theme();
@@ -1778,7 +1765,7 @@ auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOption
     auto       list        = lazy_column({ .state            = queue.scroll,
                                            .padding          = { 0, inset, 0, inset },
                                            .estimated_extent = queue_row_height },
-                                         remember_queue_items(queue, options.radio_header))
+                                         remember_queue_items(queue))
                                  .key(cx::Key { "queue-viewport"_str })
                                  .reference(viewport)
                                  .width(width)
