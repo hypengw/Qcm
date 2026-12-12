@@ -38,7 +38,7 @@ struct HomeRadioOption {
 };
 
 struct HomeRadioField {
-    SmallStr                     key, name, description, value;
+    SmallStr                     key, name, value;
     StoreVector<HomeRadioOption> options { store_allocator() };
 };
 
@@ -106,7 +106,5 @@ struct HomeCardActivation {
 };
 
 using ActivateHomeCard   = cx::Action<void(HomeCardActivation)>;
-using OpenHomeRadioMenu  = cx::Action<void(i64, cx::NodeRef, cx::FocusRequester)>;
 using ConfigureHomeRadio = cx::Action<void(i64, String, String)>;
-using RestartHomeRadio   = cx::Action<void(i64)>;
 } // namespace qcm::vui_ui

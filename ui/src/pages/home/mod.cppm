@@ -36,7 +36,6 @@ struct LiveHomePageArgs {
     ActivateMedia                           open;
     ActivateMedia                           play;
     ActivateHomeCard                        activate;
-    OpenHomeRadioMenu                       radio_menu;
     vui::Size                               viewport;
     HomeViewport*                           scrolling;
     MediaFocusTarget                        focus {};

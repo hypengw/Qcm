@@ -82,19 +82,6 @@ using Notify                               = cx::Action<void(String)>;
 
 constexpr vui::Index detail_prefetch_items = 2;
 
-struct HomeRadioMenuOrigin {
-    i64                id;
-    cx::NodeRef        anchor;
-    cx::FocusRequester focus;
-};
-
-struct HomeRadioMenuSlot {
-    Rc<const HomeRadioMenuOrigin> origin;
-    friend auto operator==(const HomeRadioMenuSlot& a, const HomeRadioMenuSlot& b) -> bool {
-        return a.origin.get() == b.origin.get();
-    }
-};
-
 struct DescriptionRequest {
     Rc<const String> text;
 
@@ -345,7 +332,6 @@ struct MainNavigationState {
     cx::State<bool>                drawer, providers_popup;
     cx::State<Option<vui::PageId>> entry_settings;
     cx::State<bool>                about, filter_open;
-    cx::State<HomeRadioMenuSlot>   radio_menu;
     cx::State<DescriptionRequest>  description_text;
 };
 
@@ -510,10 +496,9 @@ struct PageTarget {
 };
 
 struct PageActions {
-    ActivateMedia     open;
-    OpenDescription   describe;
-    OpenHomeRadioMenu radio_menu;
-    Connect           filter;
+    ActivateMedia   open;
+    OpenDescription describe;
+    Connect         filter;
 };
 
 auto page_actions(const WindowContent& window, const MainNavigation& nav, MainTab tab)
@@ -527,14 +512,6 @@ auto page_actions(const WindowContent& window, const MainNavigation& nav, MainTa
             [description = nav.description_text](String text) {
                 if (! text.is_empty())
                     (void)description.set({ make_rc<String>(rstd::move(text)).to_const() });
-            },
-        .radio_menu =
-            [menu = nav.radio_menu](i64 id, cx::NodeRef anchor, cx::FocusRequester focus) {
-                if (anchor.id().is_err()) return;
-                (void)focus.request_focus();
-                (void)menu.set(
-                    { make_store_rc<HomeRadioMenuOrigin>(HomeRadioMenuOrigin { id, anchor, focus })
-                          .to_const() });
             },
         .filter =
             [open = nav.filter_open] {
@@ -747,8 +724,7 @@ auto mix_page(const PageTarget& page, const WindowMedia& media, OpenDescription 
 }
 
 [[vui::compose]]
-auto home_tab(const PageTarget& page, WindowHomeViewport* home, const PageActions& actions)
-    -> cx::Element {
+auto home_tab(const PageTarget& page, WindowHomeViewport* home, ActivateMedia open) -> cx::Element {
     if (auto* collect = home->collect)
         cx::on_change({}, [collect] {
             collect->reset_home();
@@ -756,13 +732,13 @@ auto home_tab(const PageTarget& page, WindowHomeViewport* home, const PageAction
     const auto store = page.store;
     const auto feed  = cx::read(store->home_feed_value());
     return live_home_page({
-        .home       = page.snapshot->home,
-        .feed       = feed,
-        .open       = actions.open,
-        .play       = cx::remember_action([store](MediaActivation item) {
+        .home      = page.snapshot->home,
+        .feed      = feed,
+        .open      = rstd::move(open),
+        .play      = cx::remember_action([store](MediaActivation item) {
             store->play_home_media(item.key);
         }),
-        .activate   = cx::remember_action([store](HomeCardActivation choice) {
+        .activate  = cx::remember_action([store](HomeCardActivation choice) {
             if (choice.action == HomeCardAction::Radio)
                 store->play_home_radio(choice.radio_id);
             else if (choice.target && choice.action == HomeCardAction::Open)
@@ -770,10 +746,9 @@ auto home_tab(const PageTarget& page, WindowHomeViewport* home, const PageAction
             else if (choice.target && choice.action == HomeCardAction::Play)
                 store->play_home_media(*choice.target);
         }),
-        .radio_menu = actions.radio_menu,
-        .viewport   = page.size,
-        .scrolling  = home,
-        .focus      = page.focus,
+        .viewport  = page.size,
+        .scrolling = home,
+        .focus     = page.focus,
     });
 }
 
@@ -927,7 +902,7 @@ auto page_body(const WindowContent& window, const MainNavigation& nav, const Win
     case PageRoute::Root: break;
     }
     switch (page.tab) {
-    case MainTab::Home: return home_tab(page, window.home, actions);
+    case MainTab::Home: return home_tab(page, window.home, actions.open);
     case MainTab::Search: return search_tab(page, window.search, actions.open, media.actions);
     case MainTab::Library: return library_tab(page, window.library, actions, media.actions);
     }
@@ -1296,7 +1271,6 @@ auto remember_main_navigation(BackendStore* store, DetailViewports* details, boo
         .entry_settings   = cx::state(Option<vui::PageId> {}),
         .about            = cx::state(false),
         .filter_open      = cx::state(false),
-        .radio_menu       = cx::state(HomeRadioMenuSlot {}),
         .description_text = cx::state(DescriptionRequest {}),
     };
     const auto& [tab, drawer, providers, entry_settings, about, filter, radio, description] = state;
@@ -2178,38 +2152,6 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
 }
 
 [[vui::compose]]
-auto content_popups(BackendStore* store, const MainNavigation& nav, bool ready)
-    -> Vec<cx::Element> {
-    Vec<cx::Element> content_overlays;
-    const auto radio_menu  = nav.radio_menu;
-    const auto radio_popup = radio_menu.get().origin;
-    if (ready && radio_popup) {
-        const auto feed = cx::read(store->home_feed_value());
-        if (const auto* radio = home_radio(*feed, radio_popup->id)) {
-            auto dismiss = [radio_menu, radio_popup] {
-                (void)radio_menu.set({});
-                (void)radio_popup->focus.request_focus_when_ready();
-            };
-            content_overlays.push(home_radio_menu(
-                                      *radio,
-                                      radio_popup->anchor,
-                                      dismiss,
-                                      [store](i64 id, String key, String value) {
-                                          store->play_home_radio(id,
-                                                                 HomeRadioReason::Reconfigure,
-                                                                 key.as_str(),
-                                                                 value.as_str());
-                                      },
-                                      [store](i64 id) {
-                                          store->play_home_radio(id, HomeRadioReason::Restart);
-                                      })
-                                      .key(cx::Key { "radio-options"_str }));
-        }
-    }
-    return content_overlays;
-}
-
-[[vui::compose]]
 auto window_player(BackendStore* store, const WindowLayout& layout, const WindowPlayback& playback,
                    const WindowMedia& media) -> cx::Element {
     const auto background = cx::read(store->ui_preferences_value()).playbar_background;
@@ -2217,7 +2159,6 @@ auto window_player(BackendStore* store, const WindowLayout& layout, const Window
         layout.size,
         layout.closed_bar,
         playback.expanded,
-        playback.lyrics_page,
         [store, layout, playback, media, background] {
             return playback_bar_surface({ MediaKind::Song, playback.player->track->song_id },
                                         background == PlaybarBackground::AlbumArt,
@@ -2325,10 +2266,9 @@ auto main_page(const WindowContent& window, const MainNavigation& nav,
         window.store, window.details, snapshot->phase, nav, playing, popup, settings_visit);
 
     auto scene = window_scene(window, nav, snapshot, layout, media, playback);
-    auto menus = content_popups(window.store, nav, ready);
     auto frame = window_frame(window.title_bar,
                               layout.size,
-                              cx::window_popup_host(rstd::move(scene), rstd::move(menus)),
+                              cx::window_popup_host(rstd::move(scene)),
                               caption_actions(nav, snapshot->phase, layout.has_caption));
     auto dialogs = window_dialogs(window,
                                   snapshot,

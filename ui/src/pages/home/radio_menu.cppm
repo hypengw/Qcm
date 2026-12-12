@@ -1,12 +1,10 @@
 export module qcm.vui_ui:pages.home.radio_menu;
-import :l10n.browse;
 import :pages.home.recommendations;
 import :icons;
 import rstd;
 import vui.material3;
 
 using namespace rstd::prelude;
-using namespace rstd::literals;
 using vui::Index;
 using vui::PopupCloseReason;
 
@@ -30,39 +28,13 @@ auto current_value(const HomeRadioState& radio, const HomeRadioField& field) -> 
     return field.value.as_str();
 }
 
-auto header_text(ref<str> label, const mat::Theme& theme, mat::TypographyRole role) -> cx::Element {
-    auto format      = theme.typography.get(role).format();
-    format.wrap      = TextWrap::WordOrCharacter;
-    format.max_lines = 2;
-    format.overflow  = TextOverflow::Ellipsis;
-    return cx::with_semantics(cx::text(label).format(format).color(theme.colors.on_surface_variant),
-                              { .role = SemanticsRole::Text, .label = String::make(label) })
-        .hit_test_visible(false);
-}
-
 [[vui::compose]]
-auto group_header(ref<str> name, ref<str> description) -> cx::Element {
-    if (description.is_empty())
-        return mat::dropdown_menu_group_label({ .label = String::make(name) });
-    const auto theme = mat::current_theme();
-    return cx::Column { header_text(name, theme, mat::TypographyRole::LabelLarge),
-                        header_text(description, theme, mat::TypographyRole::BodySmall) }
-        .align_x(Alignment::Stretch)
-        .padding(12)
-        .gap(2)
-        .hit_test_visible(false);
-}
-
-[[vui::compose]]
-auto field_group(const HomeRadioState& radio, usize field_index, mat::MenuPosition position,
-                 cx::Action<void()> dismiss, ConfigureHomeRadio configure, bool show_header)
-    -> cx::Element {
-    const auto&      field    = radio.definition->fields[field_index];
-    const auto       name     = field.name.is_empty() ? field.key.as_str() : field.name.as_str();
-    const auto       selected = current_value(radio, field);
-    const auto       count    = Index(field.options.len().to_primitive());
+auto field_group(const HomeRadioState& radio, usize field_index, cx::Action<void()> dismiss,
+                 ConfigureHomeRadio configure) -> cx::Element {
+    const auto& field    = radio.definition->fields[field_index];
+    const auto  selected = current_value(radio, field);
+    const auto  count    = Index(field.options.len().to_primitive());
     Vec<cx::Element> items;
-    if (show_header) items.push(group_header(name, field.description.as_str()));
     for (Index index {}; index < count; ++index) {
         const auto& option     = field.options[usize(index)];
         const bool  is_current = option.value.as_str() == selected;
@@ -92,8 +64,7 @@ auto field_group(const HomeRadioState& radio, usize field_index, mat::MenuPositi
                        })
                        .key(cx::Key { option.value.as_str() }));
     }
-    return mat::dropdown_menu_group(
-        { .items = rstd::move(items), .options = { .position = position } });
+    return mat::dropdown_menu_group({ .items = rstd::move(items) });
 }
 
 [[vui::compose]]
@@ -145,42 +116,12 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
         .options = { .presentation = cx::PopupPresentation::Overlay },
         .content =
             [radio = rstd::move(radio), field_index, dismiss, configure]() {
-                return field_group(radio, field_index, {}, dismiss, configure, false);
+                return field_group(radio, field_index, dismiss, configure);
             },
     });
     return cx::fragment({ cx::with_semantics(rstd::move(chip).reference(anchor),
                                             rstd::move(semantics)),
                           rstd::move(menu) });
-}
-
-[[vui::compose]]
-auto restart_group(const HomeRadioState& radio, mat::MenuPosition position,
-                   cx::Action<void()> dismiss, RestartHomeRadio restart) -> cx::Element {
-    const auto&      definition = *radio.definition.get();
-    Vec<cx::Element> items;
-    if (position.count == 1 && ! definition.name.is_empty()) {
-        const auto description = radio.description && ! radio.description->is_empty()
-                                     ? radio.description->as_str()
-                                     : definition.description.as_str();
-        items.push(group_header(definition.name.as_str(), description));
-    }
-    items.push(mat::dropdown_menu_item({
-        .label = definition.restart_label.is_empty()
-                     ? l10n::browse::restart_radio()
-                     : String::make(definition.restart_label.as_str()),
-        .on_click =
-            [dismiss, restart, id = definition.id] {
-                dismiss();
-                restart(id);
-            },
-        .enabled = ! radio.busy,
-        .leading =
-            [](const mat::ButtonContentScope& scope) {
-                return mat::symbol(icons::refresh(), scope.icon_size, scope.color).unwrap();
-            },
-    }));
-    return mat::dropdown_menu_group(
-        { .items = rstd::move(items), .options = { .position = position } });
 }
 } // namespace
 
@@ -215,46 +156,5 @@ auto home_radio_controls(const HomeRadioState& radio, vui::Scalar width, Configu
                              .motion     = { .enabled = true } })
         .width(width)
         .height(home_radio_controls_height);
-}
-
-export [[vui::compose]]
-auto home_radio_menu(const HomeRadioState& radio, cx::NodeRef anchor, cx::Action<void()> dismiss,
-                     ConfigureHomeRadio configure, RestartHomeRadio restart) -> cx::Element {
-    if (! radio.definition) return cx::fragment();
-    const auto& definition = *radio.definition.get();
-    Index       count      = Index(definition.can_restart);
-    for (const auto& field : definition.fields) {
-        if (! field.options.is_empty()) ++count;
-    }
-    if (count == 0) return cx::fragment();
-
-    return mat::dropdown_menu({
-        .expanded = true,
-        .anchor   = rstd::move(anchor),
-        .on_dismiss_request =
-            [dismiss](PopupCloseReason) {
-                dismiss();
-            },
-        .content =
-            [radio, count, dismiss, configure, restart] {
-                const auto&      definition = *radio.definition.get();
-                Vec<cx::Element> groups;
-                Index            index {};
-                for (usize field_index; field_index < definition.fields.len(); ++field_index) {
-                    const auto& field = definition.fields[field_index];
-                    if (field.options.is_empty()) continue;
-                    groups.push(
-                        field_group(
-                            radio, field_index, { index++, count }, dismiss, configure, true)
-                            .key(cx::Key { field.key.as_str() }));
-                }
-                if (definition.can_restart) {
-                    groups.push(restart_group(radio, { index, count }, dismiss, restart)
-                                    .key(cx::Key { vui::Serial(0) }));
-                }
-
-                return cx::fragment(rstd::move(groups));
-            },
-    });
 }
 } // namespace qcm::vui_ui

@@ -22,123 +22,26 @@ auto primary(const InputEvent& input) -> bool {
 }
 } // namespace
 
-struct PlaybackFocusMark {
-    Option<UiId> target;
-    Serial       mount {}, revision {};
-    bool         may_clear {};
-
-    static auto read(UiSession& session) -> PlaybackFocusMark {
-        auto& input = session.input();
-        auto  mark  = PlaybackFocusMark { input.focused(), 0, input.focus_revision() };
-        if (mark.target) {
-            if (const auto mount = session.document().mount_state(*mark.target); mount.is_ok())
-                mark.mount = mount->generation;
-        }
-        return mark;
-    }
-
-    auto matches(const EventRouter& input, bool after_press = false) const -> bool {
-        const auto now = input.focus_revision();
-        return now == revision ||
-               ((may_clear || after_press) && target && ! input.focused() && now - revision == 1);
-    }
-
-    void expect_layout_clear(EventRouter& input) {
-        if (! target || input.focus_revision() != revision) return;
-        const auto available = input.input_availability(*target);
-        may_clear |= ! available.mounted || ! available.visible || ! available.enabled;
-    }
-};
 struct PlaybackDrag {
-    PointerKey                key;
-    Scalar                    initial {}, delta {};
-    bool                      captured {};
-    Option<PlaybackFocusMark> press_focus;
+    PointerKey key;
+    Scalar     initial {}, delta {};
+    bool       captured {};
 };
 
 struct PlaybackTransitionState {
-    cx::State<Scalar>             progress;
-    cx::Action<void(bool)>        change;
-    cx::Action<void()>            back;
-    Scalar                        travel {}, target {}, current {}, from {};
-    cx::FocusRequester            page_focus;
-    Option<Serial>                start;
-    Option<PlaybackDrag>          drag;
-    PanRecognizer                 pan { { .axis = PanAxis::Vertical } };
-    VelocityTracker               velocity {};
-    UiSession*                    session {};
-    MotionId                      driver;
-    Weak<PlaybackTransitionState> self;
-    Option<PlaybackFocusMark>     return_focus, handoff;
-    Serial                        focus_epoch {};
-    bool                          at_open {}, at_closed { true }, lyrics_page {};
+    cx::State<Scalar>      progress;
+    cx::Action<void(bool)> change;
+    cx::Action<void()>     back;
+    Scalar                 travel {}, target {}, current {}, from {};
+    Option<Serial>         start;
+    Option<PlaybackDrag>   drag;
+    PanRecognizer          pan { { .axis = PanAxis::Vertical } };
+    VelocityTracker        velocity {};
+    UiSession*             session {};
+    MotionId               driver;
 
     auto attach(cx::BehaviorContext&, Weak<PlaybackTransitionState>)
         -> cx::ComposeResult<cx::EffectLease>;
-
-    auto focus_in_page(const EventRouter& input) const -> bool {
-        const auto page = page_focus.target();
-        return page && input.focus_state(*page).has_focus;
-    }
-
-    auto apply_focus(bool enter, const Option<PlaybackFocusMark>& checkpoint) -> bool {
-        auto& input = session->input();
-        if (enter)
-            return at_open && checkpoint && checkpoint->matches(input) &&
-                   (! input.focused() || focus_in_page(input)) &&
-                   page_focus.request_focus().is_ok();
-        if (! at_closed || (drag && drag->captured)) return false;
-
-        const auto origin = return_focus.take();
-        handoff           = None();
-        if (! origin || ! origin->target || ! checkpoint || input.focused() ||
-            ! checkpoint->matches(input))
-            return false;
-        const auto available = input.input_availability(*origin->target);
-        return available.mounted && available.mount_generation == origin->mount &&
-               available.visible && available.enabled && available.window_focused &&
-               input.request_focus(origin->target).is_ok();
-    }
-
-    void defer_focus(bool enter, Option<PlaybackFocusMark> checkpoint) {
-        // Resolve against the synchronized input tree, and let intervening input win.
-        (void)session->defer_idle([weak = self, epoch = focus_epoch, enter, checkpoint] {
-            auto state = weak.upgrade();
-            return state && (*state)->focus_epoch == epoch &&
-                   state->get()->apply_focus(enter, checkpoint);
-        });
-    }
-
-    void commit_focus(bool expanded, bool closed, bool lyrics) {
-        auto& input = session->input();
-        if (at_closed && ! closed && (! handoff || ! handoff->matches(input))) {
-            return_focus = Some(PlaybackFocusMark::read(*session));
-            handoff      = return_focus;
-        }
-        if (at_open && ! expanded) {
-            if (focus_in_page(input))
-                handoff = Some(PlaybackFocusMark::read(*session));
-            else if (input.focused())
-                handoff = None();
-        }
-        if (handoff) handoff->expect_layout_clear(input);
-
-        const bool lyrics_changed = expanded && at_open && lyrics != lyrics_page;
-        const bool entered_open   = expanded && ! at_open;
-        const bool entered_closed = closed && ! at_closed;
-        if (at_open != expanded || at_closed != closed || lyrics_changed) ++focus_epoch;
-        at_open     = expanded;
-        at_closed   = closed;
-        lyrics_page = lyrics;
-        if (entered_open) defer_focus(true, handoff);
-        if (lyrics_changed) {
-            auto checkpoint = PlaybackFocusMark::read(*session);
-            checkpoint.expect_layout_clear(input);
-            defer_focus(true, Some(rstd::move(checkpoint)));
-        }
-        if (entered_closed && return_focus && (! drag || ! drag->captured))
-            defer_focus(false, handoff);
-    }
 
     void request_settle() {
         start = None();
@@ -150,10 +53,7 @@ struct PlaybackTransitionState {
         const bool captured = drag->captured;
         velocity.remove(drag->key);
         drag = None();
-        if (captured) {
-            request_settle();
-            if (at_closed && current == 0 && return_focus) defer_focus(false, handoff);
-        }
+        if (captured) request_settle();
     }
 
     auto observe(InputContext& context, const InputPacket& packet) -> InputDecision {
@@ -165,8 +65,6 @@ struct PlaybackTransitionState {
         if (input.type == EventType::PointerDown) {
             if (drag || travel <= 0) return InputDecision::reject();
             drag = Some(PlaybackDrag { key });
-            // A pointer press can clear the active focus before the pan wins capture.
-            if (at_closed) drag->press_focus = Some(PlaybackFocusMark::read(*session));
         } else if (! drag || drag->key != key) {
             return InputDecision::reject();
         }
@@ -233,14 +131,6 @@ struct PlaybackTransitionState {
         case EventType::CaptureGained:
             drag->captured = true;
             drag->initial  = current;
-            if (at_closed) {
-                ++focus_epoch;
-                handoff = Some(PlaybackFocusMark::read(*session));
-                return_focus =
-                    drag->press_focus && drag->press_focus->matches(session->input(), true)
-                        ? drag->press_focus
-                        : handoff;
-            }
             return;
         case EventType::PointerMove:
             if (! drag->captured) return;
@@ -308,8 +198,6 @@ auto PlaybackTransitionState::attach(cx::BehaviorContext&          context,
         return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(UiError::Limit)));
     session = &context.session();
     driver  = motion->id;
-    self    = rstd::move(receiver);
-    commit_focus(target == 1 && current == 1, target == 0 && current == 0, lyrics_page);
     request_settle();
     return Ok(cx::EffectLease(
         [input = rstd::move(*participant).binding, clock = rstd::move(*motion).binding]() mutable {
@@ -326,25 +214,19 @@ struct PlaybackTransition {
     cx::Action<void(bool)> change;
     cx::Action<void()>     back;
     Scalar                 travel, target, value;
-    cx::FocusRequester     page_focus;
-    bool                   lyrics_page;
 
     auto create() const -> cx::ComposeResult<Node> {
-        return Ok(Node { .progress    = progress,
-                         .change      = change,
-                         .back        = back,
-                         .travel      = travel,
-                         .target      = target,
-                         .current     = value,
-                         .page_focus  = page_focus,
-                         .lyrics_page = lyrics_page });
+        return Ok(Node { .progress = progress,
+                         .change   = change,
+                         .back     = back,
+                         .travel   = travel,
+                         .target   = target,
+                         .current  = value });
     }
 
     auto update(Node& state, cx::BehaviorContext&) const -> cx::ComposeResult<empty> {
         state.change = change;
         state.back   = back;
-        if (state.session)
-            state.commit_focus(target == 1 && value == 1, target == 0 && value == 0, lyrics_page);
         if (state.target != target || state.travel != travel) {
             state.target = target;
             state.travel = travel;
@@ -357,16 +239,14 @@ struct PlaybackTransition {
 } // namespace
 
 export [[vui::compose]]
-auto playback_transition(Size size, Rect closed, bool open, bool lyrics_page, cx::Content mini,
-                         cx::Content player, cx::Action<void(bool)> change, cx::Action<void()> back)
-    -> cx::Element {
+auto playback_transition(Size size, Rect closed, bool open, cx::Content mini, cx::Content player,
+                         cx::Action<void(bool)> change, cx::Action<void()> back) -> cx::Element {
     const auto progress  = cx::state(Scalar(open));
     const auto value     = progress.get();
     const bool at_open   = open && value == 1;
     const bool at_closed = ! open && value == 0;
     const bool show_mini = value < .5;
     const auto position  = closed.y * (1 - value);
-    const auto focus     = *cx::require(cx::remember_focus_requester().get());
 
     Vec<cx::Element> children;
     if (value > 0 || open) {
@@ -374,10 +254,7 @@ auto playback_transition(Size size, Rect closed, bool open, bool lyrics_page, cx
                           .key(cx::Key { "playback-input-blocker"_str })
                           .width(size.width)
                           .height(size.height));
-        auto page = cx::focus_requester(
-            cx::focus_properties(player.compose(cx::Key { "player"_str }),
-                                 { .group = true, .retain_on_pointer_press_inside = true }),
-            focus);
+        auto page = cx::focus_group(player.compose(cx::Key { "player"_str }));
         children.push(cx::with_semantics(cx::Stack { rstd::move(page) }
                                              .key(cx::Key { "playback-expanded"_str })
                                              .style(NodeStyleBuilder {}
@@ -413,7 +290,6 @@ auto playback_transition(Size size, Rect closed, bool open, bool lyrics_page, cx
                    .hit_self(false)
                    .clip({ true, { 0, 0, size.width, size.height }, 0 })
                    .build())
-        .behavior(PlaybackTransition {
-            progress, change, back, closed.y, Scalar(open), value, focus, lyrics_page });
+        .behavior(PlaybackTransition { progress, change, back, closed.y, Scalar(open), value });
 }
 } // namespace qcm::vui_ui

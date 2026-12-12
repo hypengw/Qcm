@@ -87,10 +87,9 @@ auto project_radio(const model::M_RadioQueue& source) -> Rc<const HomeRadio> {
                       .can_restart   = source.f_can_restart };
     radio.fields.reserve(source.f_configuration.len());
     for (const auto& source_field : source.f_configuration.as_slice()) {
-        HomeRadioField field { .key         = store_text(source_field->f_key.as_str()),
-                               .name        = store_text(source_field->f_name.as_str()),
-                               .description = store_text(source_field->f_description.as_str()),
-                               .value       = store_text(source_field->f_value.as_str()) };
+        HomeRadioField field { .key   = store_text(source_field->f_key.as_str()),
+                               .name  = store_text(source_field->f_name.as_str()),
+                               .value = store_text(source_field->f_value.as_str()) };
         field.options.reserve(source_field->f_options.len());
         for (const auto& option : source_field->f_options.as_slice())
             field.options.push(

@@ -352,7 +352,6 @@ struct LiveHomeCard {
     SmallStr                   title, detail, badge;
     Option<MediaKey>           cover;
     cx::OptionalAction<void()> primary, play;
-    Option<i64>                radio_menu_id;
     Option<MediaActivation>    origin;
     MediaKind                  placeholder_kind { MediaKind::Song };
     bool                       small_play {}, radio_artwork {}, pending {};
@@ -364,7 +363,6 @@ struct LiveHomeCard {
                  .cover            = cover.clone(),
                  .primary          = primary,
                  .play             = play,
-                 .radio_menu_id    = radio_menu_id,
                  .origin           = origin.clone(),
                  .placeholder_kind = placeholder_kind,
                  .small_play       = small_play,
@@ -475,29 +473,6 @@ auto radio_detail(const HomeRadioState* radio, SmallStr fallback) -> SmallStr {
     return fallback;
 }
 
-[[vui::compose]]
-auto live_radio_menu(i64 id, ref<str> name, OpenHomeRadioMenu open) -> cx::Element {
-    const auto anchor = cx::node();
-    const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button({
-        .label = l10n::browse::configure_radio(name),
-        .on_click =
-            [open, id, anchor, focus] {
-                open(id, anchor, focus);
-            },
-        .variant = mat::IconButtonVariant::FilledTonal,
-        .size    = mat::ButtonSize::ExtraSmall,
-        .content = mat::button_icon_slot(icons::more_vert()),
-    });
-    return mat::tooltip_box({
-        .anchor = cx::focus_requester(rstd::move(button).reference(anchor), focus),
-        .content =
-            [] {
-                return mat::plain_tooltip({ .label = l10n::browse::radio_options() });
-            },
-    });
-}
-
 auto card_placeholder(const LiveHomeCard& entry, Scalar side, const mat::Theme& theme)
     -> cx::Element {
     if (! entry.radio_artwork) return cover_placeholder(entry.placeholder_kind, side, theme);
@@ -543,8 +518,7 @@ struct HomeCardOverlays {
 };
 
 [[vui::compose]]
-auto home_card_overlays(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu radio_menu)
-    -> HomeCardOverlays {
+auto home_card_overlays(const LiveHomeCard& entry, Scalar side) -> HomeCardOverlays {
     const auto       theme = mat::current_theme();
     Vec<cx::Element> layers;
     cx::Element      loading;
@@ -579,21 +553,12 @@ auto home_card_overlays(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMen
                                    .build())
                         .key(cx::Key { "home-badge"_str }));
     }
-    if (entry.radio_menu_id)
-        layers.push(
-            cx::Stack { live_radio_menu(*entry.radio_menu_id, entry.title.as_str(), radio_menu) }
-                .align_x(Alignment::End)
-                .align_y(Alignment::Start)
-                .padding(8)
-                .hit_self(false)
-                .key(cx::Key { "home-radio-menu"_str }));
-
     return { rstd::move(layers), rstd::move(loading) };
 }
 
 [[vui::compose]]
-auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu radio_menu,
-                    const MediaFocusTarget& focus) -> cx::Element {
+auto live_home_card(const LiveHomeCard& entry, Scalar side, const MediaFocusTarget& focus)
+    -> cx::Element {
     const auto theme       = mat::current_theme();
     auto       placeholder = card_placeholder(entry, side, theme);
     auto       caption     = card_caption(entry, side, theme);
@@ -622,7 +587,7 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu ra
                                            true,
                                            target.item_key);
     }
-    auto [layers, loading] = home_card_overlays(entry, side, radio_menu);
+    auto [layers, loading] = home_card_overlays(entry, side);
     return card_play_overlay(rstd::move(card),
                              side,
                              entry.title.as_str(),
@@ -634,9 +599,8 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, OpenHomeRadioMenu ra
 }
 
 struct LiveHomeActions {
-    ActivateMedia     open, play;
-    ActivateHomeCard  activate;
-    OpenHomeRadioMenu menu;
+    ActivateMedia    open, play;
+    ActivateHomeCard activate;
 
     auto operator==(const LiveHomeActions&) const -> bool = default;
 };
@@ -670,10 +634,6 @@ auto recommendation_card(const LiveShelfRows& source, Index index, unsigned sect
              .play    = blocked(item.play)
                             ? cx::OptionalAction<void()> {}
                             : recommendation_click(item.play, item.target, item.radio_id, activate),
-             .radio_menu_id =
-                 radio && (! radio->definition->fields.is_empty() || radio->definition->can_restart)
-                     ? Some(i64(item.radio_id))
-                     : None<i64>(),
              .origin           = rstd::move(origin),
              .placeholder_kind = item.cover    ? item.cover->kind
                                  : item.target ? item.target->kind
@@ -710,9 +670,6 @@ auto shelf_card_model(const LiveShelfRows& source, Index index, unsigned section
                  .cover         = radio.cover.clone(),
                  .primary       = action,
                  .play          = rstd::move(action),
-                 .radio_menu_id = definition->fields.is_empty() && ! definition->can_restart
-                                      ? None<i64>()
-                                      : Some(i64(definition->id)),
                  .radio_artwork = true,
                  .pending       = radio.loading || radio.busy };
     }
@@ -722,8 +679,7 @@ auto shelf_card_model(const LiveShelfRows& source, Index index, unsigned section
 [[vui::compose]]
 auto live_shelf_card(const LiveShelfRows& source, Index index, unsigned section, Scalar side,
                      const LiveHomeActions& actions, const MediaFocusTarget& focus) -> cx::Element {
-    return live_home_card(
-        shelf_card_model(source, index, section, actions), side, actions.menu, focus);
+    return live_home_card(shelf_card_model(source, index, section, actions), side, focus);
 }
 
 auto live_shelf_key(const LiveShelfRows& source, Index index) -> cx::Key {
@@ -928,7 +884,7 @@ auto remember_home_shelves(const LiveHomePageArgs& args, const ShelfLayout& layo
     const auto&           feed      = args.feed;
     const auto&           focus     = args.focus;
     auto*                 scrolling = args.scrolling;
-    const LiveHomeActions actions { args.open, args.play, args.activate, args.radio_menu };
+    const LiveHomeActions actions { args.open, args.play, args.activate };
     const auto [sections, status] = live_shelves(home, *feed, scrolling);
     return cx::remember_lazy_content(
         { cx::by_identity(home),
