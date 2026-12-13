@@ -223,7 +223,7 @@ auto filter_field_label(Field field) -> MessageLabel {
 }
 
 struct MenuOption {
-    int      value;
+    int          value;
     MessageLabel label;
 };
 
@@ -447,15 +447,14 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
                    DraftState state, const mat::Theme& theme, Scalar width) -> cx::Element {
     auto controls = cx::elements({});
     if (previous) controls.push(logic_control(*previous, group, any, state));
-    controls.push(
-        tool_icon(&Messages::add_rule, icons::add(), [state, group, first_field] {
-            change_draft(state, [&](FilterDraft& next) {
-                auto pos = next.rows.len();
-                while (pos != usize() && next.rows[pos - usize(1)].rule.group != group) --pos;
-                if (pos != usize())
-                    next.rows.insert(pos, draft_rule(next.next_id++, new_rule(group, first_field)));
-            });
-        }));
+    controls.push(tool_icon(&Messages::add_rule, icons::add(), [state, group, first_field] {
+        change_draft(state, [&](FilterDraft& next) {
+            auto pos = next.rows.len();
+            while (pos != usize() && next.rows[pos - usize(1)].rule.group != group) --pos;
+            if (pos != usize())
+                next.rows.insert(pos, draft_rule(next.next_id++, new_rule(group, first_field)));
+        });
+    }));
     controls.push(tool_icon(&Messages::delete_group, icons::icon_delete(), [state, group] {
         change_draft(state, [&](FilterDraft& next) {
             next.rows.retain([group](const DraftRule& row) {
@@ -733,8 +732,8 @@ auto filter_rows(const FilterEditor& editor, Scalar inner) -> FilterRows {
         const auto& active = open_menu;
         if (active && active->row == row.id &&
             (active->kind != MenuKind::Type || row.rule.field == Field::Type)) {
-            const auto menu_key = cx::Key { Serial(active->kind) };
-            auto menu_scope = cx::group(menu_key);
+            const auto menu_key   = cx::Key { Serial(active->kind) };
+            auto       menu_scope = cx::group(menu_key);
             row_content.push(filter_menu(*active, row.rule, category, draft, menu).key(menu_key));
         }
         rows.push(cx::fragment(rstd::move(row_content)).key(key));
@@ -751,7 +750,7 @@ auto filter_actions(const FilterEditor& editor, bool dirty, bool can_apply,
     const auto applied  = editor.applied;
     const auto draft    = editor.draft;
     const auto menu     = editor.menu;
-    auto       reset   = mat::button({
+    auto       reset    = mat::button({
         .label = l10n::browse::reset(),
         .on_click =
             [draft, menu, applied] {

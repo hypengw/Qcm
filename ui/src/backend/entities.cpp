@@ -35,11 +35,12 @@ auto BackendEntities::song_credit(i64 id, GraphUpdate* pending) const -> Option<
     auto       data = read(pending);
     const auto song = data.song(id);
     if (! song || ! song->name.value) return None();
-    return Some(BackendSongCredit { song->name.value->clone(),
-                                    data.artist_names(song->artists.value) });
+    return Some(
+        BackendSongCredit { song->name.value->clone(), data.artist_names(song->artists.value) });
 }
 
-auto BackendEntities::stage(GraphUpdate& update, const entity::M_EntityBatch& batch) -> Result<empty, String> {
+auto BackendEntities::stage(GraphUpdate& update, const entity::M_EntityBatch& batch)
+    -> Result<empty, String> {
     if (batch.f_protocol != u32(2) || batch.f_instance.is_empty())
         return Err("Unsupported media entity protocol"_Str);
     const auto count = batch.f_songs.len() + batch.f_albums.len() + batch.f_artists.len() +
@@ -65,8 +66,7 @@ auto BackendEntities::stage(GraphUpdate& update, const entity::M_EntityBatch& ba
     bool invalidated = false;
     for (const auto& stamp : batch.f_invalidations.as_slice()) {
         if (! media::valid_stamp(*stamp)) return Err("Invalid media entity scope stamp"_Str);
-        if (stamp->f_epoch <=
-            media::epoch_of(replacement ? *replacement : *before, stamp->f_owner))
+        if (stamp->f_epoch <= media::epoch_of(replacement ? *replacement : *before, stamp->f_owner))
             continue;
         (void)edit().epochs.insert(stamp->f_owner, stamp->f_epoch);
         invalidated = true;

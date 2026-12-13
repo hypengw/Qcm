@@ -72,10 +72,10 @@ auto respond(Frame request, const MemorySource& memory) -> Frame {
                   json::Value::Number(json::Number::from_u64(version)));
     fields.insert(String::make("id"_str), valid_id ? id.clone() : json::Value::Null());
 
-    const auto& method = header["method"_str];
-    const auto  params = header.get("params"_str);
-    const auto operation = memory_operation(method);
-    Bytes body;
+    const auto& method    = header["method"_str];
+    const auto  params    = header.get("params"_str);
+    const auto  operation = memory_operation(method);
+    Bytes       body;
     if (header["version"_str] != version) {
         fields.insert(String::make("error"_str),
                       error_response("unsupported_version"_str, "Expected version 1"_str));
@@ -86,14 +86,16 @@ auto respond(Frame request, const MemorySource& memory) -> Frame {
         fields.insert(String::make("error"_str),
                       error_response("unknown_method"_str, "Unknown debug method"_str));
     } else if (! request.body.is_empty()) {
-        fields.insert(String::make("error"_str),
-                      error_response("unexpected_body"_str, "Memory methods take no request body"_str));
+        fields.insert(
+            String::make("error"_str),
+            error_response("unexpected_body"_str, "Memory methods take no request body"_str));
     } else if (params && (! (*params)->is_object() || ! (*params)->as_Object().value.is_empty())) {
-        fields.insert(String::make("error"_str),
-                      error_response("invalid_params"_str, "Memory methods take no parameters"_str));
+        fields.insert(
+            String::make("error"_str),
+            error_response("invalid_params"_str, "Memory methods take no parameters"_str));
     } else if (*operation == MemoryOperation::PoolDetails) {
         auto payload = json::to_string((*memory)(*operation));
-        body = Bytes::from_vec(rstd::move(payload).into_bytes());
+        body         = Bytes::from_vec(rstd::move(payload).into_bytes());
         json::Map result;
         result.insert("encoding"_Str, json::Value::String("json"_Str));
         fields.insert("result"_Str, json::Value::Object(rstd::move(result)));
@@ -118,8 +120,8 @@ auto serve_client(net::TcpStream socket, Arc<MemorySource> memory) -> coro<void>
     (void)co_await rstd::move(socket).close();
 }
 
-auto accept_clients(net::TcpListener& listener, const Arc<MemorySource>& memory,
-                    Clients& clients) -> coro<io::Result<empty>> {
+auto accept_clients(net::TcpListener& listener, const Arc<MemorySource>& memory, Clients& clients)
+    -> coro<io::Result<empty>> {
     while (true) {
         auto accepted = co_await listener.accept();
         if (accepted.is_err()) co_return Err(rstd::move(accepted).unwrap_err());
@@ -168,9 +170,9 @@ export auto start_debug_server(const RuntimeHandle& runtime, u16 requested_port,
         rstd_try(net::TcpListener::bind(net::SocketAddr::ipv4_loopback(requested_port)));
     const auto port = rstd_try(listener.local_addr()).port();
     auto       stop = oneshot::channel<empty>();
-    auto task = runtime.spawn_with([listener = rstd::move(listener),
-                                    memory   = Arc<MemorySource>::make(rstd::move(memory)),
-                                    stop     = rstd::move(stop.template get<1>())]() mutable {
+    auto       task = runtime.spawn_with([listener = rstd::move(listener),
+                                          memory   = Arc<MemorySource>::make(rstd::move(memory)),
+                                          stop     = rstd::move(stop.template get<1>())]() mutable {
         return serve(rstd::move(listener), rstd::move(memory), rstd::move(stop));
     });
     return Ok(DebugServer(port, rstd::move(task), rstd::move(stop.template get<0>())));

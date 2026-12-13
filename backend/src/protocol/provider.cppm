@@ -7,10 +7,10 @@ export import :model.subtitle;
 export import :model.radio;
 export import rstd;
 import qcm.protocol.wire;
-using qcm::protocol::make_wire_values;
-using qcm::protocol::make_wire_text;
-using qcm::protocol::WireBox;
 using qcm::protocol::make_wire_box;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::make_wire_values;
+using qcm::protocol::WireBox;
 using namespace rstd::prelude;
 
 export namespace qcm::backend::protocol
@@ -172,7 +172,8 @@ struct Impl<convert::From<qcm::backend::AuthOutcome>, WireBox<p_qcm::p_msg::M_Au
 
 template<>
 struct Impl<convert::From<qcm::backend::AuthOutcome>, WireBox<p_qcm::p_msg::M_UpdateProviderRsp>> {
-    static auto from(qcm::backend::AuthOutcome value) -> WireBox<p_qcm::p_msg::M_UpdateProviderRsp> {
+    static auto from(qcm::backend::AuthOutcome value)
+        -> WireBox<p_qcm::p_msg::M_UpdateProviderRsp> {
         auto result = make_wire_box<p_qcm::p_msg::M_UpdateProviderRsp>();
         if (value.is_Failed()) result->f_message = make_wire_text(value.as_Failed().message);
         result->f_code = i32(
@@ -199,7 +200,8 @@ struct Impl<convert::From<ref<qcm::backend::ProviderMetaInfo>>,
 
 template<>
 struct Impl<convert::From<qcm::backend::SubtitleData>, WireBox<p_qcm::p_msg::p_model::M_Subtitle>> {
-    static auto from(qcm::backend::SubtitleData value) -> WireBox<p_qcm::p_msg::p_model::M_Subtitle> {
+    static auto from(qcm::backend::SubtitleData value)
+        -> WireBox<p_qcm::p_msg::p_model::M_Subtitle> {
         auto result = make_wire_box<p_qcm::p_msg::p_model::M_Subtitle>();
         for (auto& item : value.items) {
             auto subtitle     = make_wire_box<p_qcm::p_msg::p_model::M_SubtitleItem>();
@@ -236,8 +238,8 @@ struct Impl<convert::From<qcm::backend::RadioConfigField>,
         result->f_description = make_wire_text(value.description);
         result->f_value       = make_wire_text(value.value);
         for (auto& option : value.options)
-            result->f_options.push(
-                rstd::into<WireBox<p_qcm::p_msg::p_model::M_QueueConfigOption>>(rstd::move(option)));
+            result->f_options.push(rstd::into<WireBox<p_qcm::p_msg::p_model::M_QueueConfigOption>>(
+                rstd::move(option)));
         return result;
     }
 };

@@ -15,10 +15,10 @@ using namespace rstd::literals;
 export namespace qcm::vui_ui
 {
 class Smoke {
-    static constexpr unsigned localization_steps = 18;
-    static constexpr unsigned provider_focus_steps = 9;
-    static constexpr unsigned album_scroll_steps   = 3;
-    unsigned                     localization_step_ {};
+    static constexpr unsigned   localization_steps   = 18;
+    static constexpr unsigned   provider_focus_steps = 9;
+    static constexpr unsigned   album_scroll_steps   = 3;
+    unsigned                    localization_step_ {};
     unsigned                    step_ {};
     Option<rstd::time::Instant> waiting_since_;
     vui::Scalar                 edge_first_y_ {};
@@ -231,7 +231,9 @@ class Smoke {
     }
 
 public:
-    auto complete() const -> bool { return step_ == provider_focus_steps + album_scroll_steps + 248; }
+    auto complete() const -> bool {
+        return step_ == provider_focus_steps + album_scroll_steps + 248;
+    }
     auto current() const -> unsigned { return step_; }
 
     auto inspect(vui::host::Application& app, const vui::UiFrame& frame,
@@ -246,9 +248,9 @@ public:
         const auto escape = [&] {
             return press(session, vui::Key::Escape);
         };
-        const bool localizing = localization_step_ < localization_steps;
+        const bool localizing              = localization_step_ < localization_steps;
         const bool checking_provider_focus = ! localizing && step_ < provider_focus_steps;
-        const auto check = [&]() -> bool {
+        const auto check                   = [&]() -> bool {
             if (localizing) {
                 constexpr auto settings = "\u8BBE\u7F6E"_str;
                 constexpr auto language = "\u8BED\u8A00"_str;
@@ -256,7 +258,8 @@ public:
                 constexpr auto system   = "\u8DDF\u968F\u7CFB\u7EDF"_str;
                 constexpr auto back     = "\u4ECE\u8BBE\u7F6E\u8FD4\u56DE"_str;
                 constexpr auto audio    = "\u97F3\u9891"_str;
-                constexpr auto fade     = "\u64AD\u653E\u6216\u6682\u505C\u65F6\u6DE1\u5165\u6DE1\u51FA\uFF1A500 \u6BEB\u79D2"_str;
+                constexpr auto fade =
+                    "\u64AD\u653E\u6216\u6682\u505C\u65F6\u6DE1\u5165\u6DE1\u51FA\uFF1A500 \u6BEB\u79D2"_str;
                 switch (localization_step_) {
                 case 0: return activate("Settings"_str);
                 case 1: return activate("Language"_str);
@@ -273,24 +276,28 @@ public:
                 case 10: return escape();
                 case 11: return has(snapshot, "\u4E3B\u9875"_str) && activate("Night Bus"_str);
                 case 12:
-                    return has(snapshot, "6 \u9996\u66F2\u76EE"_str) && activate("\u8FD4\u56DE"_str);
+                    return has(snapshot, "6 \u9996\u66F2\u76EE"_str) &&
+                           activate("\u8FD4\u56DE"_str);
                 case 13: return activate(settings);
                 case 14: return activate(language);
                 case 15: return activate(system);
                 case 16:
-                    return marked(snapshot, "System"_str, "selected"_str) && activate("Back from settings"_str);
+                    return marked(snapshot, "System"_str, "selected"_str) &&
+                           activate("Back from settings"_str);
                 case 17: return escape();
                 default: return false;
                 }
             }
             if (checking_provider_focus) {
                 constexpr auto opener = "Provider sync"_str;
-                constexpr auto back = "Back from provider sync"_str;
-                const auto show = [&] {
+                constexpr auto back   = "Back from provider sync"_str;
+                const auto     show   = [&] {
                     return perform(session, snapshot, opener, vui::SemanticsAction::Focus) &&
                            click(session, snapshot, opener);
                 };
-                const auto restored = [&] { return ! has(snapshot, back) && focused(snapshot, opener); };
+                const auto restored = [&] {
+                    return ! has(snapshot, back) && focused(snapshot, opener);
+                };
                 const auto opened = [&](vui::Scalar pane_width) {
                     return dialog_at(snapshot, "Provider"_str, pane_width, width) &&
                            ! session.input().focused();
@@ -316,11 +323,11 @@ public:
                 (void)scroll_to(session, snapshot, 1);
                 return false;
             };
-            const auto flow_step = step_ - provider_focus_steps;
+            const auto           flow_step         = step_ - provider_focus_steps;
             constexpr vui::Index first_disc_header = 2, second_disc_header = 6;
-            constexpr auto second_lyric = "The windows carry a quiet light"_str;
+            constexpr auto       second_lyric = "The windows carry a quiet light"_str;
             const auto           add_to_mix   = l10n::playback::messages("en"_str).add_to_mix();
-            const auto mix_picker_closed = [&] {
+            const auto           mix_picker_closed = [&] {
                 return ! has(snapshot, add_to_mix.as_str()) &&
                        focused(snapshot, "More actions for Northbound"_str);
             };
@@ -330,7 +337,8 @@ public:
                        activate("Night Bus"_str);
             case 1:
                 return has(snapshot, "6 tracks"_str) && has_disc(1_i64) &&
-                       focused(snapshot, "Back"_str) && scroll_to(session, snapshot, second_disc_header);
+                       focused(snapshot, "Back"_str) &&
+                       scroll_to(session, snapshot, second_disc_header);
             case 2: return has_disc(2_i64) && scroll_to(session, snapshot, 0);
             case 3: return has_disc(1_i64) && app.resize(540, 680).is_ok();
             case 4:
@@ -393,9 +401,7 @@ public:
                                "Coastline Static"_str,
                                vui::SemanticsAction::Focus) &&
                        press(session, vui::Key::Enter);
-            case 21:
-                return has(snapshot, "Coastline Static"_str) && has_disc(1_i64) &&
-                       escape();
+            case 21: return has(snapshot, "Coastline Static"_str) && has_disc(1_i64) && escape();
             case 22:
                 return has(snapshot, "Search albums"_str) &&
                        has(snapshot, "Coastline Static"_str) && ! has_disc(1_i64) &&
@@ -412,9 +418,7 @@ public:
             case 26:
                 return has(snapshot, "Night Sessions 105"_str) &&
                        activate("Night Sessions 105"_str);
-            case 27:
-                return has(snapshot, "Night Sessions 105"_str) && has_disc(1_i64) &&
-                       escape();
+            case 27: return has(snapshot, "Night Sessions 105"_str) && has_disc(1_i64) && escape();
             case 28:
                 return has(snapshot, "Search albums"_str) &&
                        focused(snapshot, "Night Sessions 105"_str) &&
@@ -442,8 +446,7 @@ public:
             case 39: return has_disc(1_i64) && escape();
             case 40: return focused(snapshot, "Night Bus"_str) && escape();
             case 41: return focused(snapshot, "Glass Signal"_str) && activate("Home"_str);
-            case 42:
-                return has(snapshot, "Late Night Drive"_str) && app.resize(480, 720).is_ok();
+            case 42: return has(snapshot, "Late Night Drive"_str) && app.resize(480, 720).is_ok();
             case 43: return width < 680 && activate("Late Night Drive"_str);
             case 44: return focused(snapshot, "Back"_str) && activate("Distant Radio"_str);
             case 45: return has(snapshot, "Pause"_str) && activate("Open now playing"_str);
@@ -548,7 +551,8 @@ public:
                 return marked(snapshot, "Personal Radio"_str, "Active"_str) &&
                        activate("Queue"_str);
             case 97:
-                return has(snapshot, "Personal radio"_str) && disabled(snapshot, "Clear queue"_str) &&
+                return has(snapshot, "Personal radio"_str) &&
+                       disabled(snapshot, "Clear queue"_str) &&
                        disabled(snapshot, "Remove First Light from queue"_str) &&
                        ! has(snapshot, "Reorder First Light in queue"_str) &&
                        activate("Distant Radio"_str);
@@ -770,14 +774,14 @@ public:
             case 210:
                 return has(snapshot, "Decode cache: 32 MiB"_str) &&
                        has(snapshot, "GPU cache: 32 MiB"_str) &&
-                       perform(
-                           session, snapshot, "Decode cache"_str, vui::SemanticsAction::Increment) &&
-                       perform(
-                           session, snapshot, "GPU cache"_str, vui::SemanticsAction::Increment);
+                       perform(session,
+                               snapshot,
+                               "Decode cache"_str,
+                               vui::SemanticsAction::Increment) &&
+                       perform(session, snapshot, "GPU cache"_str, vui::SemanticsAction::Increment);
             case 211:
                 return has(snapshot, "Decode cache: 64 MiB"_str) &&
-                       has(snapshot, "GPU cache: 64 MiB"_str) &&
-                       activate("Back from settings"_str);
+                       has(snapshot, "GPU cache: 64 MiB"_str) && activate("Back from settings"_str);
             case 212: return activate("Storage"_str);
             case 213: {
                 const auto messages    = l10n::settings::messages("en"_str);
@@ -885,8 +889,12 @@ public:
                 return Ok(empty {});
             }
             rstd::io::eprintln("Qcm Vui smoke failed: check={} stage={} width={}",
-                               localizing ? "localization" : checking_provider_focus ? "provider-focus" : "flows",
-                               localizing ? localization_step_ : checking_provider_focus ? step_ : step_ - provider_focus_steps,
+                               localizing                ? "localization"
+                               : checking_provider_focus ? "provider-focus"
+                                                         : "flows",
+                               localizing                ? localization_step_
+                               : checking_provider_focus ? step_
+                                                         : step_ - provider_focus_steps,
                                width);
             for (const auto& node : snapshot.nodes()) {
                 if (! node.properties.label.is_empty())
@@ -907,7 +915,8 @@ public:
                 rstd::io::println("Qcm Vui ARB language switch verified");
         } else {
             if (++step_ == provider_focus_steps)
-                rstd::io::println("Qcm Vui Provider popup keyboard focus verified at wide and narrow sizes");
+                rstd::io::println(
+                    "Qcm Vui Provider popup keyboard focus verified at wide and narrow sizes");
         }
         if (complete())
             app.request_close();

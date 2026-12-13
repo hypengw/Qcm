@@ -87,8 +87,8 @@ public:
     StateDatabase(StateDatabase&&)      = default;
     StateDatabase(const StateDatabase&) = delete;
     static auto open(String path) -> rstd::async::coro<StateResult<StateDatabase>>;
-    auto handle() const -> StateResult<SqlExecutorHandle>;
-    auto plugin(String ns, String installation) const -> StateResult<PluginState>;
-    auto shutdown() -> rstd::async::coro<Result<empty, sqlito::Error>>;
+    auto        handle() const -> StateResult<SqlExecutorHandle>;
+    auto        plugin(String ns, String installation) const -> StateResult<PluginState>;
+    auto        shutdown() -> rstd::async::coro<Result<empty, sqlito::Error>>;
 };
 } // namespace qcm::backend

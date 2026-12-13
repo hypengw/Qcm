@@ -175,10 +175,14 @@ class RequestInput {
         };
         RSTD_MATCH(*request.o_payload) {
             RSTD_CASE_PAYLOAD(update_provider_req, entry) {
-                return { tag, provider_id(entry->f_provider_id), String::make(entry->f_tmp_provider.as_str()) };
+                return { tag,
+                         provider_id(entry->f_provider_id),
+                         String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(replace_provider_req, entry) {
-                return { tag, provider_id(entry->f_provider_id), String::make(entry->f_tmp_provider.as_str()) };
+                return { tag,
+                         provider_id(entry->f_provider_id),
+                         String::make(entry->f_tmp_provider.as_str()) };
             }
             RSTD_CASE_PAYLOAD(delete_provider_req, entry) {
                 return { tag, provider_id(entry->f_provider_id), {} };

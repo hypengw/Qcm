@@ -97,10 +97,10 @@ struct EditableMixPage {
 };
 
 struct BackendLyrics {
-    i64              song_id {};
-    LyricsData       lines;
+    i64                   song_id {};
+    LyricsData            lines;
     Rc<const LyricsError> error;
-    bool             loading {}, loaded {};
+    bool                  loading {}, loaded {};
 };
 
 struct PlayingFavorite {
@@ -145,33 +145,33 @@ class BackendStore {
     using Cell = vui::state::Cell<Rc<const T>>;
 
     struct SearchList {
-        String           query;
-        BrowseRows       rows;
+        String             query;
+        BrowseRows         rows;
         Rc<const SmallStr> error;
-        StoreSet<i64> ids = StoreSet<i64>::make_in(store_allocator());
-        i32              pending {}, next_page {};
-        bool             has_more {}, submitted {};
+        StoreSet<i64>      ids = StoreSet<i64>::make_in(store_allocator());
+        i32                pending {}, next_page {};
+        bool               has_more {}, submitted {};
     };
 
     struct ArtistSession {
-        i64          id;
-        MediaKind    kind { MediaKind::Artist };
-        i32          profile_request, albums_request, favorite_request, next_page;
+        i64           id;
+        MediaKind     kind { MediaKind::Artist };
+        i32           profile_request, albums_request, favorite_request, next_page;
         StoreSet<i64> loaded = StoreSet<i64>::make_in(store_allocator());
     };
 
     struct LibraryList {
         LiveLibraryPage page;
-        StoreSet<i64> ids = StoreSet<i64>::make_in(store_allocator());
+        StoreSet<i64>   ids = StoreSet<i64>::make_in(store_allocator());
         i32             pending {}, next_page {};
         bool            started {};
     };
 
     struct MixSession {
-        i64      id;
-        i32      profile_request {}, songs_request {}, next_page {};
+        i64              id;
+        i32              profile_request {}, songs_request {}, next_page {};
         StoreVector<i64> playable { store_allocator() };
-        bool     force_refresh {};
+        bool             force_refresh {};
     };
 
     struct SuspendedAlbum {
@@ -195,7 +195,7 @@ class BackendStore {
 
     struct MixChoices {
         EditableMixPage page;
-        StoreSet<i64> ids = StoreSet<i64>::make_in(store_allocator());
+        StoreSet<i64>   ids = StoreSet<i64>::make_in(store_allocator());
         i32             pending {}, next_page {};
         bool            started {};
     };
@@ -231,86 +231,86 @@ class BackendStore {
         cx::OptionalAction<void()> on_success;
     };
 
-    vui::state::Graph&                     graph_;
-    cx::Action<void(String)>               notify_;
-    Rc<const BackendSnapshot>              snapshot_ { make_store_rc<BackendSnapshot>().to_const() };
-    Cell<BackendSnapshot>                  state_;
-    Cell<PlaybackState>                    player_;
-    vui::state::Cell<PlaybackPosition>     playback_position_;
-    vui::state::Cell<i64>                  current_song_;
-    Cell<PlayingMedia>                     playing_media_;
-    vui::state::Cell<SongFavoriteActivity> song_favorite_activity_;
-    vui::state::Cell<PlaybackSettingsView> playback_settings_;
-    Cell<StorageSettingsView>              storage_settings_;
-    StorageSettingsView                    storage_;
-    CoverDiskCache&                        disk_cache_;
-    Cell<LiveNetworkSnapshot>              network_settings_view_;
-    LiveNetworkSession                     network_settings_;
-    i32                                    storage_request_ {};
-    vui::state::Cell<LiveUiPreferences>    ui_preferences_;
-    LiveUiPreferences                      ui_settings_;
-    Option<rstd::path::PathBuf>            ui_preferences_path_;
-    bool                                   ui_settings_dirty_ {}, image_limit_dirty_ {};
-    bool                                   launch_diagnostics_;
-    Cell<BackendLyrics>                    lyrics_view_;
-    BackendLyrics                          lyrics_;
-    i32                                    lyrics_request_ {};
-    bool                                   lyrics_visible_ {};
-    Cell<QueueSnapshot>                    queue_view_;
-    Cell<ClientMessage>                    command_error_;
-    Cell<BackendSearchSnapshot>            search_view_;
-    Cell<MixManagementSnapshot>            mix_management_view_;
-    Cell<EditableMixPage>                  editable_mixes_view_;
-    Cell<CommentNavigationView>            comments_view_;
-    CommentSession                         comments_;
-    Cell<HomeRecommendations>              home_feed_view_;
-    HomeFeedSession                        home_feed_;
-    Cell<Vec<ProviderStatusRow>>           providers_view_;
-    ProviderStatusSession                  providers_;
-    Cell<ProviderAdminSnapshot>            provider_admin_view_;
-    ProviderAdminSession                   provider_admin_;
-    i32                                    home_mix_play_ {};
-    Option<SmallStr>                       home_mix_name_;
+    vui::state::Graph&                 graph_;
+    cx::Action<void(String)>           notify_;
+    Rc<const BackendSnapshot>          snapshot_ { make_store_rc<BackendSnapshot>().to_const() };
+    Cell<BackendSnapshot>              state_;
+    Cell<PlaybackState>                player_;
+    vui::state::Cell<PlaybackPosition> playback_position_;
+    vui::state::Cell<i64>              current_song_;
+    Cell<PlayingMedia>                 playing_media_;
+    vui::state::Cell<SongFavoriteActivity>             song_favorite_activity_;
+    vui::state::Cell<PlaybackSettingsView>             playback_settings_;
+    Cell<StorageSettingsView>                          storage_settings_;
+    StorageSettingsView                                storage_;
+    CoverDiskCache&                                    disk_cache_;
+    Cell<LiveNetworkSnapshot>                          network_settings_view_;
+    LiveNetworkSession                                 network_settings_;
+    i32                                                storage_request_ {};
+    vui::state::Cell<LiveUiPreferences>                ui_preferences_;
+    LiveUiPreferences                                  ui_settings_;
+    Option<rstd::path::PathBuf>                        ui_preferences_path_;
+    bool                                               ui_settings_dirty_ {}, image_limit_dirty_ {};
+    bool                                               launch_diagnostics_;
+    Cell<BackendLyrics>                                lyrics_view_;
+    BackendLyrics                                      lyrics_;
+    i32                                                lyrics_request_ {};
+    bool                                               lyrics_visible_ {};
+    Cell<QueueSnapshot>                                queue_view_;
+    Cell<ClientMessage>                                command_error_;
+    Cell<BackendSearchSnapshot>                        search_view_;
+    Cell<MixManagementSnapshot>                        mix_management_view_;
+    Cell<EditableMixPage>                              editable_mixes_view_;
+    Cell<CommentNavigationView>                        comments_view_;
+    CommentSession                                     comments_;
+    Cell<HomeRecommendations>                          home_feed_view_;
+    HomeFeedSession                                    home_feed_;
+    Cell<Vec<ProviderStatusRow>>                       providers_view_;
+    ProviderStatusSession                              providers_;
+    Cell<ProviderAdminSnapshot>                        provider_admin_view_;
+    ProviderAdminSession                               provider_admin_;
+    i32                                                home_mix_play_ {};
+    Option<SmallStr>                                   home_mix_name_;
     Box<BackendEntities, rstd::alloc::SharedAllocator> entities_;
-    Option<BackendTransport>               transport_;
-    Option<String>                         activation_;
-    Option<PlaybackStateData>              player_state_;
-    Option<PlaybackQueueData>              player_queue_;
-    Option<BackendAlbumDetail>             album_source_;
-    i64                                    album_id_;
-    StoreVector<DetailFrame> detail_history_ { store_allocator() };
-    StoreSet<i32> commands_ = StoreSet<i32>::make_in(store_allocator());
-    StoreSet<i64> missing_songs_ = StoreSet<i64>::make_in(store_allocator());
-    StoreVector<i64> requested_songs_ { store_allocator() };
-    StoreVector<i64> album_scope_ { store_allocator() };
-    i32                                    next_id_ {}, detail_ {}, songs_ {};
-    LibraryCategory                        library_category_ { LibraryCategory::Albums };
-    LibraryList                            libraries_[4];
-    vui::state::Cell<LibraryDisplay>       artist_display_;
-    Option<rstd::path::PathBuf>            library_preferences_;
-    bool                                   library_dirty_ {};
-    i32                                    library_playback_ {};
-    vui::Serial                            cover_scope_ {};
-    SmallStr                               image_cache_partition_;
-    i32                                    recent_ {}, last_played_ {}, home_album_ {};
-    BrowseRows                             recent_rows_, last_played_rows_;
-    bool                                   last_played_refresh_pending_ {};
-    bool                                   album_scope_ready_ {};
-    bool                                   admitted_ {};
-    SearchCategory                         search_category_ { SearchCategory::Song };
-    SearchList                             searches_[3];
-    ArtistAlbumOrder                       artist_order_;
-    ArtistSession                          artist_;
-    MixSession                             mix_;
-    MixChoices                             remote_mixes_, editable_mixes_;
-    MixManagementMode                      mix_management_ {};
-    MixManagementOrigin                    mix_management_origin_ {};
-    Rc<const SmallStr>                     mix_management_error_;
-    MixWrite                               mix_write_;
-    FavoriteWrite                          media_favorite_;
-    MediaPlay                              media_play_;
-    i32                                    media_share_ {};
-    cx::OptionalAction<void(String)>       share_copy_;
+    Option<BackendTransport>                           transport_;
+    Option<String>                                     activation_;
+    Option<PlaybackStateData>                          player_state_;
+    Option<PlaybackQueueData>                          player_queue_;
+    Option<BackendAlbumDetail>                         album_source_;
+    i64                                                album_id_;
+    StoreVector<DetailFrame>                           detail_history_ { store_allocator() };
+    StoreSet<i32>                    commands_      = StoreSet<i32>::make_in(store_allocator());
+    StoreSet<i64>                    missing_songs_ = StoreSet<i64>::make_in(store_allocator());
+    StoreVector<i64>                 requested_songs_ { store_allocator() };
+    StoreVector<i64>                 album_scope_ { store_allocator() };
+    i32                              next_id_ {}, detail_ {}, songs_ {};
+    LibraryCategory                  library_category_ { LibraryCategory::Albums };
+    LibraryList                      libraries_[4];
+    vui::state::Cell<LibraryDisplay> artist_display_;
+    Option<rstd::path::PathBuf>      library_preferences_;
+    bool                             library_dirty_ {};
+    i32                              library_playback_ {};
+    vui::Serial                      cover_scope_ {};
+    SmallStr                         image_cache_partition_;
+    i32                              recent_ {}, last_played_ {}, home_album_ {};
+    BrowseRows                       recent_rows_, last_played_rows_;
+    bool                             last_played_refresh_pending_ {};
+    bool                             album_scope_ready_ {};
+    bool                             admitted_ {};
+    SearchCategory                   search_category_ { SearchCategory::Song };
+    SearchList                       searches_[3];
+    ArtistAlbumOrder                 artist_order_;
+    ArtistSession                    artist_;
+    MixSession                       mix_;
+    MixChoices                       remote_mixes_, editable_mixes_;
+    MixManagementMode                mix_management_ {};
+    MixManagementOrigin              mix_management_origin_ {};
+    Rc<const SmallStr>               mix_management_error_;
+    MixWrite                         mix_write_;
+    FavoriteWrite                    media_favorite_;
+    MediaPlay                        media_play_;
+    i32                              media_share_ {};
+    cx::OptionalAction<void(String)> share_copy_;
 
     template<class T>
     auto cell(Rc<const T> value = make_store_rc<T>().to_const()) -> Cell<T> {
@@ -379,11 +379,11 @@ class BackendStore {
     auto search_snapshot() const -> Rc<const BackendSearchSnapshot> {
         const auto& list = searches_[search_index(search_category_).to_primitive()];
         return make_store_rc<BackendSearchSnapshot>(BackendSearchSnapshot { search_category_,
-                                                                      list.rows,
-                                                                      list.error,
-                                                                      list.pending != i32(),
-                                                                      list.has_more,
-                                                                      list.submitted })
+                                                                            list.rows,
+                                                                            list.error,
+                                                                            list.pending != i32(),
+                                                                            list.has_more,
+                                                                            list.submitted })
             .to_const();
     }
 
@@ -485,7 +485,9 @@ class BackendStore {
         return Ok(next_id_);
     }
 
-    void publish_lyrics() { lyrics_view_.set(make_store_rc<BackendLyrics>(lyrics_).to_const()).unwrap(); }
+    void publish_lyrics() {
+        lyrics_view_.set(make_store_rc<BackendLyrics>(lyrics_).to_const()).unwrap();
+    }
 
     void write_favorite(i64 id, MediaKind kind, bool collected,
                         cx::OptionalAction<void()> on_success = {});
@@ -543,7 +545,8 @@ class BackendStore {
             }
             list.page.rows = next.to_const();
         }
-        if (! list.page.rows) list.page.rows = make_store_rc<BrowseRowList>(store_allocator()).to_const();
+        if (! list.page.rows)
+            list.page.rows = make_store_rc<BrowseRowList>(store_allocator()).to_const();
         list.page.has_more = result->has_more;
         if (list.page.has_more) list.next_page += i32(1);
     }
@@ -596,8 +599,8 @@ class BackendStore {
     void submit(Option<wire::M_PlayerControlReq> request) {
         if (request)
             send_command(MessageType::v_PLAYER_CONTROL_REQ,
-                         Payload::make_player_control_req(
-                             make_wire_box<wire::M_PlayerControlReq>(rstd::move(request).unwrap())));
+                         Payload::make_player_control_req(make_wire_box<wire::M_PlayerControlReq>(
+                             rstd::move(request).unwrap())));
     }
 
     void submit(Option<wire::M_PlayerQueueReq> request) {
@@ -653,7 +656,7 @@ class BackendStore {
         page.refreshing       = false;
         const auto requested  = mix_request_page(session);
         if (result.is_err() || (result->has_more && (result->tracks.is_empty() ||
-                                                    requested >= i32::MAX / mix_page_size))) {
+                                                     requested >= i32::MAX / mix_page_size))) {
             if (result.is_err())
                 rstd::io::eprintln("Qcm mix songs: {}", result.unwrap_err().as_str());
             else
@@ -680,9 +683,9 @@ class BackendStore {
             session.playable = rstd::move(result->song_ids);
         else
             session.playable.append(result->song_ids);
-        page.songs.tracks     = make_store_rc<StoreVector<AlbumTrack>>(rstd::move(tracks)).to_const();
-        page.has_more         = result->has_more;
-        page.append           = AlbumLibraryFooter::None;
+        page.songs.tracks = make_store_rc<StoreVector<AlbumTrack>>(rstd::move(tracks)).to_const();
+        page.has_more     = result->has_more;
+        page.append       = AlbumLibraryFooter::None;
         session.force_refresh = false;
         session.next_page     = requested + i32(page.has_more ? 1 : 0);
     }
@@ -736,7 +739,7 @@ class BackendStore {
     void advance_image_cache();
 
     void publish_ui_preferences() {
-        auto effective = ui_settings_;
+        auto effective                = ui_settings_;
         effective.diagnostics_enabled = diagnostics_enabled();
         ui_preferences_.set(effective).unwrap();
     }
@@ -1161,7 +1164,7 @@ public:
 
     void append_album(ref<str> id) {
         if (! can_append_album(id)) return;
-        auto request = make_wire_message<wire::M_PlayerQueueReq>();
+        auto request     = make_wire_message<wire::M_PlayerQueueReq>();
         request.f_action = i32(int(wire::E_PlayerQueueAction::v_PLAYER_QUEUE_ACTION_APPEND));
         request.f_expected_revision = current_queue()->revision;
         request.f_song_ids          = wire_values(album_source_->song_ids.as_slice());
@@ -1190,7 +1193,10 @@ public:
         advance_image_cache();
         flush_library_preferences();
         flush_ui_preferences();
-        if (transport_) runtime.block_on_with([&] { return transport_->close(); });
+        if (transport_)
+            runtime.block_on_with([&] {
+                return transport_->close();
+            });
     }
 
 private:
@@ -1198,8 +1204,8 @@ private:
         const auto* queue = current_queue();
         const auto  song  = entities_->read().song(id);
         if (! queue || ! song || (song->can_play.value && ! *song->can_play.value)) return None();
-        using Action = wire::E_PlayerQueueAction;
-        auto request = make_wire_message<wire::M_PlayerQueueReq>();
+        using Action                = wire::E_PlayerQueueAction;
+        auto request                = make_wire_message<wire::M_PlayerQueueReq>();
         request.f_expected_revision = queue->revision;
         request.f_play              = true;
         if (! queue->is_radio()) {

@@ -7,9 +7,9 @@ import :protocol.provider;
 import :convert;
 import licrypto;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
-using qcm::protocol::make_wire_box;
 using rstd::collections::BTreeMap;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -18,8 +18,7 @@ namespace qcm::backend
 {
 namespace
 {
-auto image_cache_partition(ref<str> profile, slice<ProviderStatusSnapshot> snapshots)
-    -> String {
+auto image_cache_partition(ref<str> profile, slice<ProviderStatusSnapshot> snapshots) -> String {
     if (profile.is_empty() || snapshots.is_empty()) return {};
     BTreeMap<i64, const ProviderStatusSnapshot*> ordered;
     for (const auto& snapshot : snapshots) {
@@ -29,12 +28,13 @@ auto image_cache_partition(ref<str> profile, slice<ProviderStatusSnapshot> snaps
     auto input = rstd::format("qcm-image-cache-v1:{}:{}", profile.as_bytes().len(), profile);
     for (auto value : ordered.values()) {
         const auto* snapshot = *value;
-        const auto key = snapshot->session_key->as_str();
+        const auto  key      = snapshot->session_key->as_str();
         input.push_str(rstd::format("\n{}:{}:{}:{}",
-                                     snapshot->check.provider_id,
-                                     snapshot->settings_revision,
-                                     key.as_bytes().len(),
-                                     key).as_str());
+                                    snapshot->check.provider_id,
+                                    snapshot->settings_revision,
+                                    key.as_bytes().len(),
+                                    key)
+                           .as_str());
     }
     return licrypto::sha256_hex(input.as_str().as_bytes()).unwrap_or(String {});
 }
@@ -49,9 +49,11 @@ struct ProviderSyncStatus {
 };
 
 auto provider_status_response(Vec<ProviderStatusSnapshot> snapshots, Vec<Library> libraries,
-                              slice<ProviderSyncStatus> sync_statuses, ref<str> profile) -> QcmMessage {
+                              slice<ProviderSyncStatus> sync_statuses, ref<str> profile)
+    -> QcmMessage {
     auto rsp = make_wire_box<p_qcm::p_msg::M_ProviderStatusMsg>();
-    rsp->f_image_cache_partition = make_wire_text(image_cache_partition(profile, snapshots.as_slice()));
+    rsp->f_image_cache_partition =
+        make_wire_text(image_cache_partition(profile, snapshots.as_slice()));
     BTreeMap<i64, Vec<Library>> grouped_libraries;
     for (auto& library : libraries) {
         auto provider_id = library.provider_id;
@@ -84,8 +86,8 @@ auto provider_status_response(Vec<ProviderStatusSnapshot> snapshots, Vec<Library
             break;
         }
         status->f_sync_status = Some(rstd::move(sync));
-        status->f_auth_info =
-            Some(rstd::into<WireBox<p_qcm::p_msg::p_model::M_AuthInfo>>(rstd::move(entry.common.auth)));
+        status->f_auth_info   = Some(
+            rstd::into<WireBox<p_qcm::p_msg::p_model::M_AuthInfo>>(rstd::move(entry.common.auth)));
         status->f_epoch = entry.check.epoch;
         if (auto group = grouped_libraries.remove(provider_id))
             for (auto& library : *group)

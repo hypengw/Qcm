@@ -16,12 +16,12 @@ namespace wire = qcm::protocol::wire;
 export namespace qcm::vui_ui
 {
 struct BackendHomeProvider {
-    i64                      id {};
-    u64                      epoch {};
-    HomeCardList             for_you { store_allocator() };
+    i64                              id {};
+    u64                              epoch {};
+    HomeCardList                     for_you { store_allocator() };
     StoreVector<Rc<const HomeRadio>> radios { store_allocator() };
-    SmallStr                 error;
-    StoreVector<SmallStr>    diagnostics { store_allocator() };
+    SmallStr                         error;
+    StoreVector<SmallStr>            diagnostics { store_allocator() };
     StoreVector<Rc<const HomeRadio>> for_you_radios { store_allocator() };
 };
 
@@ -92,9 +92,9 @@ auto project_radio(const model::M_RadioQueue& source) -> Rc<const HomeRadio> {
                                .value = store_text(source_field->f_value.as_str()) };
         field.options.reserve(source_field->f_options.len());
         for (const auto& option : source_field->f_options.as_slice())
-            field.options.push(
-                { store_text(option->f_value.as_str()), store_text(option->f_name.as_str()),
-                  store_text(option->f_description.as_str()) });
+            field.options.push({ store_text(option->f_value.as_str()),
+                                 store_text(option->f_name.as_str()),
+                                 store_text(option->f_description.as_str()) });
         radio.fields.push(rstd::move(field));
     }
     return make_store_rc<HomeRadio>(rstd::move(radio)).to_const();
@@ -107,10 +107,10 @@ void project_card_media(HomeCard& card, MediaKind kind, const auto& item) {
 
 auto project_card(const model::M_ForYouCard& source, BackendHomeProvider& provider) -> HomeCard {
     using CoverKind = model::E_CardCoverKind;
-    HomeCard card { .key           = store_format("{}:{}", provider.id, source.f_entry_key.as_str()),
-                    .title         = store_text(source.f_title.as_str()),
-                    .badge         = store_text(source.f_badge.as_str()),
-                    .primary       = card_action(source.f_primary_action),
+    HomeCard card { .key     = store_format("{}:{}", provider.id, source.f_entry_key.as_str()),
+                    .title   = store_text(source.f_title.as_str()),
+                    .badge   = store_text(source.f_badge.as_str()),
+                    .primary = card_action(source.f_primary_action),
                     .dynamic_cover = source.f_cover_kind ==
                                      i32(int(CoverKind::v_CARD_COVER_KIND_RADIO_CURRENT)) };
     if (source.f_cover) card.cover = cover_key(**source.f_cover);
@@ -154,8 +154,7 @@ auto queue_id(i64 id) -> Option<WireBox<QueueId>> {
     return Some(rstd::move(boxed));
 }
 
-void write_configuration(auto& map,
-                         const HomeRadioValues& values) {
+void write_configuration(auto& map, const HomeRadioValues& values) {
     if (! values) return;
     for (const auto& value : values->as_slice())
         (void)map.insert(wire_text(value.key.as_str()), wire_text(value.value.as_str()));
@@ -193,7 +192,7 @@ export auto project_home_recommendations(const wire::M_QcmMessage& message)
     const auto& payload = message.o_payload;
     if (! payload || ! payload->is_get_home_recommendations_rsp())
         return Err(home_response_error(message, "GetHomeRecommendationsRsp"_str));
-    const auto&              response = *payload->as_get_home_recommendations_rsp();
+    const auto&                      response = *payload->as_get_home_recommendations_rsp();
     StoreVector<BackendHomeProvider> providers { store_allocator() };
     providers.reserve(response.f_providers.len());
     for (const auto& source : response.f_providers.as_slice()) {
@@ -309,8 +308,8 @@ export auto project_home_recommended_mixes(const wire::M_QcmMessage& message,
 
 export auto home_radio_queue_request(i64 id, ref<str> name, const HomeRadioValues& values,
                                      HomeRadioReason reason) -> wire::M_PlayerQueueReq {
-    using Action = wire::E_PlayerQueueAction;
-    auto request = make_wire_message<wire::M_PlayerQueueReq>();
+    using Action             = wire::E_PlayerQueueAction;
+    auto request             = make_wire_message<wire::M_PlayerQueueReq>();
     request.f_action         = i32(int(Action::v_PLAYER_QUEUE_ACTION_RADIO));
     request.f_play           = true;
     request.f_name           = wire_text(name);

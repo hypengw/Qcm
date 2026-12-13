@@ -25,11 +25,11 @@ struct AlbumPageItem {
 
 struct AlbumPage {
     StoreVector<AlbumPageItem> items { store_allocator() };
-    bool               has_more {};
+    bool                       has_more {};
 };
 
 struct BackendAlbumDetail {
-    AlbumDetailData detail;
+    AlbumDetailData  detail;
     StoreVector<i64> song_ids { store_allocator() };
 };
 
@@ -84,18 +84,15 @@ auto album_summary(i64 id, const auto& album, const BackendEntities::Read& entit
              date ? Some(i32(date->year())) : None() };
 }
 
-auto artist_credits(const BackendEntities::Read&                    entities,
+auto artist_credits(const BackendEntities::Read&                entities,
                     const rstd::rc::Rc<const StoreVector<i64>>& ids, MediaKind kind) -> BrowseRows {
     if (! ids || ids->is_empty()) return {};
     auto rows = make_store_rc<BrowseRowList>(store_allocator());
     for (auto id : ids->as_slice()) {
         const auto artist = entities.artist(id);
         const bool named  = artist && artist->name.value && ! artist->name.value->is_empty();
-        rows.get()->push({ { kind, id },
-                           named ? artist->name.value->clone() : SmallStr(),
-                           {},
-                           {},
-                           ! named });
+        rows.get()->push(
+            { { kind, id }, named ? artist->name.value->clone() : SmallStr(), {}, {}, ! named });
     }
     return rows.to_const();
 }
@@ -150,7 +147,8 @@ auto project_album_detail(const wire::M_QcmMessage& message, const BackendEntiti
     const auto album    = entities.album(album_id);
     if (! album || ! album->name.value)
         return Err(ClientMessage {
-            unavailable, rstd::format("GetAlbumRsp: album {} is missing or incomplete", album_id) });
+            unavailable,
+            rstd::format("GetAlbumRsp: album {} is missing or incomplete", album_id) });
 
     const auto  date = published_date(album->publish_time.value);
     AlbumDetail detail {
@@ -162,10 +160,10 @@ auto project_album_detail(const wire::M_QcmMessage& message, const BackendEntiti
     };
     if (album->description.value) detail.description = album->description.value->clone();
 
-    BackendAlbumDetail  projection;
-    auto occurrences = StoreMap<i64, usize>::make_in(store_allocator());
-    auto discs = StoreMap<i32, usize>::make_in(store_allocator());
-    usize               skipped;
+    BackendAlbumDetail projection;
+    auto               occurrences = StoreMap<i64, usize>::make_in(store_allocator());
+    auto               discs       = StoreMap<i32, usize>::make_in(store_allocator());
+    usize              skipped;
     for (auto id : (*rsp.f_song_ids)->f_values.as_slice()) {
         if (id <= i64()) {
             ++skipped;

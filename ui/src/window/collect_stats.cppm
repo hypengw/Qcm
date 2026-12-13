@@ -12,58 +12,82 @@ export namespace qcm::vui_ui
 {
 class WindowCompositionStats {
     Option<vui::compose::StatisticsSession> session_;
-    rstd::time::Instant since_ = rstd::time::Instant::now();
+    rstd::time::Instant                     since_ = rstd::time::Instant::now();
 
     static auto source_text(const char* value) -> ref<str> {
         return value ? rstd::ffi::CStr::from_ptr(value).to_str().unwrap_or(""_str) : ""_str;
     }
 
     void print(ref<str> sample) const {
-        const auto snapshot = session_->snapshot();
+        const auto  snapshot     = session_->snapshot();
         const auto& transactions = snapshot.transactions;
-        rstd::io::eprintln(
-            "Qcm Vui compose_statistics {} cumulative transactions_started={} transactions_committed={} "
-            "transactions_failed={} omitted_sites={}",
-            sample, transactions.started, transactions.committed, transactions.failed, snapshot.omitted_sites);
+        rstd::io::eprintln("Qcm Vui compose_statistics {} cumulative transactions_started={} "
+                           "transactions_committed={} "
+                           "transactions_failed={} omitted_sites={}",
+                           sample,
+                           transactions.started,
+                           transactions.committed,
+                           transactions.failed,
+                           snapshot.omitted_sites);
         for (const auto& row : snapshot.scopes) {
-            const auto name = source_text(row.name);
+            const auto  name   = source_text(row.name);
             const auto& source = row.source;
             rstd::io::eprintln(
                 "Qcm Vui compose_statistics {} scope name={} source={}:{}:{} visited={} skipped={} "
                 "executed={} speculative={}",
-                sample, name.is_empty() ? source_text(source.function_name()) : name,
-                source_text(source.file_name()), source.line(), source.column(), row.visited, row.skipped,
-                row.executed, row.speculative);
+                sample,
+                name.is_empty() ? source_text(source.function_name()) : name,
+                source_text(source.file_name()),
+                source.line(),
+                source.column(),
+                row.visited,
+                row.skipped,
+                row.executed,
+                row.speculative);
         }
         for (const auto& row : snapshot.lazy_content) {
             const auto& source = row.source;
-            rstd::io::eprintln(
-                "Qcm Vui compose_statistics {} provider source={}:{}:{} speculative={} created={} reused={}",
-                sample, source_text(source.file_name()), source.line(), source.column(), row.speculative,
-                row.created, row.reused);
+            rstd::io::eprintln("Qcm Vui compose_statistics {} provider source={}:{}:{} "
+                               "speculative={} created={} reused={}",
+                               sample,
+                               source_text(source.file_name()),
+                               source.line(),
+                               source.column(),
+                               row.speculative,
+                               row.created,
+                               row.reused);
         }
         for (const auto& row : snapshot.lazy) {
             const auto& source = row.source;
-            rstd::io::eprintln(
-                "Qcm Vui compose_statistics {} lazy cause={} source={}:{}:{} function={} requested={} "
-                "replaced={} committed={} reconciled={} skipped={}",
-                sample, static_cast<unsigned>(row.cause), source_text(source.file_name()), source.line(),
-                source.column(), source_text(source.function_name()), row.requested, row.replaced,
-                row.committed, row.reconciled, row.skipped);
+            rstd::io::eprintln("Qcm Vui compose_statistics {} lazy cause={} source={}:{}:{} "
+                               "function={} requested={} "
+                               "replaced={} committed={} reconciled={} skipped={}",
+                               sample,
+                               static_cast<unsigned>(row.cause),
+                               source_text(source.file_name()),
+                               source.line(),
+                               source.column(),
+                               source_text(source.function_name()),
+                               row.requested,
+                               row.replaced,
+                               row.committed,
+                               row.reconciled,
+                               row.skipped);
         }
     }
 
 public:
     explicit WindowCompositionStats(vui::compose::Composition& composition) {
         const auto flag = rstd::env::var("QCM_VUI_COMPOSE_STATISTICS"_str);
-        if (!flag || flag->as_str() != "1"_str) return;
+        if (! flag || flag->as_str() != "1"_str) return;
         session_ = composition.start_statistics();
-        if (!session_)
-            rstd::io::eprintln("Qcm Vui compose_statistics unavailable; check the vui/compose-statistics feature");
+        if (! session_)
+            rstd::io::eprintln(
+                "Qcm Vui compose_statistics unavailable; check the vui/compose-statistics feature");
     }
 
     void observe() {
-        if (!session_) return;
+        if (! session_) return;
         const auto now = rstd::time::Instant::now();
         if (now - since_ < rstd::time::Duration::from_secs(u64(1))) return;
         since_ = now;
@@ -71,7 +95,7 @@ public:
     }
 
     void finish() {
-        if (!session_) return;
+        if (! session_) return;
         print("exit"_str);
         session_->stop();
         session_ = None();
@@ -108,20 +132,19 @@ class WindowCollectStats {
     }
 
     static auto sample_name(Sample key) -> ref<str> {
-        static constexpr ref<str> names[] { "same_visible_position_changed"_str,
-                                            "visible_items_changed"_str,
-                                            "other_no_current_layout"_str,
-                                            "other_first_layout"_str,
-                                            "other_no_visible_position_change"_str,
-                                            "other_frame_unattributed"_str };
+        static constexpr ref<str> names[] {
+            "same_visible_position_changed"_str,    "visible_items_changed"_str,
+            "other_no_current_layout"_str,          "other_first_layout"_str,
+            "other_no_visible_position_change"_str, "other_frame_unattributed"_str
+        };
         static_assert(sizeof(names) / sizeof(names[0]) == SampleCount);
         return names[key];
     }
 
     struct Summary {
         struct Count {
-            vui::Serial advances {}, full_collect {};
-            vui::SceneBuildStats scene;
+            vui::Serial           advances {}, full_collect {};
+            vui::SceneBuildStats  scene;
             vui::ContentScanStats content;
 
             void add(const vui::AdvanceResult& result) {
@@ -173,10 +196,19 @@ class WindowCollectStats {
                     rstd::io::eprintln(
                         "Qcm Vui publish {} home_outer={} scene_checked={} scene_ops={} "
                         "scene_initial={} scene_fallback={} content_checked={} content_lists={} "
-                        "content_ops_scanned={} content_notified={} content_initial={} content_fallback={}",
-                        scope, name, count.scene.checked, count.scene.operations, count.scene.initial_scans,
-                        count.scene.full_fallbacks, count.content.checked, count.content.lists,
-                        count.content.operations, count.content.notified_sources, count.content.initial_scans,
+                        "content_ops_scanned={} content_notified={} content_initial={} "
+                        "content_fallback={}",
+                        scope,
+                        name,
+                        count.scene.checked,
+                        count.scene.operations,
+                        count.scene.initial_scans,
+                        count.scene.full_fallbacks,
+                        count.content.checked,
+                        count.content.lists,
+                        count.content.operations,
+                        count.content.notified_sources,
+                        count.content.initial_scans,
                         count.content.full_fallbacks);
             };
             for (unsigned i {}; i < SampleCount; ++i) row(Sample(i), sample_name(Sample(i)));
@@ -187,21 +219,26 @@ class WindowCollectStats {
         vui::Serial submitted {}, queued {}, rejected {}, skipped {}, gpu_complete {};
         vui::Serial feedback_presented {}, feedback_unavailable {}, feedback_without_timestamp {};
         vui::Serial presentation_gaps {}, total_gap_ns {}, longest_gap_ns {};
-        vui::Serial render_samples {}, path_mesh_hits {}, path_mesh_builds {}, path_mesh_vertices {};
+        vui::Serial render_samples {}, path_mesh_hits {}, path_mesh_builds {},
+            path_mesh_vertices {};
         vui::Serial peak_path_mesh_cache_bytes {};
-        vui::Serial graph_scratch_samples {}, peak_graph_scratch_used {}, peak_graph_scratch_reserved {};
+        vui::Serial graph_scratch_samples {}, peak_graph_scratch_used {},
+            peak_graph_scratch_reserved {};
         vui::Serial image_prepare_visits {}, image_bindings {}, resolved_items {};
-        vui::Serial retained_resolve_hits {}, retained_cull_hits {}, retained_resolve_items {}, retained_cull_items {};
-        vui::Serial pipeline_bind_attempts {}, pipeline_binds_issued {}, pipeline_binds_redundant {},
-            descriptor_bind_attempts {}, descriptor_binds_issued {}, descriptor_binds_redundant {},
-            scissor_set_attempts {}, scissor_sets_issued {}, scissor_sets_redundant {},
-            descriptor_pool_creates {}, descriptor_set_allocations {}, descriptor_update_calls {},
-            descriptor_writes {}, descriptor_cache_hits {}, unmatched_render_samples {};
+        vui::Serial retained_resolve_hits {}, retained_cull_hits {}, retained_resolve_items {},
+            retained_cull_items {};
+        vui::Serial pipeline_bind_attempts {}, pipeline_binds_issued {},
+            pipeline_binds_redundant {}, descriptor_bind_attempts {}, descriptor_binds_issued {},
+            descriptor_binds_redundant {}, scissor_set_attempts {}, scissor_sets_issued {},
+            scissor_sets_redundant {}, descriptor_pool_creates {}, descriptor_set_allocations {},
+            descriptor_update_calls {}, descriptor_writes {}, descriptor_cache_hits {},
+            unmatched_render_samples {};
         vui::CpuTiming prepare, resolve, visibility, record, graph_shape, graph_compile, graph_bind,
-            graph_instantiate, path_prepare, instance_data, path_upload, draw_prepare, descriptor_prepare;
-        vui::Serial backend_wakes {}, backend_events {}, backend_empty_updates {}, backend_state_batches {},
-            backend_position_batches {}, backend_playback_batches {}, backend_auth_changes {},
-            backend_with_visual_opportunity {};
+            graph_instantiate, path_prepare, instance_data, path_upload, draw_prepare,
+            descriptor_prepare;
+        vui::Serial backend_wakes {}, backend_events {}, backend_empty_updates {},
+            backend_state_batches {}, backend_position_batches {}, backend_playback_batches {},
+            backend_auth_changes {}, backend_with_visual_opportunity {};
         struct Group {
             vui::Serial advances {}, paint_only {}, events {}, without_input {}, frame_needed {},
                 no_input_no_frame {}, dropped {};
@@ -237,7 +274,7 @@ class WindowCollectStats {
             case FrameEventType::PresentationComplete:
                 if (event.presentation == PresentationFeedback::Presented) {
                     ++feedback_presented;
-                    feedback_without_timestamp += !event.presented_ns;
+                    feedback_without_timestamp += ! event.presented_ns;
                 } else {
                     ++feedback_unavailable;
                 }
@@ -258,9 +295,11 @@ class WindowCollectStats {
             path_mesh_hits += draws.path_mesh_hits;
             path_mesh_builds += draws.path_mesh_builds;
             path_mesh_vertices += draws.path_mesh_vertices;
-            peak_path_mesh_cache_bytes = rstd::cmp::max(peak_path_mesh_cache_bytes, draws.path_mesh_cache_bytes);
+            peak_path_mesh_cache_bytes =
+                rstd::cmp::max(peak_path_mesh_cache_bytes, draws.path_mesh_cache_bytes);
             graph_scratch_samples += draws.graph_scratch_reserved_bytes != 0;
-            peak_graph_scratch_used = rstd::cmp::max(peak_graph_scratch_used, draws.graph_scratch_used_bytes);
+            peak_graph_scratch_used =
+                rstd::cmp::max(peak_graph_scratch_used, draws.graph_scratch_used_bytes);
             peak_graph_scratch_reserved =
                 rstd::cmp::max(peak_graph_scratch_reserved, draws.graph_scratch_reserved_bytes);
             image_prepare_visits += draws.image_prepare_visits;
@@ -302,65 +341,118 @@ class WindowCollectStats {
 
         void print(ref<str> scope) const {
             if (backend_wakes)
-                rstd::io::eprintln("Qcm Vui bench {} backend wakes={} events={} empty_updates={} "
-                                   "state_batches={} position_batches={} playback_batches={} auth_changes={} "
-                                   "with_visual_opportunity={}",
-                                   scope, backend_wakes, backend_events, backend_empty_updates,
-                                   backend_state_batches, backend_position_batches, backend_playback_batches,
-                                   backend_auth_changes, backend_with_visual_opportunity);
-            rstd::io::eprintln("Qcm Vui bench {} render submitted={} queued={} rejected={} skipped={} gpu_complete={}",
+                rstd::io::eprintln(
+                    "Qcm Vui bench {} backend wakes={} events={} empty_updates={} "
+                    "state_batches={} position_batches={} playback_batches={} auth_changes={} "
+                    "with_visual_opportunity={}",
+                    scope,
+                    backend_wakes,
+                    backend_events,
+                    backend_empty_updates,
+                    backend_state_batches,
+                    backend_position_batches,
+                    backend_playback_batches,
+                    backend_auth_changes,
+                    backend_with_visual_opportunity);
+            rstd::io::eprintln("Qcm Vui bench {} render submitted={} queued={} rejected={} "
+                               "skipped={} gpu_complete={}",
                                scope,
                                submitted,
                                queued,
                                rejected,
                                skipped,
                                gpu_complete);
-            rstd::io::eprintln("Qcm Vui bench {} presentation feedback_presented={} feedback_unavailable={} "
-                               "feedback_without_timestamp={} gaps={} total_gap_ns={} longest_gap_ns={}",
-                               scope, feedback_presented, feedback_unavailable, feedback_without_timestamp,
-                               presentation_gaps, total_gap_ns, longest_gap_ns);
+            rstd::io::eprintln(
+                "Qcm Vui bench {} presentation feedback_presented={} feedback_unavailable={} "
+                "feedback_without_timestamp={} gaps={} total_gap_ns={} longest_gap_ns={}",
+                scope,
+                feedback_presented,
+                feedback_unavailable,
+                feedback_without_timestamp,
+                presentation_gaps,
+                total_gap_ns,
+                longest_gap_ns);
             if (render_samples)
                 rstd::io::eprintln(
-                    "Qcm Vui bench {} sampled_renderer frames={} resolved={} path_mesh_hits={} path_mesh_builds={} "
+                    "Qcm Vui bench {} sampled_renderer frames={} resolved={} path_mesh_hits={} "
+                    "path_mesh_builds={} "
                     "path_mesh_vertices={} peak_path_mesh_cache_bytes={} "
-                    "image_prepare_visits={} image_bindings={} timed_prepare={} prepare_ns={} resolve_ns={} "
+                    "image_prepare_visits={} image_bindings={} timed_prepare={} prepare_ns={} "
+                    "resolve_ns={} "
                     "visibility_ns={} record_ns={} retained_resolve_hits={} retained_cull_hits={} "
                     "retained_resolve_items={} retained_cull_items={}",
-                    scope, render_samples, resolved_items, path_mesh_hits, path_mesh_builds,
-                    path_mesh_vertices, peak_path_mesh_cache_bytes, image_prepare_visits,
-                    image_bindings, prepare.calls, prepare.nanoseconds, resolve.nanoseconds, visibility.nanoseconds,
-                    record.nanoseconds, retained_resolve_hits, retained_cull_hits, retained_resolve_items,
+                    scope,
+                    render_samples,
+                    resolved_items,
+                    path_mesh_hits,
+                    path_mesh_builds,
+                    path_mesh_vertices,
+                    peak_path_mesh_cache_bytes,
+                    image_prepare_visits,
+                    image_bindings,
+                    prepare.calls,
+                    prepare.nanoseconds,
+                    resolve.nanoseconds,
+                    visibility.nanoseconds,
+                    record.nanoseconds,
+                    retained_resolve_hits,
+                    retained_cull_hits,
+                    retained_resolve_items,
                     retained_cull_items);
             if (graph_scratch_samples)
                 rstd::io::eprintln("Qcm Vui bench {} graph_scratch frames={} peak_used_bytes={} "
                                    "peak_reserved_bytes={}",
-                                   scope, graph_scratch_samples, peak_graph_scratch_used,
+                                   scope,
+                                   graph_scratch_samples,
+                                   peak_graph_scratch_used,
                                    peak_graph_scratch_reserved);
             if (render_samples || unmatched_render_samples)
                 rstd::io::eprintln(
                     "Qcm Vui bench {} recorded_state frames={} unmatched_samples={} "
                     "pipeline_attempts={} pipeline_issued={} pipeline_redundant={} "
                     "descriptor_attempts={} descriptor_issued={} descriptor_redundant={} "
-                    "scissor_attempts={} scissor_issued={} scissor_redundant={} pools={} allocations={} "
+                    "scissor_attempts={} scissor_issued={} scissor_redundant={} pools={} "
+                    "allocations={} "
                     "descriptor_updates={} descriptor_writes={} descriptor_cache_hits={}",
-                    scope, render_samples, unmatched_render_samples,
-                    pipeline_bind_attempts, pipeline_binds_issued, pipeline_binds_redundant,
-                    descriptor_bind_attempts, descriptor_binds_issued, descriptor_binds_redundant,
-                    scissor_set_attempts, scissor_sets_issued, scissor_sets_redundant,
-                    descriptor_pool_creates, descriptor_set_allocations, descriptor_update_calls,
-                    descriptor_writes, descriptor_cache_hits);
+                    scope,
+                    render_samples,
+                    unmatched_render_samples,
+                    pipeline_bind_attempts,
+                    pipeline_binds_issued,
+                    pipeline_binds_redundant,
+                    descriptor_bind_attempts,
+                    descriptor_binds_issued,
+                    descriptor_binds_redundant,
+                    scissor_set_attempts,
+                    scissor_sets_issued,
+                    scissor_sets_redundant,
+                    descriptor_pool_creates,
+                    descriptor_set_allocations,
+                    descriptor_update_calls,
+                    descriptor_writes,
+                    descriptor_cache_hits);
             if (graph_instantiate.calls)
                 rstd::io::eprintln(
-                    "Qcm Vui bench {} graph_prepare frames={} shape_ns={} compile_calls={} compile_ns={} "
+                    "Qcm Vui bench {} graph_prepare frames={} shape_ns={} compile_calls={} "
+                    "compile_ns={} "
                     "bind_ns={} instantiate_ns={} draw_prepare_ns={} descriptor_prepare_ns={}",
-                    scope, graph_instantiate.calls, graph_shape.nanoseconds, graph_compile.calls,
-                    graph_compile.nanoseconds, graph_bind.nanoseconds, graph_instantiate.nanoseconds,
-                    draw_prepare.nanoseconds, descriptor_prepare.nanoseconds);
+                    scope,
+                    graph_instantiate.calls,
+                    graph_shape.nanoseconds,
+                    graph_compile.calls,
+                    graph_compile.nanoseconds,
+                    graph_bind.nanoseconds,
+                    graph_instantiate.nanoseconds,
+                    draw_prepare.nanoseconds,
+                    descriptor_prepare.nanoseconds);
             if (prepare.calls)
-                rstd::io::eprintln(
-                    "Qcm Vui bench {} draw_data frames={} path_prepare_ns={} instance_data_ns={} path_upload_ns={}",
-                    scope, prepare.calls, path_prepare.nanoseconds, instance_data.nanoseconds,
-                    path_upload.nanoseconds);
+                rstd::io::eprintln("Qcm Vui bench {} draw_data frames={} path_prepare_ns={} "
+                                   "instance_data_ns={} path_upload_ns={}",
+                                   scope,
+                                   prepare.calls,
+                                   path_prepare.nanoseconds,
+                                   instance_data.nanoseconds,
+                                   path_upload.nanoseconds);
             for (unsigned k {}; k < SampleCount; ++k) {
                 const auto& group = samples[k];
                 if (! group.advances) continue;
@@ -421,8 +513,8 @@ class WindowCollectStats {
         }
     };
     struct Bench {
-        vui::UiWorkProbes* probes {};
-        WorkSummary        interval {}, run {};
+        vui::UiWorkProbes*  probes {};
+        WorkSummary         interval {}, run {};
         Option<vui::Serial> last_present_ns;
         vui::Serial         present_generation {};
         struct PositionWake {
@@ -451,7 +543,7 @@ class WindowCollectStats {
                 event.presented_ns && event.frame->surface_generation >= present_generation) {
                 if (present_generation != event.frame->surface_generation) {
                     present_generation = event.frame->surface_generation;
-                    last_present_ns = None();
+                    last_present_ns    = None();
                 }
                 if (! last_present_ns || *event.presented_ns > *last_present_ns) {
                     if (last_present_ns) gap = Some(*event.presented_ns - *last_present_ns);
@@ -465,7 +557,7 @@ class WindowCollectStats {
     struct DamageSummary {
         struct Reason {
             vui::FrameDamageReason code;
-            vui::Serial count;
+            vui::Serial            count;
         };
         struct Count {
             vui::Serial empty {}, partial {}, full {}, hinted {}, damaged_px {}, surface_px {};
@@ -481,7 +573,8 @@ class WindowCollectStats {
             case vui::FrameDamageKind::Full: ++count.full; break;
             }
             count.hinted += damage.hinted;
-            count.damaged_px += vui::Serial(damage.pixels.extent.width) * damage.pixels.extent.height;
+            count.damaged_px +=
+                vui::Serial(damage.pixels.extent.width) * damage.pixels.extent.height;
             count.surface_px += vui::Serial(damage.extent.width) * damage.extent.height;
             if (damage.kind != vui::FrameDamageKind::Full) return;
             for (auto& reason : count.reasons) {
@@ -499,11 +592,19 @@ class WindowCollectStats {
                 rstd::io::eprintln(
                     "Qcm Vui damage {} home_outer={} empty={} partial={} full={} hinted={} "
                     "damaged_px={} surface_px={}",
-                    scope, sample_name(Sample(i)), count.empty, count.partial, count.full, count.hinted,
-                    count.damaged_px, count.surface_px);
+                    scope,
+                    sample_name(Sample(i)),
+                    count.empty,
+                    count.partial,
+                    count.full,
+                    count.hinted,
+                    count.damaged_px,
+                    count.surface_px);
                 for (const auto& reason : count.reasons)
                     rstd::io::eprintln("Qcm Vui damage {} home_outer={} full_reason={} frames={}",
-                                       scope, sample_name(Sample(i)), vui::damage_reason_label(reason.code),
+                                       scope,
+                                       sample_name(Sample(i)),
+                                       vui::damage_reason_label(reason.code),
                                        reason.count);
             }
         }
@@ -512,10 +613,10 @@ class WindowCollectStats {
         static constexpr vui::Serial capacity = 128;
         struct Entry {
             vui::Serial revision {};
-            Sample sample { Unattributed };
+            Sample      sample { Unattributed };
         };
         Entry keys[capacity] {};
-        void observe(vui::Serial revision, Sample sample) {
+        void  observe(vui::Serial revision, Sample sample) {
             keys[revision % capacity] = Entry { revision, sample };
         }
         auto get(vui::Serial revision, bool consume) -> Sample {
@@ -532,7 +633,7 @@ class WindowCollectStats {
     struct PlanningSummary {
         struct Count {
             vui::FramePlanningStats work;
-            vui::Serial frames {}, reused {};
+            vui::Serial             frames {}, reused {};
         };
         Count samples[SampleCount] {};
 
@@ -588,56 +689,60 @@ class WindowCollectStats {
     struct PlanningStats {
         PlanningSummary interval, run;
     };
-    Option<Box<Bench>>  bench_;
-    Option<Box<FrameSamples>> frame_samples_;
-    Option<Box<DamageStats>> damage_;
-    Option<Box<PlanningStats>> planning_;
+    Option<Box<Bench>>                bench_;
+    Option<Box<FrameSamples>>         frame_samples_;
+    Option<Box<DamageStats>>          damage_;
+    Option<Box<PlanningStats>>        planning_;
     Option<Box<WindowRecomposeStats>> recompose_;
-    vui::UiCollectTrace *trace_ {};
-    vui::FullCollectBatch trace_batch_;
-    bool summaries_ {};
-    vui::Serial trace_lines_ {}, trace_dropped_ {}, advances_ {};
-    Option<Layout>      previous_;
-    Summary             interval_, run_;
-    rstd::time::Instant since_ = rstd::time::Instant::now();
+    vui::UiCollectTrace*              trace_ {};
+    vui::FullCollectBatch             trace_batch_;
+    bool                              summaries_ {};
+    vui::Serial                       trace_lines_ {}, trace_dropped_ {}, advances_ {};
+    Option<Layout>                    previous_;
+    Summary                           interval_, run_;
+    rstd::time::Instant               since_ = rstd::time::Instant::now();
 
     void trace_sample(Sample sample) {
-        if (!trace_) return;
+        if (! trace_) return;
         trace_->drain_into(trace_batch_);
         trace_dropped_ += trace_batch_.dropped;
-        for (const auto &e : trace_batch_.samples) {
+        for (const auto& e : trace_batch_.samples) {
             if (trace_lines_ >= 64) {
                 ++trace_dropped_;
                 continue;
             }
             ++trace_lines_;
-            rstd::io::eprintln("Qcm Vui collect_trace advance={} home_outer={} {}", advances_, sample_name(sample), e);
+            rstd::io::eprintln("Qcm Vui collect_trace advance={} home_outer={} {}",
+                               advances_,
+                               sample_name(sample),
+                               e);
         }
     }
     void trace_overflow() const {
-        if (trace_dropped_)
-            rstd::io::eprintln("Qcm Vui collect_trace omitted={}", trace_dropped_);
+        if (trace_dropped_) rstd::io::eprintln("Qcm Vui collect_trace omitted={}", trace_dropped_);
     }
 
 public:
     static auto from_env(vui::UiSession& session, bool damage) -> Option<WindowCollectStats> {
-        const auto flag    = rstd::env::var("QCM_VUI_COLLECT_STATS"_str);
-        const auto bench   = rstd::env::var("QCM_VUI_BENCH"_str);
-        const auto trace   = rstd::env::var("QCM_VUI_COLLECT_TRACE"_str);
-        const auto source  = rstd::env::var("QCM_VUI_RECOMPOSE_TRACE"_str);
-        const auto plan    = rstd::env::var("QCM_VUI_FRAME_PLAN_STATS"_str);
-        const bool profile = bench && bench->as_str() == "1"_str;
-        const bool frames  = bench && bench->as_str() == "frames"_str;
-        const bool details = trace && trace->as_str() == "1"_str;
+        const auto flag      = rstd::env::var("QCM_VUI_COLLECT_STATS"_str);
+        const auto bench     = rstd::env::var("QCM_VUI_BENCH"_str);
+        const auto trace     = rstd::env::var("QCM_VUI_COLLECT_TRACE"_str);
+        const auto source    = rstd::env::var("QCM_VUI_RECOMPOSE_TRACE"_str);
+        const auto plan      = rstd::env::var("QCM_VUI_FRAME_PLAN_STATS"_str);
+        const bool profile   = bench && bench->as_str() == "1"_str;
+        const bool frames    = bench && bench->as_str() == "frames"_str;
+        const bool details   = trace && trace->as_str() == "1"_str;
         const bool summaries = profile || (flag && flag->as_str() == "1"_str);
         const bool recompose = source && source->as_str() == "1"_str;
-        const bool planning = plan && plan->as_str() == "1"_str;
-        if (!summaries && !details && !damage && !recompose && !planning && !frames) return None();
+        const bool planning  = plan && plan->as_str() == "1"_str;
+        if (! summaries && ! details && ! damage && ! recompose && ! planning && ! frames)
+            return None();
         WindowCollectStats stats;
         stats.summaries_ = summaries;
         if (details) stats.trace_ = &session.document().enable_collect_trace();
         if (profile || frames)
-            stats.bench_ = Some(Box<Bench>::make(Bench { profile ? &session.enable_work_probes() : nullptr }));
+            stats.bench_ =
+                Some(Box<Bench>::make(Bench { profile ? &session.enable_work_probes() : nullptr }));
         if (damage) stats.damage_ = Some(Box<DamageStats>::make());
         if (planning) {
             session.enable_frame_planner_timings();
@@ -665,7 +770,7 @@ public:
                                 packets > usize(1) || playback_changed || provider_changed ||
                                     auth_changed,
                                 events.frame_opportunity && *events.frame_opportunity != 0 };
-        auto add = [&](WorkSummary& summary) {
+        auto add            = [&](WorkSummary& summary) {
             ++summary.backend_wakes;
             summary.backend_events += packets.to_primitive();
             summary.backend_empty_updates += packets != usize() && ! state_changed;
@@ -673,20 +778,23 @@ public:
             summary.backend_position_batches += position_changed;
             summary.backend_playback_batches += playback_changed;
             summary.backend_auth_changes += auth_changed;
-            summary.backend_with_visual_opportunity += events.frame_opportunity && *events.frame_opportunity != 0;
+            summary.backend_with_visual_opportunity +=
+                events.frame_opportunity && *events.frame_opportunity != 0;
         };
         add((*bench_)->interval);
         add((*bench_)->run);
     }
 
     auto wants_render_sample(const vui::host::FrameEvent& event) const -> bool {
-        return bench_ && event.type == vui::host::FrameEventType::GpuComplete && event.frame.is_some();
+        return bench_ && event.type == vui::host::FrameEventType::GpuComplete &&
+               event.frame.is_some();
     }
 
-    void render_sample(const vui::host::FrameEvent& event, const vui::host::RenderSnapshot& snapshot) {
-        if (!wants_render_sample(event)) return;
+    void render_sample(const vui::host::FrameEvent&     event,
+                       const vui::host::RenderSnapshot& snapshot) {
+        if (! wants_render_sample(event)) return;
         auto& bench = **bench_;
-        if (!snapshot.draws || snapshot.draws->frame != *event.frame) {
+        if (! snapshot.draws || snapshot.draws->frame != *event.frame) {
             ++bench.interval.unmatched_render_samples;
             ++bench.run.unmatched_render_samples;
             return;
@@ -696,14 +804,15 @@ public:
     }
 
     void frame_event(const vui::host::FrameEvent& event) {
-        if (damage_ && event.type == vui::host::FrameEventType::PresentQueued && event.damage && event.frame) {
-            const auto sample = (*frame_samples_)->get(event.frame->ui_revision, !planning_);
+        if (damage_ && event.type == vui::host::FrameEventType::PresentQueued && event.damage &&
+            event.frame) {
+            const auto sample = (*frame_samples_)->get(event.frame->ui_revision, ! planning_);
             (*damage_)->interval.add(sample, *event.damage);
             (*damage_)->run.add(sample, *event.damage);
         }
         if (planning_ && event.type == vui::host::FrameEventType::GpuComplete && event.view) {
             const auto sample = (*frame_samples_)->get(event.view->identity().ui_revision, true);
-            const auto work = event.view->plan().planning_stats();
+            const auto work   = event.view->plan().planning_stats();
             (*planning_)->interval.add(sample, work);
             (*planning_)->run.add(sample, work);
         }
@@ -718,7 +827,8 @@ public:
             trace_lines_ = trace_dropped_ = 0;
             if (interval_.advances) interval_.print("interval"_str);
             if (bench_) {
-                rstd::io::eprintln("Qcm Vui bench interval elapsed_ns={}", vui::elapsed_nanoseconds(since_));
+                rstd::io::eprintln("Qcm Vui bench interval elapsed_ns={}",
+                                   vui::elapsed_nanoseconds(since_));
                 (*bench_)->interval.print("interval"_str);
                 (*bench_)->interval = {};
             }
@@ -738,8 +848,10 @@ public:
         previous_         = rstd::move(current);
         ++advances_;
         trace_sample(sample);
-        if (recompose_) (*recompose_)->observe(sample_name(sample), composition.drain_recompose_trace());
-        if (frame_samples_ && result.frame_needed) (*frame_samples_)->observe(result.ui_revision, sample);
+        if (recompose_)
+            (*recompose_)->observe(sample_name(sample), composition.drain_recompose_trace());
+        if (frame_samples_ && result.frame_needed)
+            (*frame_samples_)->observe(result.ui_revision, sample);
         if (summaries_) {
             interval_.add(sample, result);
             run_.add(sample, result);

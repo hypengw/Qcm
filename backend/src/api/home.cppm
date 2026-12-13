@@ -14,8 +14,8 @@ import :pagination;
 import :convert;
 export import rstd;
 import qcm.protocol.wire;
-using qcm::protocol::WireBox;
 using qcm::protocol::make_wire_box;
+using qcm::protocol::WireBox;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
@@ -24,7 +24,8 @@ export namespace qcm::backend
 auto home_blocks_response(i32 request_id, Vec<HomeBlock> blocks) -> p_qcm::p_msg::M_QcmMessage {
     auto rsp = make_wire_box<p_qcm::p_msg::M_GetHomeBlocksRsp>();
     for (auto& source : blocks) {
-        rsp->f_blocks.push(rstd::into<WireBox<p_qcm::p_msg::p_model::M_HomeBlock>>(rstd::move(source)));
+        rsp->f_blocks.push(
+            rstd::into<WireBox<p_qcm::p_msg::p_model::M_HomeBlock>>(rstd::move(source)));
     }
     return qcm_message(request_id, rstd::move(rsp));
 }

@@ -3,10 +3,10 @@ import :convert;
 import :model.song;
 import :db.timestamp;
 import qcm.protocol.wire;
-using qcm::protocol::WireVector;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
-using qcm::protocol::make_wire_box;
+using qcm::protocol::WireVector;
 using namespace rstd::prelude;
 
 namespace qcm::backend::conversion_detail
@@ -96,8 +96,9 @@ auto Impl<convert::From<qcm::backend::Album>, WireBox<p_qcm::p_msg::p_entity::M_
     return fields;
 }
 
-auto Impl<convert::From<qcm::backend::Artist>, WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>>::from(
-    qcm::backend::Artist artist) -> WireBox<p_qcm::p_msg::p_entity::M_ArtistFields> {
+auto Impl<convert::From<qcm::backend::Artist>,
+          WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>>::from(qcm::backend::Artist artist)
+    -> WireBox<p_qcm::p_msg::p_entity::M_ArtistFields> {
     using namespace qcm::backend::conversion_detail;
     auto fields           = make_wire_box<::p_qcm::p_msg::p_entity::M_ArtistFields>();
     fields->f_name        = Some(make_wire_text(artist.name));
@@ -230,12 +231,14 @@ auto Impl<convert::From<qcm::backend::Library>, WireBox<p_qcm::p_msg::p_model::M
     result->f_provider_id = Some(rstd::move(provider));
     result->f_name        = make_wire_text(value.name);
     result->f_native_id   = make_wire_text(value.native_id);
-    result->f_edit_time = Some(rstd::into<WireBox<p_google::p_protobuf::M_Timestamp>>(value.edit_time));
+    result->f_edit_time =
+        Some(rstd::into<WireBox<p_google::p_protobuf::M_Timestamp>>(value.edit_time));
     return result;
 }
 
-auto Impl<convert::From<qcm::backend::HomeBlock>, WireBox<p_qcm::p_msg::p_model::M_HomeBlock>>::from(
-    qcm::backend::HomeBlock value) -> WireBox<p_qcm::p_msg::p_model::M_HomeBlock> {
+auto Impl<convert::From<qcm::backend::HomeBlock>,
+          WireBox<p_qcm::p_msg::p_model::M_HomeBlock>>::from(qcm::backend::HomeBlock value)
+    -> WireBox<p_qcm::p_msg::p_model::M_HomeBlock> {
     auto block           = make_wire_box<p_qcm::p_msg::p_model::M_HomeBlock>();
     block->f_native_id   = make_wire_text(value.native_id);
     block->f_title       = make_wire_text(value.title);

@@ -16,8 +16,8 @@ import qcm.protocol.wire;
 import rstd.log;
 import :error_response;
 import :session;
-using qcm::protocol::make_wire_box;
 using alloc::rc::Rc;
+using qcm::protocol::make_wire_box;
 using rstd::async::AbortOnDropHandle;
 using rstd::net::TcpListener;
 using rstd::sync::Arc;
@@ -36,8 +36,8 @@ struct EncodedProcessResponse {
     Bytes bytes;
 };
 static auto encode_websocket_message(const QcmMessage& message) -> Result<Bytes, liproto::Error> {
-    return qcm::protocol::encode_bytes_in(
-        message, backend_memory_allocator(BackendMemoryKind::WebSocket));
+    return qcm::protocol::encode_bytes_in(message,
+                                          backend_memory_allocator(BackendMemoryKind::WebSocket));
 }
 static auto encode_process_response(i32 id, Result<QcmMessage, ProcessError> result) {
     if (result.is_err())
@@ -62,10 +62,9 @@ static auto websocket_response_sink(Arc<SessionSlot> slot) -> ResponseSink {
             rstd_co_try(encode_process_response(id, rstd::move(response)), [](auto error) {
                 return ProcessError::encode(rstd::move(error));
             });
-        rstd_co_try(co_await slot->push(rstd::move(encoded.bytes)),
-                    [](auto error) {
-                        return ProcessError::internal(rstd::move(error));
-                    });
+        rstd_co_try(co_await slot->push(rstd::move(encoded.bytes)), [](auto error) {
+            return ProcessError::internal(rstd::move(error));
+        });
         co_return Ok(empty {});
     });
 }
@@ -75,10 +74,9 @@ static auto websocket_event_sink(Arc<SessionRegistry> sessions) -> EventSink {
             auto encoded = rstd_co_try(encode_websocket_message(message), [](auto error) {
                 return ProcessError::encode(rstd::move(error));
             });
-            rstd_co_try(co_await sessions->broadcast(rstd::move(encoded)),
-                        [](auto error) {
-                            return ProcessError::internal(rstd::move(error));
-                        });
+            rstd_co_try(co_await sessions->broadcast(rstd::move(encoded)), [](auto error) {
+                return ProcessError::internal(rstd::move(error));
+            });
             co_return Ok(empty {});
         });
 }
@@ -92,7 +90,7 @@ static auto qcm_websocket_message(liwebsocketo::Message message, Rc<QcmService> 
             co_return empty {};
         }
         constexpr auto prefix = "Echo: "_str;
-        auto echo = BytesMut::with_capacity_in(
+        auto           echo   = BytesMut::with_capacity_in(
             prefix.len() + text->len(), backend_memory_allocator(BackendMemoryKind::WebSocket));
         echo.extend_from_slice(prefix.as_bytes());
         echo.extend_from_slice(text->as_bytes());
@@ -106,8 +104,7 @@ static auto qcm_websocket_message(liwebsocketo::Message message, Rc<QcmService> 
     if (decoded.is_err()) {
         auto encoded = encode_process_response(
             i32(), Err(ProcessError::decode(rstd::move(decoded).unwrap_err())));
-        if (encoded.is_ok())
-            (void)co_await session_slot->push(rstd::move(encoded->bytes));
+        if (encoded.is_ok()) (void)co_await session_slot->push(rstd::move(encoded->bytes));
         co_return empty {};
     }
     const auto                             request_id = decoded->f_id;
@@ -148,8 +145,7 @@ static auto qcm_websocket_message(liwebsocketo::Message message, Rc<QcmService> 
             protocol->close();
             auto encoded =
                 encode_process_response(request_id, Err(rstd::move(messages).unwrap_err()));
-            if (encoded.is_ok())
-                (void)co_await session_slot->push(rstd::move(encoded->bytes));
+            if (encoded.is_ok()) (void)co_await session_slot->push(rstd::move(encoded->bytes));
             co_return empty {};
         }
         for (auto& initial : *messages) {
@@ -275,9 +271,9 @@ static auto reject_duplicate_ui(liserveto::WebSocket& socket, Arc<SessionRegistr
     if (activated.is_err()) co_return Err(liserveto::BodyError::Io);
     auto response           = make_wire_box<p_qcm::p_msg::M_TestRsp>();
     response->f_ui_accepted = Some(false);
-    auto encoded = rstd_co_try(
-        encode_websocket_message(qcm_message(decoded->f_id, rstd::move(response))),
-        liserveto::BodyError::Protocol);
+    auto encoded =
+        rstd_co_try(encode_websocket_message(qcm_message(decoded->f_id, rstd::move(response))),
+                    liserveto::BodyError::Protocol);
     auto sent = co_await socket.send({ liwebsocketo::Kind::Binary, rstd::move(encoded) });
     if (sent.is_err() || sent->is_err()) co_return Err(liserveto::BodyError::Io);
     (void)co_await socket.close();
@@ -288,16 +284,16 @@ static auto qcm_websocket(liserveto::WebSocket& socket, Rc<QcmService> service,
                           Arc<SessionRegistry> sessions, liserveto::Shutdown shutdown,
                           liserveto::RequestLifetime lifetime)
     -> coro<Result<empty, liserveto::BodyError>> {
-    auto session_slot = rstd_co_try(SessionSlot::make(), liserveto::BodyError::Io);
-    auto stopped      = liserveto::Shutdown::make().unwrap();
+    auto              session_slot = rstd_co_try(SessionSlot::make(), liserveto::BodyError::Io);
+    auto              stopped      = liserveto::Shutdown::make().unwrap();
     WebSocketRequests requests;
     struct Registered {
-        Arc<SessionRegistry>   sessions;
-        Arc<SessionSlot>       slot;
-        WebSocketRequests&     requests;
-        liserveto::WebSocket&  socket;
-        liserveto::Shutdown    stopped;
-        Option<u64>            id;
+        Arc<SessionRegistry>  sessions;
+        Arc<SessionSlot>      slot;
+        WebSocketRequests&    requests;
+        liserveto::WebSocket& socket;
+        liserveto::Shutdown   stopped;
+        Option<u64>           id;
         ~Registered() {
             if (id.is_some()) sessions->remove(*id);
             slot->close();

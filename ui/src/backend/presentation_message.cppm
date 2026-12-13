@@ -43,7 +43,8 @@ struct ClientMessage {
 
     ClientMessage() = default;
     ClientMessage(ClientMessageKind kind): kind(kind) {}
-    ClientMessage(ClientMessageKind kind, ref<str> detail): kind(kind), detail(store_text(detail)) {}
+    ClientMessage(ClientMessageKind kind, ref<str> detail)
+        : kind(kind), detail(store_text(detail)) {}
 
     static auto external(ref<str> detail) -> ClientMessage {
         return { ClientMessageKind::External, detail };

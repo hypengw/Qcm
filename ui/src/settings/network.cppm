@@ -195,9 +195,9 @@ struct LiveNetworkSnapshot {
 };
 
 class LiveNetworkSession {
-    using Route   = LiveNetworkRoute;
-    using Action  = LiveNetworkAction;
-    using Record  = live_network::Record;
+    using Route     = LiveNetworkRoute;
+    using Action    = LiveNetworkAction;
+    using Record    = live_network::Record;
     using Message   = wire::E_MessageType;
     using Payload   = wire::M_QcmMessage::C_o_payload;
     using ErrorKind = LiveNetworkError::Kind;
@@ -238,7 +238,7 @@ class LiveNetworkSession {
             const auto& response = *payload->as_rsp();
             if (! live_network::response_ok(response)) {
                 if (! response.f_message.is_empty())
-                    return { .kind = ErrorKind::Verbatim,
+                    return { .kind   = ErrorKind::Verbatim,
                              .detail = store_text(response.f_message.as_str()) };
                 return { .kind = fallback, .response_code = Some(i32(response.f_code)) };
             }
@@ -257,7 +257,7 @@ class LiveNetworkSession {
     void submit(Request request, Message type, Payload payload, auto&& send) {
         auto sent = send(type, rstd::move(payload));
         if (sent.is_err()) {
-            error_ = { .kind = ErrorKind::Verbatim,
+            error_ = { .kind   = ErrorKind::Verbatim,
                        .detail = store_text(sent.unwrap_err().as_str()) };
         } else if (*sent == i32()) {
             error_ = { .kind = ErrorKind::InvalidRequestSerial };
@@ -270,10 +270,11 @@ class LiveNetworkSession {
 
     void load(auto&& send) {
         ready_ = false;
-        submit(Request::Read,
-               Message::v_GET_NETWORK_SETTINGS_REQ,
-               Payload::make_get_network_settings_req(make_wire_box<wire::M_GetNetworkSettingsReq>()),
-               send);
+        submit(
+            Request::Read,
+            Message::v_GET_NETWORK_SETTINGS_REQ,
+            Payload::make_get_network_settings_req(make_wire_box<wire::M_GetNetworkSettingsReq>()),
+            send);
     }
 
     void reset_draft() {
@@ -588,7 +589,7 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
 
     rows.push(label(l10n::settings::proxies().as_str(), theme, true));
     Vec<cx::Element> items;
-    const auto       count = Index(proxies->len().to_primitive());
+    const auto       count  = Index(proxies->len().to_primitive());
     const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto& proxy = (*proxies)[usize(i)];
@@ -638,7 +639,7 @@ auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapsho
     if (! providers || providers->is_empty())
         return label(l10n::settings::proxy_provider_empty().as_str(), theme);
     Vec<cx::Element> rows;
-    const auto       count = Index(providers->len().to_primitive());
+    const auto       count  = Index(providers->len().to_primitive());
     const auto       colors = settings_item_colors(theme);
     for (Index i {}; i < count; ++i) {
         const auto& provider = (*providers)[usize(i)];
@@ -687,9 +688,9 @@ auto proxy_form(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot p
                 const ProviderKinds& kinds, Dispatch dispatch, const mat::Theme& theme)
     -> cx::Element {
     if (! snapshot->draft) return {};
-    const auto& draft   = *snapshot->draft;
-    const bool  enabled = snapshot->ready && ! snapshot->saving;
-    const auto  stretch = NodeStyleBuilder {}.horizontal(Alignment::Stretch).build();
+    const auto& draft    = *snapshot->draft;
+    const bool  enabled  = snapshot->ready && ! snapshot->saving;
+    const auto  stretch  = NodeStyleBuilder {}.horizontal(Alignment::Stretch).build();
     auto        endpoint = draft.endpoint.is_empty()
                                ? String {}
                                : l10n::settings::proxy_saved_endpoint(draft.endpoint.as_str());
@@ -735,40 +736,38 @@ auto proxy_actions(const LiveNetworkSnapshot& snapshot) -> ProxyActions {
 
 auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> mat::OptionalButtonSlot {
     if (snapshot->route == Route::Network) {
-        return
-            [ready = snapshot->ready, dispatch](const mat::ButtonContentScope&) {
-                return icon_button(l10n::settings::proxy_add_action(),
-                                   icons::add(),
-                                   dispatch,
-                                   Action::BeginAdd,
-                                   ready);
-            };
+        return [ready = snapshot->ready, dispatch](const mat::ButtonContentScope&) {
+            return icon_button(l10n::settings::proxy_add_action(),
+                               icons::add(),
+                               dispatch,
+                               Action::BeginAdd,
+                               ready);
+        };
     }
     if (! snapshot->draft) return {};
-    return
-        [snapshot, dispatch](const mat::ButtonContentScope&) {
-            const auto controls = proxy_actions(*snapshot);
-            auto       buttons  = cx::elements({
-                icon_button(l10n::settings::proxy_reset(),
-                            icons::restart_alt(),
-                            dispatch,
-                            Action::Reset,
-                            controls.reset),
-            });
-            if (snapshot->route == Route::Edit)
-                buttons.push(icon_button(l10n::settings::proxy_delete(),
-                                         icons::icon_delete(),
-                                         dispatch,
-                                         Action::Delete,
-                                         controls.remove));
-            buttons.push(icon_button(l10n::settings::proxy_save(),
-                                     icons::save(),
+    return [snapshot, dispatch](const mat::ButtonContentScope&) {
+        const auto controls = proxy_actions(*snapshot);
+        auto       buttons  = cx::elements({
+            icon_button(l10n::settings::proxy_reset(),
+                        icons::restart_alt(),
+                        dispatch,
+                        Action::Reset,
+                        controls.reset),
+        });
+        if (snapshot->route == Route::Edit)
+            buttons.push(icon_button(l10n::settings::proxy_delete(),
+                                     icons::icon_delete(),
                                      dispatch,
-                                     Action::Save,
-                                     controls.save,
-                                     snapshot->saving));
-            return cx::row(rstd::move(buttons));
-        };
+                                     Action::Delete,
+                                     controls.remove));
+        buttons.push(icon_button(l10n::settings::proxy_save(),
+                                 icons::save(),
+                                 dispatch,
+                                 Action::Save,
+                                 controls.save,
+                                 snapshot->saving));
+        return cx::row(rstd::move(buttons));
+    };
 }
 [[vui::compose]]
 auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot providers,

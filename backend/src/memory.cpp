@@ -35,15 +35,17 @@ auto try_backend_memory_heap() -> Result<SharedHeap, AllocError> {
 }
 
 auto backend_memory_allocator(BackendMemoryKind kind) -> SharedAllocator {
-    return memory_slot(kind).get_or_init([] {
-        const auto heap = try_backend_memory_heap().unwrap();
-        PoolOptions options { .retained_bytes         = usize(),
-                              .size_classes           = PoolSizeClasses::Fine,
-                              .target_blocks_per_slab = usize(16),
-                              .min_slab_bytes         = heap.page_size(),
-                              .slab_granularity       = heap.page_size() };
-        auto pool = heap.try_make_pool(options).unwrap();
-        return SharedAllocator::try_make_in(heap.allocator(), rstd::move(pool)).unwrap();
-    })->clone();
+    return memory_slot(kind)
+        .get_or_init([] {
+            const auto  heap = try_backend_memory_heap().unwrap();
+            PoolOptions options { .retained_bytes         = usize(),
+                                  .size_classes           = PoolSizeClasses::Fine,
+                                  .target_blocks_per_slab = usize(16),
+                                  .min_slab_bytes         = heap.page_size(),
+                                  .slab_granularity       = heap.page_size() };
+            auto        pool = heap.try_make_pool(options).unwrap();
+            return SharedAllocator::try_make_in(heap.allocator(), rstd::move(pool)).unwrap();
+        })
+        ->clone();
 }
 } // namespace qcm::backend

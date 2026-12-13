@@ -19,10 +19,10 @@ import :db.database;
 import :convert;
 import rstd;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
 using qcm::protocol::WireVector;
-using qcm::protocol::make_wire_box;
 using rstd::collections::HashMap;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -97,8 +97,9 @@ struct HomeResolved {
                         ref<qcm::backend::Artist>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Mix, model) {
-                return HomeCard::C_o_target::make_mix(rstd::into<WireBox<p_qcm::p_msg::p_model::M_Mix>>(
-                    ref<qcm::backend::Mix>::from_raw_parts(rstd::addressof(model))));
+                return HomeCard::C_o_target::make_mix(
+                    rstd::into<WireBox<p_qcm::p_msg::p_model::M_Mix>>(
+                        ref<qcm::backend::Mix>::from_raw_parts(rstd::addressof(model))));
             }
             RSTD_CASE(Radio, model) {
                 return HomeCard::C_o_target::make_radio(copy_home_radio(*model));
@@ -231,8 +232,8 @@ auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 
                 tx, provider, entry.presentation.cover.as_Item().item, radios, targets);
             if (cover.is_err()) return Err(rstd::move(cover).unwrap_err());
             if (cover->is_none()) {
-                output.f_diagnostics.push(
-                    make_wire_text(rstd::format("{}: missing cover or metadata", entry.key.as_str())));
+                output.f_diagnostics.push(make_wire_text(
+                    rstd::format("{}: missing cover or metadata", entry.key.as_str())));
                 continue;
             }
             cover_id   = (***cover).id;
@@ -245,10 +246,10 @@ auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 
         card->f_entry_key        = make_wire_text(entry.key);
         const auto& presentation = entry.presentation;
         card->f_title = make_wire_text(presentation.title.is_some() ? presentation.title->as_str()
-                                                                   : resolved.name());
-        card->f_subtitle       = make_wire_text(presentation.subtitle);
-        card->f_badge          = make_wire_text(presentation.badge).unwrap_or(rstd::string::SmallStr {});
-        card->f_style          = presentation.style == HomeCardStyle::Radio ? i32(1) : i32();
+                                                                    : resolved.name());
+        card->f_subtitle = make_wire_text(presentation.subtitle);
+        card->f_badge    = make_wire_text(presentation.badge).unwrap_or(rstd::string::SmallStr {});
+        card->f_style    = presentation.style == HomeCardStyle::Radio ? i32(1) : i32();
         card->f_cover_kind     = presentation.cover.is_RadioCurrent() ? i32(1) : i32();
         auto image             = make_wire_box<p_qcm::p_msg::p_model::M_ImageReference>();
         image->f_type          = i32(static_cast<int>(cover_type));
@@ -379,7 +380,7 @@ auto get_home_recommendations_async(ProviderRuntime& runtime, sqlito::ExecutorHa
             candidate->f_for_you     = {};
             candidate->f_radios      = {};
             candidate->f_diagnostics = {};
-            candidate->f_error       = make_wire_text(rstd::format("{}", rstd::move(error).unwrap_err()));
+            candidate->f_error = make_wire_text(rstd::format("{}", rstd::move(error).unwrap_err()));
         }
         rsp->f_providers.push(rstd::move(candidate));
     }

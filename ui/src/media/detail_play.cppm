@@ -29,29 +29,30 @@ auto show_detail_play(const cx::LazyLayoutInfo& layout) -> bool {
 void observe_detail_play_visibility(cx::LazyState scroll, cx::State<bool> visible) {
     using namespace vui;
     const auto layout = cx::require(scroll.layout_info_value(), cx::state_error);
-    cx::effect({ scroll },
-               [layout,
-                visible](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
-                   auto binding = context.session().state_bindings().watch(
-                       layout,
-                       [visible, previous = None<bool>()](StateUpdateContext&, const cx::LazyLayoutInfo& info)
-                           mutable -> Result<empty, UiError> {
-                           const bool next = show_detail_play(info);
-                           if (previous == Some(bool(next))) return Ok(empty {});
-                           if (visible.set(next).is_err()) return Err(UiError::InvalidValue);
-                           previous = Some(bool(next));
-                           return Ok(empty {});
-                       });
-                   if (binding.is_err()) {
-                       const auto error = binding.unwrap_err();
-                       auto failure = cx::ComposeError(cx::ComposeStage::Effect, error.ui);
-                       failure.state = error.state;
-                       return Err(rstd::move(failure));
-                   }
-                   return Ok(cx::EffectLease([binding = binding.unwrap()]() mutable {
-                       binding.disconnect();
-                   }));
-               });
+    cx::effect(
+        { scroll },
+        [layout, visible](cx::CommittedContext& context) -> cx::ComposeResult<cx::EffectLease> {
+            auto binding = context.session().state_bindings().watch(
+                layout,
+                [visible, previous = None<bool>()](
+                    StateUpdateContext&,
+                    const cx::LazyLayoutInfo& info) mutable -> Result<empty, UiError> {
+                    const bool next = show_detail_play(info);
+                    if (previous == Some(bool(next))) return Ok(empty {});
+                    if (visible.set(next).is_err()) return Err(UiError::InvalidValue);
+                    previous = Some(bool(next));
+                    return Ok(empty {});
+                });
+            if (binding.is_err()) {
+                const auto error   = binding.unwrap_err();
+                auto       failure = cx::ComposeError(cx::ComposeStage::Effect, error.ui);
+                failure.state      = error.state;
+                return Err(rstd::move(failure));
+            }
+            return Ok(cx::EffectLease([binding = binding.unwrap()]() mutable {
+                binding.disconnect();
+            }));
+        });
 }
 } // namespace
 

@@ -43,9 +43,9 @@ auto radio_art(const mat::ListItemScope& scope, Color background) -> cx::Element
 [[vui::compose]]
 auto radio_row(RadioKind kind, RadioCards radio, ActivateRadio activate, bool show_icon)
     -> cx::Element {
-    const bool personal = kind == RadioKind::Personal;
-    const bool enabled  = personal || radio.similar_available;
-    const bool active   = radio.active && *radio.active == kind;
+    const bool                  personal = kind == RadioKind::Personal;
+    const bool                  enabled  = personal || radio.similar_available;
+    const bool                  active   = radio.active && *radio.active == kind;
     mat::SelectableListItemArgs args {
         .headline   = personal ? l10n::browse::personal_radio() : l10n::browse::similar_radio(),
         .supporting = active    ? l10n::browse::active()

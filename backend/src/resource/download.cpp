@@ -275,8 +275,8 @@ auto ResourceCache::fetch_blocks(Arc<Download> target, Version version,
     }
     bool persist = Policy::from_response(response->headers, now(), now()).store;
     if (! persist) rstd_co_try(co_await storage().retire(version.clone()));
-    auto                   buffered = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
-    u64                    cursor = range.start;
+    auto buffered = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
+    u64  cursor   = range.start;
     Vec<tuple<u64, Bytes>> batch;
     usize                  batch_bytes {};
     auto                   last_commit = rstd::time::Instant::now();

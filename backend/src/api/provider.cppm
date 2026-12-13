@@ -12,9 +12,9 @@ import :error;
 import sqlito;
 import rstd;
 import qcm.protocol.wire;
+using alloc::rc::Rc;
 using qcm::protocol::WireBox;
 using qcm::protocol::WireVector;
-using alloc::rc::Rc;
 using rstd::collections::BTreeMap;
 using rstd::sync::Arc;
 using namespace rstd::prelude;
@@ -184,7 +184,8 @@ auto provider_mutation_response(i32 request_id, ProviderMutationOutcome outcome)
 auto load_radio_queues_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
                              SyncCoordinator& coordinator, Vec<i64> providers,
                              ProviderRequestOwnerHandle owner = {})
-    -> rstd::async::coro<Result<WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>>, ProcessError>>;
+    -> rstd::async::coro<
+        Result<WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>>, ProcessError>>;
 auto get_radio_queues_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
                             SyncCoordinator& coordinator, i32 request_id,
                             const p_qcm::p_msg::M_GetRadioQueuesReq& entry,

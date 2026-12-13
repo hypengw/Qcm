@@ -32,11 +32,11 @@ auto project(Rc<const RowList> data, const LibraryCriteria& criteria) -> Rc<cons
         return data;
 
     struct Match {
-        usize  index;
+        usize       index;
         StoreString name;
     };
-    const auto  query = normalized(filter);
-    const auto& input = *data.get();
+    const auto         query = normalized(filter);
+    const auto&        input = *data.get();
     StoreVector<Match> matches { store_allocator() };
     for (usize i; i < input.len(); ++i) {
         auto name = normalized(input[i].title.as_str());

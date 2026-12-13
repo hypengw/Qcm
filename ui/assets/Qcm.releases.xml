@@ -1,4 +1,16 @@
 <releases>
+  <release version="1.5.0" date="2026-12-13">
+    <description>
+      <ul>
+        <li>replace the QML interface with a Vui desktop interface</li>
+        <li>add separate size limits, automatic eviction, and clear actions for music and image caches</li>
+        <li>separate shuffle and playback mode controls and put the volume slider in the playback bar</li>
+        <li>keep radio controls visible while scrolling the queue</li>
+        <li>adapt settings navigation and provider forms to narrow windows</li>
+        <li>show artist photos alongside names on album pages</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.4.1" date="2026-11-19">
     <description>
       <ul>

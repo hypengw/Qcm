@@ -109,13 +109,13 @@ public:
     ~ResourceCache();
     static auto open(rstd::path::PathBuf root, Option<u64> maximum_bytes = None())
         -> coro<ServiceResult<Arc<ResourceCache>>>;
-    auto        usage() const -> coro<ServiceResult<Usage>>;
-    auto        set_maximum(u64 bytes) const -> coro<ServiceResult<empty>>;
-    auto        clear_audio() const -> coro<ServiceResult<empty>>;
-    auto        invalidate(i64 provider) const -> coro<ServiceResult<empty>>;
-    auto        shutdown() const -> coro<ServiceResult<empty>>;
-    auto        delivery(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
-    auto        forward(Response response) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto usage() const -> coro<ServiceResult<Usage>>;
+    auto set_maximum(u64 bytes) const -> coro<ServiceResult<empty>>;
+    auto clear_audio() const -> coro<ServiceResult<empty>>;
+    auto invalidate(i64 provider) const -> coro<ServiceResult<empty>>;
+    auto shutdown() const -> coro<ServiceResult<empty>>;
+    auto delivery(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
+    auto forward(Response response) const -> coro<ServiceResult<ResourceDelivery>>;
     auto object_response(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
     auto authorize_file_client(ref<str> key) const -> ServiceResult<empty>;
     static auto file_lease_response(Option<Arc<ResourceCache>> cache, ref<str> method,

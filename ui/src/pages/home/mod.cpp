@@ -265,7 +265,7 @@ auto home_page(HomePageArgs args) -> cx::Element {
         rstd::cmp::max(vui::Index(1), vui::Index((available + card_gap) / (140 + card_gap)));
     const auto side    = (available + card_gap) / cards - card_gap;
     const auto shelves = remember_home_shelves(home, focus);
-    const auto page = cx::read(page_context).value;
+    const auto page    = cx::read(page_context).value;
     auto       content = cx::remember_lazy_content(
         { cx::by_identity(home),
           width,
@@ -363,9 +363,9 @@ namespace qcm::vui_ui
 namespace
 {
 struct LiveShelfRows {
-    HomeCards            cards;
-    HomeRadios           radios;
-    BrowseRows           media;
+    HomeCards                    cards;
+    HomeRadios                   radios;
+    BrowseRows                   media;
     Rc<const StoreVector<usize>> listed_radios;
 
     auto count() const -> Index {

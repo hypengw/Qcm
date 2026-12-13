@@ -137,8 +137,10 @@ auto HttpClient::make_client(const lifetchto::Engine& engine, const network::Cli
                              bool streaming) -> Result<lifetchto::http::Client, lifetchto::Error> {
     lifetchto::http::TransportOptions transport;
     transport.proxy = policy.proxy();
-    auto backend = rstd_try(lifetchto::http::NativeBackend::make(
-        engine.resources(), rstd::move(transport), backend_memory_allocator(BackendMemoryKind::Http)));
+    auto backend    = rstd_try(
+        lifetchto::http::NativeBackend::make(engine.resources(),
+                                             rstd::move(transport),
+                                             backend_memory_allocator(BackendMemoryKind::Http)));
     lifetchto::http::ClientConfig config;
     config.policy.redirect                     = Some(lifetchto::http::RedirectPolicy {});
     config.policy.redirect->allow_cross_origin = true;
@@ -219,8 +221,8 @@ auto HttpClient::get(ref<str> url, usize limit) const -> coro<Result<String, lif
         (void)co_await rejected.input.body.close();
         co_return Err(rstd::move(rejected.error));
     }
-    auto transfer = rstd::move(submitted).unwrap();
-    auto message  = rstd_co_try(co_await transfer.output());
+    auto                                  transfer = rstd::move(submitted).unwrap();
+    auto                                  message  = rstd_co_try(co_await transfer.output());
     Vec<u8, rstd::alloc::SharedAllocator> body(backend_memory_allocator(BackendMemoryKind::Http));
     for (;;) {
         auto chunk = rstd_co_try(co_await message.body.next());

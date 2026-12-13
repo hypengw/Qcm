@@ -188,8 +188,7 @@ inline auto library_valid_rules(LibraryCategory category, const LibraryRuleSet& 
         const bool any = rule.condition == C::Any;
         switch (library_filter_value(rule.field)) {
         case LibraryFilterValue::Text:
-            if (! any && (rule.value().is_empty() || rule.condition > C::ContainsNot))
-                return false;
+            if (! any && (rule.value().is_empty() || rule.condition > C::ContainsNot)) return false;
             break;
         case LibraryFilterValue::Number:
             if (rule.number < i32() ||

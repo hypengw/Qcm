@@ -26,7 +26,7 @@ struct CommentRow {
 struct CommentSnapshot {
     SmallStr                title;
     StoreVector<CommentRow> rows { store_allocator() };
-    CommentStatus   status { CommentStatus::Loading };
+    CommentStatus           status { CommentStatus::Loading };
     SmallStr                error;
 };
 using CommentSnapshotRef = rstd::rc::Rc<const CommentSnapshot>;

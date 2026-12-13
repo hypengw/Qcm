@@ -22,8 +22,8 @@ struct MixChoiceList {
     BrowseRows                       rows;
     Rc<const ClientMessage>          load_error;
     Rc<const rstd::string::SmallStr> write_error;
-    bool                            loading {}, has_more {}, submitting {}, unrequested {};
-    bool                            enabled { true }, show_covers {};
+    bool                             loading {}, has_more {}, submitting {}, unrequested {};
+    bool                             enabled { true }, show_covers {};
 };
 } // namespace qcm::vui_ui
 
@@ -76,8 +76,8 @@ auto status_label(ref<str> text, const mat::DialogContentStyle& style) -> cx::El
 [[vui::compose]]
 auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activate, bool enabled,
                 bool show_cover) -> cx::Element {
-    const auto&        entry = (*rows)[usize(index)];
-    mat::ListItemArgs  args {
+    const auto&       entry = (*rows)[usize(index)];
+    mat::ListItemArgs args {
         .headline   = browse_title(entry),
         .supporting = browse_subtitle(entry),
         .on_click =
@@ -154,7 +154,7 @@ auto choice_footer(const MixChoiceList& choices, cx::OptionalAction<void()> load
 
 [[vui::compose]]
 void observe_choice_end(cx::LazyState scroll, Index expected, cx::Action<void()> load) {
-    const auto held = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
+    const auto  held   = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
     const auto& layout = held.value();
     if (layout.item_count != expected || ! layout.near_end(prefetch_rows)) return;
     cx::on_commit([scroll, expected, load] {
@@ -172,52 +172,50 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
     const bool footer = choices.loading || bool(choices.load_error) || rows == usize();
     const auto extra  = unsigned(bool(header)) + unsigned(footer);
     cx::require(rows <= usize(~Index {}) - usize(extra), "Too many mix choices"_str);
-    const auto count     = Index(rows.to_primitive());
-    const auto width     = limits.max_width.unwrap_or(limits.min_width);
-    const auto preferred = Scalar(count) * row_estimate + 2 * list_padding +
-                           (header ? 48 : 0) + (footer ? 72 : 0);
-    const auto height    = min(preferred, limits.max_height.unwrap_or(Scalar(320)));
+    const auto count = Index(rows.to_primitive());
+    const auto width = limits.max_width.unwrap_or(limits.min_width);
+    const auto preferred =
+        Scalar(count) * row_estimate + 2 * list_padding + (header ? 48 : 0) + (footer ? 72 : 0);
+    const auto height = min(preferred, limits.max_height.unwrap_or(Scalar(320)));
     if (width <= 0 || height <= 0) return {};
 
-    const auto node = cx::node();
-    auto       content =
-        cx::remember_lazy_content(
-            { cx::by_identity(header),
-              cx::by_identity(choices.rows),
-              choices.enabled,
-              choices.submitting,
-              choices.show_covers,
-              choices.loading,
-              choices.has_more,
-              choices.unrequested,
-              cx::by_identity(choices.load_error),
-              activate,
-              load,
-              style.color,
-              cx::StableValue { style.text } },
-            [&](cx::LazyListScope& list) {
-                if (header)
-                    list.item({ .key = Some(cx::Key { "mix-choices-header"_str }) }, *header);
-                if (count)
-                    list.items(choices.rows,
-                               { .key =
-                                     [](const BrowseEntry& entry) {
-                                         return cx::Key { entry.key.id.as_str() };
-                                     } },
-                               [rows        = choices.rows,
-                                enabled     = choices.enabled && ! choices.submitting,
-                                show_covers = choices.show_covers,
-                                activate,
-                                count](Index index, const BrowseEntry&) {
-                                   return choice_row(
-                                       rows, index, count, activate, enabled, show_covers);
-                               });
-                if (footer)
-                    list.item({ .key = Some(cx::Key { "mix-choices-footer"_str }) },
-                              [choices, load, style] {
-                                  return choice_footer(choices, load, style);
-                              });
-            });
+    const auto node    = cx::node();
+    auto       content = cx::remember_lazy_content(
+        { cx::by_identity(header),
+          cx::by_identity(choices.rows),
+          choices.enabled,
+          choices.submitting,
+          choices.show_covers,
+          choices.loading,
+          choices.has_more,
+          choices.unrequested,
+          cx::by_identity(choices.load_error),
+          activate,
+          load,
+          style.color,
+          cx::StableValue { style.text } },
+        [&](cx::LazyListScope& list) {
+            if (header) list.item({ .key = Some(cx::Key { "mix-choices-header"_str }) }, *header);
+            if (count)
+                list.items(choices.rows,
+                           { .key =
+                                 [](const BrowseEntry& entry) {
+                                     return cx::Key { entry.key.id.as_str() };
+                                 } },
+                           [rows        = choices.rows,
+                            enabled     = choices.enabled && ! choices.submitting,
+                            show_covers = choices.show_covers,
+                            activate,
+                            count](Index index, const BrowseEntry&) {
+                               return choice_row(
+                                   rows, index, count, activate, enabled, show_covers);
+                           });
+            if (footer)
+                list.item({ .key = Some(cx::Key { "mix-choices-footer"_str }) },
+                          [choices, load, style] {
+                              return choice_footer(choices, load, style);
+                          });
+        });
     auto       list    = cx::lazy_column(
                              {
                                  .state            = scroll,
@@ -249,20 +247,16 @@ auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate,
         error.color = mat::current_theme().colors.error;
         status.push(status_label(choices.write_error->as_str(), error));
     }
-    return cx::element(ChoiceBodyLayout {},
-                       cx::elements({ cx::stack(rstd::move(status)),
-                                      cx::with_constraints(
-                                          cx::Key { "mix-choices-viewport"_str },
-                                          [choices, header, activate, load, style, scroll](
-                                              cx::CompositionContext&, LayoutConstraints limits) {
-                                              return bounded_choices(choices,
-                                                                     header,
-                                                                     activate,
-                                                                     load,
-                                                                     style,
-                                                                     scroll,
-                                                                     limits);
-                                          }) }))
+    return cx::element(
+               ChoiceBodyLayout {},
+               cx::elements({ cx::stack(rstd::move(status)),
+                              cx::with_constraints(
+                                  cx::Key { "mix-choices-viewport"_str },
+                                  [choices, header, activate, load, style, scroll](
+                                      cx::CompositionContext&, LayoutConstraints limits) {
+                                      return bounded_choices(
+                                          choices, header, activate, load, style, scroll, limits);
+                                  }) }))
         .align_x(Alignment::Stretch)
         .hit_self(false);
 }

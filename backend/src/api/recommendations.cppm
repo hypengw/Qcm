@@ -15,7 +15,7 @@ using namespace rstd::prelude;
 export namespace qcm::backend
 {
 auto build_home_cards(sqlito::Connection& db, SyncCoordinator& coordinator, i64 provider,
-                      Vec<HomeEntry>&                                entries,
+                      Vec<HomeEntry>&                                           entries,
                       WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>>& radios,
                       p_qcm::p_msg::p_model::M_HomeRecommendation& output) -> ProcessResult<empty>;
 auto get_home_recommendations_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,

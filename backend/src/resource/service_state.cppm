@@ -45,7 +45,7 @@ struct ResourceCache::BlockOutput {
 
 struct ResourceCache::State {
     rstd::sync::Mutex<Weak<ResourceCache>> self_ { Weak<ResourceCache>::make() };
-    Option<Store>       store;
+    Option<Store>                          store;
     rstd::async::Mutex<HashMap<String, Weak<rstd::async::Mutex<empty>>>> opens;
     rstd::async::Mutex<HashMap<DownloadKey, Weak<Download>>>             downloads;
     Semaphore                                                            readers { usize(16) };

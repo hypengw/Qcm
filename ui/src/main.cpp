@@ -60,10 +60,10 @@ extern "C++" int main(int argc, char** argv) {
     const auto debug_port = matches.get_one(debug_port_option).unwrap().map([](auto value) {
         return *value;
     });
-    const auto preview = matches.get_one(preview_option).unwrap().is_some_and([](auto value) {
+    const auto preview    = matches.get_one(preview_option).unwrap().is_some_and([](auto value) {
         return *value;
     });
-    const auto smoke   = matches.get_one(smoke_option).unwrap().is_some_and([](auto value) {
+    const auto smoke      = matches.get_one(smoke_option).unwrap().is_some_and([](auto value) {
         return *value;
     });
     const auto diagnostics =
@@ -87,7 +87,7 @@ extern "C++" int main(int argc, char** argv) {
         auto cache_root = matches.get_one(cache).unwrap().map([](auto value) {
             return value->clone();
         });
-        auto token = rstd::env::var("XDG_ACTIVATION_TOKEN"_str);
+        auto token      = rstd::env::var("XDG_ACTIVATION_TOKEN"_str);
         if (token.is_err() || token->is_empty()) token = rstd::env::var("DESKTOP_STARTUP_ID"_str);
         rstd::env::remove_var("XDG_ACTIVATION_TOKEN"_str);
         rstd::env::remove_var("DESKTOP_STARTUP_ID"_str);
@@ -100,14 +100,14 @@ extern "C++" int main(int argc, char** argv) {
 
     vui::host::Application        app;
     vui::host::ApplicationOptions options;
-    options.title      = "Qcm";
-    options.width      = 1100;
-    options.height     = 740;
-    options.validation = false;
-    options.decoration = vui::host::WindowDecoration::Client;
+    options.title                = "Qcm";
+    options.width                = 1100;
+    options.height               = 740;
+    options.validation           = false;
+    options.decoration           = vui::host::WindowDecoration::Client;
     options.client_corner_radius = vui::material3::window_corner_radius;
-    options.diagnostics = diagnostics;
-    auto opened        = app.open(options);
+    options.diagnostics          = diagnostics;
+    auto opened                  = app.open(options);
     if (opened.is_err()) {
         auto error = opened.unwrap_err();
         rstd::io::eprintln(
@@ -125,12 +125,13 @@ extern "C++" int main(int argc, char** argv) {
         .unwrap();
     auto root = ui.create<vui::Stack>().unwrap();
     ui.mount(root).unwrap();
-    vui::state::Graph window_state;
+    vui::state::Graph        window_state;
     vui::host::WindowCaption title_bar(app, window_state, options.decoration);
-    auto viewport = window_state.cell(qcm::vui_ui::qcm_content_size(title_bar, { 1100, 740 })).unwrap();
-    auto              append   = window_state.cell(qcm::vui_ui::AlbumLibraryFooter::End).unwrap();
-    auto              library  = qcm::vui_ui::preview::library();
-    auto              writer   = rstd::rc::make_rc<qcm::vui_ui::preview::MediaWriter>(
+    auto                     viewport =
+        window_state.cell(qcm::vui_ui::qcm_content_size(title_bar, { 1100, 740 })).unwrap();
+    auto append  = window_state.cell(qcm::vui_ui::AlbumLibraryFooter::End).unwrap();
+    auto library = qcm::vui_ui::preview::library();
+    auto writer  = rstd::rc::make_rc<qcm::vui_ui::preview::MediaWriter>(
         window_state.cell(qcm::vui_ui::preview::MediaWrites {}).unwrap(), library);
     auto engagement = rstd::rc::make_rc<qcm::vui_ui::preview::EngagementPreview>(
         window_state.cell(qcm::vui_ui::preview::EngagementState {}).unwrap());

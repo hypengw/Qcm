@@ -326,7 +326,7 @@ auto ProviderRuntime::sync_config(i64 provider) const -> const ProviderSyncConfi
 
 auto ProviderRuntime::prepare_resource_async(i64 provider, Resource resource,
                                              const lihttpto::Headers& headers,
-                                             ProviderHandle expected)
+                                             ProviderHandle           expected)
     -> rstd::async::coro<ProviderResult<ProviderResourcePlan>> {
     auto instance = expected ? rstd::move(expected) : acquire(provider);
     if (! instance) co_return Err(ProviderError::NotFound());

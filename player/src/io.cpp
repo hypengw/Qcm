@@ -80,11 +80,12 @@ class ControlHttp {
         transport.max_idle_per_origin        = usize(1);
         transport.receive_window             = usize(4096);
         transport.head_limit                 = CONTROL_LIMIT;
-        backend_                             = Some(rstd_try(
-            http::NativeBackend::make(engine_->resources(), rstd::move(transport), allocator_.clone()),
-            [](auto error) {
-                return rstd::format("resource HTTP backend: {}", error);
-            }));
+        backend_ =
+            Some(rstd_try(http::NativeBackend::make(
+                              engine_->resources(), rstd::move(transport), allocator_.clone()),
+                          [](auto error) {
+                              return rstd::format("resource HTTP backend: {}", error);
+                          }));
         http::ClientConfig config;
         config.policy.redirect = None();
         config.policy.retry    = None();
@@ -185,9 +186,9 @@ public:
     auto post(const Url& url, const Request& body, Duration timeout, Interrupt interrupt = {})
         -> Result<Reply, String> {
         if (interrupt.cancelled()) return Err("resource request cancelled"_Str);
-        using ControlString = rstd::string::SmallString<rstd::string::SmallStr::inline_capacity,
-                                                      SharedAllocator>;
-        auto encoded = ControlString::make_in(allocator_.clone());
+        using ControlString =
+            rstd::string::SmallString<rstd::string::SmallStr::inline_capacity, SharedAllocator>;
+        auto                 encoded = ControlString::make_in(allocator_.clone());
         rstd::fmt::Formatter formatter(encoded);
         rstd_try(rstd::json::encode_into(formatter, body), [](auto error) {
             return rstd::format("resource request JSON: {}", error);

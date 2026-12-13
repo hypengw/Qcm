@@ -62,7 +62,7 @@ inline constexpr auto                        versions_by_kind = q::compile([](q:
         .from(v.source())
         .where(v.col<&VersionRecord::kind>() == b.param<i64>("kind"_str));
 });
-inline constexpr auto recovery           = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto                        recovery         = q::compile([](q::QueryBuilder& b) {
     auto tables = b.use(schema);
     auto v      = tables.table<VersionRecord>();
     auto f      = tables.table<CompleteFileRecord>();
@@ -76,7 +76,7 @@ inline constexpr auto recovery           = q::compile([](q::QueryBuilder& b) {
         .left_join(f.source(),
                    f.col<&CompleteFileRecord::version_id>() == v.col<&VersionRecord::id>());
 });
-inline constexpr auto leased_generations = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto leased_generations                      = q::compile([](q::QueryBuilder& b) {
     auto tables = b.use(schema);
     auto v      = tables.table<VersionRecord>();
     auto l      = tables.table<FileLeaseRecord>();
@@ -86,7 +86,7 @@ inline constexpr auto leased_generations = q::compile([](q::QueryBuilder& b) {
         .from(v.source())
         .join(l.source(), l.col<&FileLeaseRecord::version_id>() == v.col<&VersionRecord::id>());
 });
-inline constexpr auto version_data       = q::compile([](q::QueryBuilder& b) {
+inline constexpr auto version_data                            = q::compile([](q::QueryBuilder& b) {
     auto v = b.use(schema).table<VersionRecord>();
     return version_data_projection
         .select(b, v.col<&VersionRecord::meta>(), v.col<&VersionRecord::blocks>())
@@ -486,8 +486,9 @@ auto Storage::read(i64 id, u64 block) -> DbResult<Option<Bytes>> {
     if (value->meta.layout.segment_bytes().is_some()) return read_segment(id, block);
     auto entry = value->index.get(block);
     if (entry.is_none()) return Ok(None());
-    auto range = rstd_try(value->meta.geometry.range(block));
-    Vec<u8, rstd::alloc::SharedAllocator> bytes(backend_memory_allocator(BackendMemoryKind::Resource));
+    auto                                  range = rstd_try(value->meta.geometry.range(block));
+    Vec<u8, rstd::alloc::SharedAllocator> bytes(
+        backend_memory_allocator(BackendMemoryKind::Resource));
     bytes.resize(usize((range.end - range.start).to_primitive()), u8());
     auto offset =
         value->plain ? range.start : rstd_try(value->meta.geometry.offset(rstd::get<0>(*entry)));

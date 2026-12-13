@@ -147,10 +147,9 @@ export class ProviderAdminSession {
         auto serial = send(message.type, rstd::move(message.payload));
         if (serial.is_err()) {
             auto detail = rstd::move(serial).unwrap_err();
-            error_      = detail.is_empty()
-                              ? ProviderAdminIssue {}
-                              : ProviderAdminIssue { Issue::SendFailed,
-                                                     store_text(detail.as_str()) };
+            error_ = detail.is_empty()
+                         ? ProviderAdminIssue {}
+                         : ProviderAdminIssue { Issue::SendFailed, store_text(detail.as_str()) };
             return false;
         }
         request_ = *serial;
@@ -493,7 +492,7 @@ export class ProviderAdminSession {
                 qr_.name           = scanned ? rstd::move(result->name) : String();
                 qr_.avatar_url     = scanned ? rstd::move(result->avatar_url) : String();
                 qr_.remote_message = rstd::move(result->message);
-                poll_at_    = Some(Instant::now() + Duration::from_secs(u64(2)));
+                poll_at_           = Some(Instant::now() + Duration::from_secs(u64(2)));
                 return;
             }
             default: break;

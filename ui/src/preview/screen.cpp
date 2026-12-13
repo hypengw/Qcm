@@ -317,7 +317,7 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
         auto       activate = mat::ClickAction { [route, target] {
             (void)route.set({ .page = target });
         } };
-        auto       label    = page_label(target);
+        auto label = page_label(target);
         auto icon  = icon_slot(destination.icon());
         if (compact) {
             items.push(mat::navigation_bar_item({
@@ -504,7 +504,8 @@ auto media_snapshot(const preview::Library& library, const preview::Playback& pl
             play_next.disabled_reason = MediaActionDisabledReason::PlayerUnavailable;
         else if (playback.queue.radio)
             play_next.disabled_reason = MediaActionDisabledReason::UnavailableInRadio;
-        else if (playback.current.track && key.numeric_id() == Some(playback.current.track->song_id))
+        else if (playback.current.track &&
+                 key.numeric_id() == Some(playback.current.track->song_id))
             play_next.disabled_reason = MediaActionDisabledReason::AlreadyPlaying;
         else
             play_next.enabled = true;
@@ -527,11 +528,11 @@ auto media_snapshot(const preview::Library& library, const preview::Playback& pl
     switch (writes.status) {
     case preview::MediaWriteStatus::Idle: break;
     case preview::MediaWriteStatus::Pending:
-        option.state   = MediaActionState::Pending;
+        option.state        = MediaActionState::Pending;
         option.message_kind = MediaActionMessage::Saving;
         break;
     case preview::MediaWriteStatus::Succeeded:
-        option.state   = MediaActionState::Succeeded;
+        option.state        = MediaActionState::Succeeded;
         option.message_kind = request.playlist   ? MediaActionMessage::AddedToPlaylist
                               : request.favorite ? MediaActionMessage::AddedToFavorites
                                                  : MediaActionMessage::RemovedFromFavorites;
@@ -688,13 +689,12 @@ auto preview_library_content(const PreviewLibrarySelection& selection,
     options.focus = focus;
     options.footer =
         tab.criteria.filter.is_empty() ? cx::read(state.append.status) : AlbumLibraryFooter::None;
-    options.retry = state.append.retry;
-    const auto open =
-        cx::remember({ activate }, [activate]() -> OpenAlbum {
-            return [activate](String id) {
-                activate({ { MediaKind::Album, id.as_str() } });
-            };
-        });
+    options.retry   = state.append.retry;
+    const auto open = cx::remember({ activate }, [activate]() -> OpenAlbum {
+        return [activate](String id) {
+            activate({ { MediaKind::Album, id.as_str() } });
+        };
+    });
     return album_library(
         rows.albums, tab.scroll, open, options, [mode = state.mode](AlbumLibraryMode next) {
             (void)mode.set(next);
@@ -703,14 +703,13 @@ auto preview_library_content(const PreviewLibrarySelection& selection,
 
 auto change_library_criteria(cx::State<LibraryFilters> filters, unsigned slot)
     -> ChangeLibraryCriteria {
-    return
-        [filters, slot](LibraryCriteria next) {
-            (void)filters.update([&](LibraryFilters values) {
-                auto& tab = values.values[slot];
-                if (tab.criteria != next) tab = { rstd::move(next), {}, tab.revision + 1 };
-                return values;
-            });
-        };
+    return [filters, slot](LibraryCriteria next) {
+        (void)filters.update([&](LibraryFilters values) {
+            auto& tab = values.values[slot];
+            if (tab.criteria != next) tab = { rstd::move(next), {}, tab.revision + 1 };
+            return values;
+        });
+    };
 }
 
 [[vui::compose]]
@@ -775,8 +774,8 @@ auto preview_settings_popup(vui::Size size, const UtilityPages& utilities, mat::
                 return value;
             });
         } };
-        popup.title  = network_settings_title(settings.network);
-        popup.back   = network_settings_back_action(settings.network, network, popup.back);
+        popup.title = network_settings_title(settings.network);
+        popup.back  = network_settings_back_action(settings.network, network, popup.back);
         popup.content =
             network_settings_view(settings.network, settings.preview.snapshot(), network, area);
         popup.actions = [preview = settings.network, network](const mat::ButtonContentScope&) {
@@ -796,7 +795,7 @@ auto preview_settings_popup(vui::Size size, const UtilityPages& utilities, mat::
                 return value;
             });
         } };
-        popup.content    = preferences_view({
+        popup.content = preferences_view({
             .route    = settings.route,
             .model    = prefs,
             .send     = apply,
@@ -1236,7 +1235,7 @@ auto shell(vui::Size size, const PreviewState& state, const PreviewSnapshot& sna
     auto open_utility = OpenUtility { [page = state.utilities.page](UtilityPage next) {
         (void)page.set(next);
     } };
-    const auto actions      = cx::remember(
+    const auto actions = cx::remember(
         { cx::by_identity(state.library), cx::StableValue { state.player.value().id() } }, [&] {
             return playback_actions(state.player, state.library);
         });

@@ -6,8 +6,8 @@ import :db.database;
 import :db.state.network_settings;
 import rstd.json;
 import qcm.protocol.wire;
-using qcm::protocol::make_wire_text;
 using qcm::protocol::make_wire_box;
+using qcm::protocol::make_wire_text;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 using QcmMessage = p_qcm::p_msg::M_QcmMessage;
@@ -31,8 +31,8 @@ auto restore_network_settings(sqlito::ExecutorHandle db)
 }
 
 auto get_network_settings(sqlito::Connection& db, i32 request_id) -> ProcessResult<QcmMessage> {
-    auto settings = rstd_try(network_settings_snapshot(db));
-    auto rsp      = make_wire_box<p_qcm::p_msg::M_GetNetworkSettingsRsp>();
+    auto settings       = rstd_try(network_settings_snapshot(db));
+    auto rsp            = make_wire_box<p_qcm::p_msg::M_GetNetworkSettingsRsp>();
     rsp->f_proxies_json = make_wire_text(
         rstd_try(rstd::json::encode(settings.proxies), ProcessError::internal(rstd::move(_e))));
     rsp->f_revision = settings.revision;

@@ -30,7 +30,8 @@ auto checked_ids(const Option<WireBox<Ids>>& field, ref<str> name) -> ProcessRes
     }
     return Ok(rstd::move(ids));
 }
-auto validate_album_filter_ids(const WireVector<WireBox<p_qcm::p_msg::p_filter::M_AlbumFilter>>& filters)
+auto validate_album_filter_ids(
+    const WireVector<WireBox<p_qcm::p_msg::p_filter::M_AlbumFilter>>& filters)
     -> ProcessResult<empty> {
     for (const auto& filter : filters) {
         if (filter->o_payload.is_none()) continue;

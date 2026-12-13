@@ -24,7 +24,7 @@ struct MainChromeLayout {
     bool          has_rail;
     PaddingValues content_padding;
     Insets        overlay;
-    auto operator==(const MainChromeLayout&) const -> bool = default;
+    auto          operator==(const MainChromeLayout&) const -> bool = default;
 
     auto body_index() const -> usize { return usize(has_rail ? 1 : 0); }
 

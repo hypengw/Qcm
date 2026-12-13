@@ -12,9 +12,9 @@ import licrypto;
 import rstd.json;
 export import rstd;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
-using qcm::protocol::make_wire_box;
 using rstd::json::Number;
 using rstd::json::Value;
 using namespace rstd::prelude;
@@ -117,13 +117,13 @@ struct Impl<convert::From<comment_model::CommentQuote>,
 template<>
 struct Impl<convert::From<comment_model::Comment>, WireBox<Comment>> {
     static auto from(comment_model::Comment source) -> WireBox<Comment> {
-        auto comment           = make_wire_box<Comment>();
-        comment->f_id          = make_wire_text(source.id);
-        comment->f_author      = Some(rstd::into<WireBox<CommentAuthor>>(rstd::move(source.author)));
-        comment->f_content     = make_wire_text(source.content);
-        comment->f_time_ms     = rstd::move(source.time_ms);
-        comment->f_liked       = rstd::move(source.liked);
-        comment->f_like_count  = rstd::move(source.like_count);
+        auto comment          = make_wire_box<Comment>();
+        comment->f_id         = make_wire_text(source.id);
+        comment->f_author     = Some(rstd::into<WireBox<CommentAuthor>>(rstd::move(source.author)));
+        comment->f_content    = make_wire_text(source.content);
+        comment->f_time_ms    = rstd::move(source.time_ms);
+        comment->f_liked      = rstd::move(source.liked);
+        comment->f_like_count = rstd::move(source.like_count);
         comment->f_reply_count = rstd::move(source.reply_count);
         comment->f_deleted     = source.deleted;
         comment->f_quote = rstd::move(source.quote).map([](comment_model::CommentQuote quote) {

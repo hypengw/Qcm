@@ -11,15 +11,15 @@ namespace qcm::vui_ui::debug
 {
 namespace
 {
-using rstd::json::Array;
-using rstd::json::Map;
-using rstd::json::Number;
-using rstd::json::Value;
 using rstd::alloc::PageAllocatorSnapshot;
 using rstd::alloc::PageMappingKind;
 using rstd::alloc::PoolSlabStatistics;
 using rstd::alloc::PoolSnapshot;
 using rstd::alloc::PoolStatistics;
+using rstd::json::Array;
+using rstd::json::Map;
+using rstd::json::Number;
+using rstd::json::Value;
 
 void add_number(Map& fields, ref<str> key, u64 value) {
     fields.insert(String::make(key), Value::Number(Number::from_u64(value)));
@@ -48,8 +48,13 @@ auto area_json(String name, String pool, u64 live_bytes, u64 peak_bytes, u64 all
 auto area_json(vui::MemoryKind kind, const vui::MemoryAreaStats& stats) -> Value {
     auto deallocations = stats.deallocations;
     return area_json(rstd::format("vui.{}", vui::memory_kind_name(kind)),
-                     vui_pool_name(stats.pool), u64(stats.live_bytes), u64(stats.peak_bytes),
-                     u64(stats.allocations), deallocations.map([](auto count) { return u64(count); }));
+                     vui_pool_name(stats.pool),
+                     u64(stats.live_bytes),
+                     u64(stats.peak_bytes),
+                     u64(stats.allocations),
+                     deallocations.map([](auto count) {
+                         return u64(count);
+                     }));
 }
 
 auto slab_fields(const PoolSlabStatistics& stats) -> Map {
@@ -131,8 +136,11 @@ auto upstream_json(ref<str> name, const rstd::alloc::VirtualMemoryStatistics& st
 }
 
 auto upstream_json(ref<str> name, const vui::MemoryStats& stats) -> Value {
-    auto fields = upstream_fields(name, u64(stats.mapped_bytes), u64(stats.peak_mapped_bytes),
-                                  u64(stats.mappings), u64(stats.mapping_allocations));
+    auto fields = upstream_fields(name,
+                                  u64(stats.mapped_bytes),
+                                  u64(stats.peak_mapped_bytes),
+                                  u64(stats.mappings),
+                                  u64(stats.mapping_allocations));
     add_number(fields, "reserved_bytes"_str, u64(stats.heap_reserved_bytes));
     add_number(fields, "retained_bytes"_str, u64(stats.heap_retained_bytes));
     add_number(fields, "free_bytes"_str, u64(stats.heap_free_bytes));
@@ -142,11 +150,12 @@ auto upstream_json(ref<str> name, const vui::MemoryStats& stats) -> Value {
 }
 
 auto upstream_json(ref<str> name, const PageAllocatorSnapshot& snapshot) -> Value {
-    const auto& usage = snapshot.usage;
-    auto fields = upstream_fields(name, u64(usage.mapped_bytes.to_primitive()),
-                                  u64(usage.peak_mapped_bytes.to_primitive()),
-                                  u64(usage.mappings.to_primitive()),
-                                  u64(usage.mapping_allocations.to_primitive()));
+    const auto& usage  = snapshot.usage;
+    auto        fields = upstream_fields(name,
+                                         u64(usage.mapped_bytes.to_primitive()),
+                                         u64(usage.peak_mapped_bytes.to_primitive()),
+                                         u64(usage.mappings.to_primitive()),
+                                         u64(usage.mapping_allocations.to_primitive()));
     add_size(fields, "reserved_bytes"_str, usage.reserved_bytes);
     add_size(fields, "retained_bytes"_str, usage.retained_bytes);
     add_size(fields, "free_bytes"_str, usage.free_bytes);
@@ -160,7 +169,8 @@ auto upstream_json(ref<str> name, const PageAllocatorSnapshot& snapshot) -> Valu
     add_size(detail, "partial_free_bytes"_str, snapshot.partial_free_bytes);
     add_size(detail, "partial_mappings_with_free"_str, snapshot.partial_mappings_with_free);
     add_size(detail, "largest_free_span_bytes"_str, snapshot.largest_free_span_bytes);
-    add_size(detail, "largest_partial_free_span_bytes"_str, snapshot.largest_partial_free_span_bytes);
+    add_size(
+        detail, "largest_partial_free_span_bytes"_str, snapshot.largest_partial_free_span_bytes);
     detail.insert("purge_supported"_Str, Value::Bool(snapshot.purge_supported));
     add_size(detail, "purgeable_bytes"_str, snapshot.purgeable_bytes);
     add_size(detail, "discarded_free_bytes"_str, snapshot.discarded_free_bytes);
@@ -168,7 +178,7 @@ auto upstream_json(ref<str> name, const PageAllocatorSnapshot& snapshot) -> Valu
     add_size(detail, "failed_purges"_str, snapshot.failed_purges);
     auto append = [&](PageMappingKind kind, ref<str> key) {
         const auto& stats = snapshot.groups[usize(unsigned(kind))];
-        Map group;
+        Map         group;
         add_size(group, "mappings"_str, stats.mappings);
         add_size(group, "mapped_bytes"_str, stats.mapped_bytes);
         add_size(group, "mapping_allocations"_str, stats.allocations);
@@ -206,7 +216,7 @@ auto rss_json(const rstd::process::ResidentMemory& rss) -> Value {
 
 export auto memory_purge(const rstd::alloc::SharedHeap& heap) -> rstd::json::Value {
     const auto report = heap.purge();
-    Map fields;
+    Map        fields;
     fields.insert("supported"_Str, Value::Bool(report.supported));
     add_size(fields, "bytes"_str, report.bytes);
     add_size(fields, "ranges"_str, report.ranges);
@@ -214,15 +224,16 @@ export auto memory_purge(const rstd::alloc::SharedHeap& heap) -> rstd::json::Val
     return Value::Object(rstd::move(fields));
 }
 
-export auto memory_pools(const rstd::async::FrameAllocator& frames, bool detailed) -> rstd::json::Value {
+export auto memory_pools(const rstd::async::FrameAllocator& frames, bool detailed)
+    -> rstd::json::Value {
     using rstd::time::SystemTime;
-    const auto sample          = SystemTime::now().duration_since(SystemTime::unix_epoch());
-    const auto vui_stats       = vui::memory_stats();
+    const auto   sample    = SystemTime::now().duration_since(SystemTime::unix_epoch());
+    const auto   vui_stats = vui::memory_stats();
     PoolSnapshot async_details;
-    const auto async_stats     =
+    const auto   async_stats =
         frames.snapshot(detailed ? Some<PoolSnapshot&>(async_details) : None<PoolSnapshot&>());
-    const auto ui_stats        = detailed ? UiMemoryStats {} : ui_memory_stats();
-    const auto rss             = rstd::process::resident_memory();
+    const auto ui_stats = detailed ? UiMemoryStats {} : ui_memory_stats();
+    const auto rss      = rstd::process::resident_memory();
 
     Array areas;
     Array pools;
@@ -238,7 +249,8 @@ export auto memory_pools(const rstd::async::FrameAllocator& frames, bool detaile
         const auto kind = vui::MemoryKind(i);
         if (detailed) {
             if (auto details = vui::memory_pool_snapshot(kind))
-                pools.push(pool_json(vui_pool_name(kind), shared_upstream, details->usage, &*details));
+                pools.push(
+                    pool_json(vui_pool_name(kind), shared_upstream, details->usage, &*details));
         } else {
             pools.push(pool_json(vui_pool_name(kind), shared_upstream, pool.usage));
         }
@@ -246,29 +258,40 @@ export auto memory_pools(const rstd::async::FrameAllocator& frames, bool detaile
     const auto heap = detailed ? vui::memory_heap_snapshot() : None();
     upstreams.push(heap ? upstream_json(shared_upstream, *heap)
                         : upstream_json(shared_upstream, vui_stats));
-    auto append = [&](ref<str> name, ref<str> upstream, const PoolStatistics& stats,
-                      const PoolSnapshot* details = nullptr) {
-        areas.push(area_json(String::make(name), String::make(name),
+    auto append = [&](ref<str> name,
+                      ref<str>
+                                            upstream,
+                      const PoolStatistics& stats,
+                      const PoolSnapshot*   details = nullptr) {
+        areas.push(area_json(String::make(name),
+                             String::make(name),
                              u64(stats.live_bytes.to_primitive()),
                              u64(stats.peak_live_bytes.to_primitive()),
                              u64(stats.allocations.to_primitive())));
         pools.push(pool_json(String::make(name), upstream, stats, details));
     };
     if (async_stats.shared_upstream) {
-        append("qcm.async"_str, shared_upstream, async_stats.pool, detailed ? &async_details : nullptr);
+        append("qcm.async"_str,
+               shared_upstream,
+               async_stats.pool,
+               detailed ? &async_details : nullptr);
     } else {
-        append("qcm.async"_str, "qcm.async"_str, async_stats.pool, detailed ? &async_details : nullptr);
+        append("qcm.async"_str,
+               "qcm.async"_str,
+               async_stats.pool,
+               detailed ? &async_details : nullptr);
         upstreams.push(upstream_json(
             "qcm.async"_str, async_stats.upstream, u64(async_stats.control_bytes.to_primitive())));
     }
-    auto append_ui_pool = [&](UiMemoryKind kind, ref<str> name, const Option<PoolStatistics>& usage) {
-        if (detailed) {
-            if (auto details = ui_memory_pool_snapshot(kind))
-                append(name, shared_upstream, details->usage, &*details);
-        } else if (usage) {
-            append(name, shared_upstream, *usage);
-        }
-    };
+    auto append_ui_pool =
+        [&](UiMemoryKind kind, ref<str> name, const Option<PoolStatistics>& usage) {
+            if (detailed) {
+                if (auto details = ui_memory_pool_snapshot(kind))
+                    append(name, shared_upstream, details->usage, &*details);
+            } else if (usage) {
+                append(name, shared_upstream, *usage);
+            }
+        };
     append_ui_pool(UiMemoryKind::Store, "qcm.store"_str, ui_stats.store);
     append_ui_pool(UiMemoryKind::WebSocket, "qcm.websocket"_str, ui_stats.websocket);
 

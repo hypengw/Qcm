@@ -88,7 +88,8 @@ inline auto browse_subtitle(const BrowseEntry& entry) -> String {
 
 [[vui::compose]]
 inline auto browse_title(const BrowseEntry& entry) -> String {
-    return entry.unknown_artist ? l10n::browse::unknown_artist() : String::make(entry.title.as_str());
+    return entry.unknown_artist ? l10n::browse::unknown_artist()
+                                : String::make(entry.title.as_str());
 }
 
 inline auto browse_row_key(const BrowseEntry& row) -> cx::Key {
@@ -97,7 +98,7 @@ inline auto browse_row_key(const BrowseEntry& row) -> cx::Key {
 }
 
 using BrowseRowList = StoreVector<BrowseEntry>;
-using BrowseRows = rstd::rc::Rc<const BrowseRowList>;
+using BrowseRows    = rstd::rc::Rc<const BrowseRowList>;
 
 enum class HomeShelfTitle
 {

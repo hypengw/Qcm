@@ -43,16 +43,16 @@ struct AlbumTrack {
 };
 
 struct AlbumDisc {
-    vui::Index      number { 1 };
+    vui::Index              number { 1 };
     StoreVector<AlbumTrack> tracks { store_allocator() };
 };
 
 struct AlbumDetail {
-    AlbumSummary   album;
+    AlbumSummary           album;
     SmallStr               release_date;
-    SmallStr       description;
+    SmallStr               description;
     StoreVector<AlbumDisc> discs { store_allocator() };
-    BrowseRows     artist_credits;
+    BrowseRows             artist_credits;
 };
 
 using AlbumRowList     = StoreVector<AlbumSummary>;
@@ -146,9 +146,9 @@ using ChangeAlbumLibraryMode = cx::Action<void(AlbumLibraryMode)>;
 
 struct AlbumDetailActions {
     cx::OptionalAction<void()>                append;
-    bool                         can_append {};
-    Option<bool>                 favorite;
-    bool                         favorite_pending {};
+    bool                                      can_append {};
+    Option<bool>                              favorite;
+    bool                                      favorite_pending {};
     cx::OptionalAction<void()>                toggle_favorite;
     cx::OptionalAction<void(MediaActivation)> open_artist;
     cx::OptionalAction<void(String)>          open_description;
@@ -189,10 +189,10 @@ void style_library_row(mat::ListItemArgs& args, const mat::Theme& theme, vui::In
 
     constexpr unsigned bottom_corners = 0b1100;
     auto               shapes         = mat::list_item_shapes(theme, args.segment);
-    shapes.normal             = shapes.normal.with_corners(bottom_corners);
-    shapes.selected           = shapes.selected.with_corners(bottom_corners);
-    shapes.pressed            = shapes.pressed.with_corners(bottom_corners);
-    shapes.hovered            = shapes.hovered.with_corners(bottom_corners);
+    shapes.normal                     = shapes.normal.with_corners(bottom_corners);
+    shapes.selected                   = shapes.selected.with_corners(bottom_corners);
+    shapes.pressed                    = shapes.pressed.with_corners(bottom_corners);
+    shapes.hovered                    = shapes.hovered.with_corners(bottom_corners);
     if (shapes.focused) shapes.focused = Some(shapes.focused->with_corners(bottom_corners));
     args.shapes = Some(shapes);
 }
@@ -246,15 +246,15 @@ struct AlbumTrackOrder {
 };
 
 struct AlbumDiscOrder {
-    usize      disc;
+    usize              disc;
     StoreVector<usize> tracks;
 };
 
 struct AlbumDisplay {
-    AlbumDetailData     detail;
-    AlbumTrackOrder     order;
+    AlbumDetailData             detail;
+    AlbumTrackOrder             order;
     StoreVector<AlbumDiscOrder> discs { store_allocator() };
-    bool                show_discs {};
+    bool                        show_discs {};
 };
 using AlbumDisplayData = rstd::rc::Rc<const AlbumDisplay>;
 
@@ -283,15 +283,15 @@ auto album_library(AlbumLibraryData albums, cx::LazyState scroll, OpenAlbum open
                    cx::OptionalAction<void(AlbumLibraryMode)> change  = {}) -> cx::Element;
 
 struct [[pmacro::derive("rstd::Clone")]] AlbumDetailArgs {
-    AlbumDetailData               detail;
-    cx::LazyState                 scroll;
+    AlbumDetailData                               detail;
+    cx::LazyState                                 scroll;
     cx::OptionalAction<void(AlbumTrackSelection)> activate;
-    bool                          compact;
-    MediaActionsHandle            actions {};
-    AlbumDetailActions            commands {};
-    Option<vui::Size>             viewport {};
-    rstd::rc::Rc<AlbumViewMemory> memory {};
-    Option<CurrentSong>           current_song {};
+    bool                                          compact;
+    MediaActionsHandle                            actions {};
+    AlbumDetailActions                            commands {};
+    Option<vui::Size>                             viewport {};
+    rstd::rc::Rc<AlbumViewMemory>                 memory {};
+    Option<CurrentSong>                           current_song {};
 };
 
 // Use an independent scroll state for each album. Row keys and disc numbers must be unique.

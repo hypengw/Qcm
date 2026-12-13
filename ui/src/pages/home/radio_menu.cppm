@@ -31,9 +31,9 @@ auto current_value(const HomeRadioState& radio, const HomeRadioField& field) -> 
 [[vui::compose]]
 auto field_group(const HomeRadioState& radio, usize field_index, cx::Action<void()> dismiss,
                  ConfigureHomeRadio configure) -> cx::Element {
-    const auto& field    = radio.definition->fields[field_index];
-    const auto  selected = current_value(radio, field);
-    const auto  count    = Index(field.options.len().to_primitive());
+    const auto&      field    = radio.definition->fields[field_index];
+    const auto       selected = current_value(radio, field);
+    const auto       count    = Index(field.options.len().to_primitive());
     Vec<cx::Element> items;
     for (Index index {}; index < count; ++index) {
         const auto& option     = field.options[usize(index)];
@@ -90,7 +90,7 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
     const cx::Action<void()> dismiss { [open] {
         (void)open.set(false);
     } };
-    auto chip = mat::assist_chip({
+    auto chip       = mat::assist_chip({
         .label = String::make(label),
         .on_click =
             [open, expanded] {
@@ -106,7 +106,7 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
     auto semantics  = Button::default_semantics();
     semantics.label = String::make(name);
     semantics.value = String::make(label);
-    auto menu = mat::dropdown_menu({
+    auto menu       = mat::dropdown_menu({
         .expanded = expanded && ! busy,
         .anchor   = anchor,
         .on_dismiss_request =
@@ -119,9 +119,9 @@ auto radio_field_chip(HomeRadioState radio, usize field_index, ConfigureHomeRadi
                 return field_group(radio, field_index, dismiss, configure);
             },
     });
-    return cx::fragment({ cx::with_semantics(rstd::move(chip).reference(anchor),
-                                            rstd::move(semantics)),
-                          rstd::move(menu) });
+    return cx::fragment(
+        { cx::with_semantics(rstd::move(chip).reference(anchor), rstd::move(semantics)),
+          rstd::move(menu) });
 }
 } // namespace
 
@@ -133,8 +133,8 @@ export auto home_radio_has_options(const HomeRadioState& radio) -> bool {
 }
 
 export [[vui::compose]]
-auto home_radio_controls(const HomeRadioState& radio, vui::Scalar width, ConfigureHomeRadio configure)
-    -> cx::Element {
+auto home_radio_controls(const HomeRadioState& radio, vui::Scalar width,
+                         ConfigureHomeRadio configure) -> cx::Element {
     using namespace vui;
     if (! radio.definition) return {};
     Vec<cx::Element> chips;

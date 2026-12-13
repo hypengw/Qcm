@@ -9,8 +9,8 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx            = vui::compose;
+namespace mat           = vui::material3;
 namespace window_text   = qcm::vui_ui::l10n::window;
 namespace settings_text = qcm::vui_ui::l10n::settings;
 
@@ -377,7 +377,7 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
     if (providers.is_empty()) {
         body.push(network_label(settings_text::proxy_provider_empty().as_str(), theme));
     } else {
-        const auto       count = Index(providers.len().to_primitive());
+        const auto       count  = Index(providers.len().to_primitive());
         const auto       colors = settings_item_colors(theme);
         Vec<cx::Element> rows;
         for (Index i {}; i < count; ++i) {

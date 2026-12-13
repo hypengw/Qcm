@@ -26,10 +26,10 @@ class SessionSlot {
 public:
     explicit SessionSlot(usize capacity);
     static auto make() -> Option<Arc<SessionSlot>>;
-    auto push(Bytes frame) const -> coro<rstd::io::Result<empty>>;
-    auto send(SessionFrame frame) const -> coro<rstd::io::Result<empty>>;
-    auto recv() const -> coro<Option<SessionFrame>>;
-    auto protocol() const -> Arc<ProtocolSession> { return protocol_.clone(); }
+    auto        push(Bytes frame) const -> coro<rstd::io::Result<empty>>;
+    auto        send(SessionFrame frame) const -> coro<rstd::io::Result<empty>>;
+    auto        recv() const -> coro<Option<SessionFrame>>;
+    auto        protocol() const -> Arc<ProtocolSession> { return protocol_.clone(); }
     void        close() const;
 };
 

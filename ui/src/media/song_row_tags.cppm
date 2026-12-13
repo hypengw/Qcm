@@ -24,9 +24,9 @@ constexpr Scalar tag_padding           = 2;
 constexpr Scalar subtitle_readable_min = 64;
 
 struct SongLabelFrame {
-    using Node = SongLabelFrame;
+    using Node                            = SongLabelFrame;
     static constexpr bool auto_invalidate = false;
-    Option<Color> outline;
+    Option<Color>         outline;
 
     auto create() const -> cx::ComposeResult<Node> { return Ok(Node(*this)); }
 

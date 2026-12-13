@@ -103,8 +103,8 @@ public:
         -> coro<ProcessResult<QcmMessage>>;
     static auto refresh_sync_providers(rstd::rc::Weak<QcmService> weak)
         -> coro<ProcessResult<QcmMessage>>;
-    auto        start_sync_events() -> void;
-    auto        sync_publisher(i64 provider_id, const ProviderHandle& expected = {})
+    auto start_sync_events() -> void;
+    auto sync_publisher(i64 provider_id, const ProviderHandle& expected = {})
         -> Option<SyncPublisher>;
     auto flush_sync_events() -> coro<empty>;
     auto start_resource_cache() -> coro<ProcessResult<empty>>;

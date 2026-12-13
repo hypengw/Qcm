@@ -161,8 +161,7 @@ auto PlayerQueue::advance_to(u64 entry) -> Result<PlayerQueueChange, String> {
 PlayerQueue::PlayerQueue(u64 random_seed): random_(Some(Mt19937_64::from_seed(random_seed))) {}
 
 auto PlayerQueue::can_next() const -> bool {
-    return can_next_without_loop() ||
-           (! entry_ids_.is_empty() && loop_mode_ == LoopMode::Playlist);
+    return can_next_without_loop() || (! entry_ids_.is_empty() && loop_mode_ == LoopMode::Playlist);
 }
 
 auto PlayerQueue::can_next_without_loop() const -> bool {
@@ -191,8 +190,7 @@ auto PlayerQueue::replace(Vec<i64> songs, i32 index) -> Result<PlayerQueueChange
     auto        entries  = new_entries(songs.len());
     Option<u64> first;
     if (index >= i32()) first = Some(entries[unsigned_index(index)]);
-    auto order =
-        shuffle_ ? rstd_try(make_order(entries.as_slice(), first, true)) : entries.clone();
+    auto order = shuffle_ ? rstd_try(make_order(entries.as_slice(), first, true)) : entries.clone();
     next_entry_id_ += u64(entries.len().to_primitive());
     song_ids_      = rstd::move(songs);
     entry_ids_     = rstd::move(entries);
@@ -221,9 +219,9 @@ auto PlayerQueue::append(Vec<i64> songs) -> Result<PlayerQueueChange, String> {
 auto PlayerQueue::insert_next(Vec<i64> songs) -> Result<PlayerQueueChange, String> {
     rstd_try(check_growth(songs.len(), song_ids_.len()));
     if (songs.is_empty()) return Ok(PlayerQueueChange::Unchanged);
-    auto revision = rstd_try(next_revision());
-    auto entries  = new_entries(songs.len());
-    auto index = current_index_ < i32() ? usize() : unsigned_index(current_index_) + usize(1);
+    auto revision    = rstd_try(next_revision());
+    auto entries     = new_entries(songs.len());
+    auto index       = current_index_ < i32() ? usize() : unsigned_index(current_index_) + usize(1);
     auto order_index = current_index_ < i32()
                            ? usize()
                            : position(order_.as_slice(), *current_entry_id()) + usize(1);
@@ -340,8 +338,7 @@ auto PlayerQueue::move(i32 from, i32 to, i32 count) -> Result<PlayerQueueChange,
     song_ids_  = rstd::move(songs);
     entry_ids_ = rstd::move(entries);
     if (! shuffle_) order_ = entry_ids_.clone();
-    if (before.is_some())
-        current_index_ = signed_index(position(entry_ids_.as_slice(), *before));
+    if (before.is_some()) current_index_ = signed_index(position(entry_ids_.as_slice(), *before));
     content_revision_ = revision_ = revision;
     return Ok(PlayerQueueChange::Unchanged);
 }
@@ -394,10 +391,9 @@ auto PlayerQueue::previous() -> Result<PlayerQueueChange, String> {
     if (random_playback()) {
         auto revision = rstd_try(next_revision());
         --history_cursor_;
-        auto before = current_entry_id();
-        current_index_ =
-            signed_index(position(entry_ids_.as_slice(), history_[history_cursor_]));
-        revision_ = revision;
+        auto before    = current_entry_id();
+        current_index_ = signed_index(position(entry_ids_.as_slice(), history_[history_cursor_]));
+        revision_      = revision;
         return Ok(current_change(before) == PlayerQueueChange::Unchanged
                       ? PlayerQueueChange::Restart
                       : PlayerQueueChange::CurrentChanged);

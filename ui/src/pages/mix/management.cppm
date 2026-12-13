@@ -22,11 +22,11 @@ enum class MixManagementMode
 };
 
 struct MixManagementSnapshot {
-    MixManagementMode          mode {};
-    BrowseRows                 rows;
+    MixManagementMode                          mode {};
+    BrowseRows                                 rows;
     rstd::rc::Rc<const rstd::string::SmallStr> error;
-    bool                       loading {}, has_more {}, submitting {};
-    rstd::rc::Rc<const ClientMessage> choice_error;
+    bool                                       loading {}, has_more {}, submitting {};
+    rstd::rc::Rc<const ClientMessage>          choice_error;
 };
 } // namespace qcm::vui_ui
 
@@ -54,11 +54,11 @@ struct MixNameInput {
 
 [[vui::compose]]
 auto remember_mix_name() -> MixNameInput {
-    auto        edit    = cx::remember([] {
+    auto       edit    = cx::remember([] {
         return TextEdit::create(""_str).unwrap();
     });
-    const auto  current = cx::snapshot(edit.value());
-    const auto  focus   = *cx::require(cx::remember_focus_requester().get());
+    const auto current = cx::snapshot(edit.value());
+    const auto focus   = *cx::require(cx::remember_focus_requester().get());
     cx::on_change({}, [focus] {
         (void)focus.request_focus_when_ready();
     });
@@ -70,8 +70,8 @@ auto create_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String
                    cx::Content cancel, cx::Action<void(PopupCloseReason)> dismiss,
                    mat::DialogOptions options) -> cx::Element {
     const auto [edit, focus, valid] = remember_mix_name();
-    const bool pending = snapshot.submitting;
-    const auto submit  = cx::TextFieldSubmitAction { [create, pending](const TextEditState& state) {
+    const bool pending              = snapshot.submitting;
+    const auto submit = cx::TextFieldSubmitAction { [create, pending](const TextEditState& state) {
         if (! pending && valid_mix_name(state)) create(String::make(state.text.text()));
     } };
     return mat::alert_dialog({

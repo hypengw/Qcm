@@ -114,8 +114,8 @@ struct MediaActionCommand {
     cx::OptionalAction<void(String)> on_error;
 };
 
-using ReadMediaActions     = cx::Action<Option<MediaActionsSnapshot>(const MediaKey&)>;
-using DispatchMediaAction  = cx::Action<void(MediaActionCommand)>;
+using ReadMediaActions             = cx::Action<Option<MediaActionsSnapshot>(const MediaKey&)>;
+using DispatchMediaAction          = cx::Action<void(MediaActionCommand)>;
 using OpenCommentsSignature        = void(MediaKey, String, cx::FocusRequester);
 using OpenMediaComments            = cx::Action<OpenCommentsSignature>;
 using OptionalOpenMediaComments    = cx::OptionalAction<OpenCommentsSignature>;
@@ -134,9 +134,9 @@ struct MediaPlaylistManagement {
 
 struct MediaPlaylistSource {
     rstd::rc::Rc<const ClientMessage> error;
-    bool                            loading {}, has_more {};
-    cx::Action<void()>              load;
-    Option<MediaPlaylistManagement> management;
+    bool                              loading {}, has_more {};
+    cx::Action<void()>                load;
+    Option<MediaPlaylistManagement>   management;
 
     auto clone() const -> MediaPlaylistSource {
         return { error, loading, has_more, load, management.clone() };
@@ -193,11 +193,10 @@ struct [[pmacro::derive("rstd::Clone")]] MediaActionsHostArgs {
 auto media_actions_host(MediaActionsHostArgs args) -> cx::Element;
 
 [[vui::compose]]
-auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label)
-    -> cx::Element;
+auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label) -> cx::Element;
 
 [[vui::compose]]
 auto media_actions_button(MediaActionsMount mount, const MediaKey& subject, ref<str> label,
-                          Option<MediaKey> source = {},
+                          Option<MediaKey>   source    = {},
                           MediaMenuPlacement placement = MediaMenuPlacement::Auto) -> cx::Element;
 } // namespace qcm::vui_ui

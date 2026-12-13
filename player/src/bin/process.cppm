@@ -389,9 +389,9 @@ export auto run() -> coro<Result<i32, String>> {
     if (heap.is_err()) co_return Err("player memory heap allocation failed"_Str);
     auto queues = SharedAllocator::try_make_in(heap->allocator(), heap->allocator());
     if (queues.is_err()) co_return Err("player audio allocator initialization failed"_Str);
-    auto http_pool = heap->try_make_pool({ .slab_bytes             = usize(64 * 1024),
-                                           .retained_bytes         = usize(),
-                                           .size_classes           = rstd::alloc::PoolSizeClasses::Fine,
+    auto http_pool = heap->try_make_pool({ .slab_bytes     = usize(64 * 1024),
+                                           .retained_bytes = usize(),
+                                           .size_classes   = rstd::alloc::PoolSizeClasses::Fine,
                                            .target_blocks_per_slab = usize(8),
                                            .min_slab_bytes         = heap->page_size(),
                                            .slab_granularity       = heap->page_size() });
@@ -417,8 +417,10 @@ export auto run() -> coro<Result<i32, String>> {
         (void)co_await rstd::move(input).unwrap().close();
         co_return Err(rstd::move(writer).unwrap_err());
     }
-    Session session(rstd::move(changed).unwrap(), rstd::move(input).unwrap(),
-                    rstd::move(writer).unwrap(), rstd::move(queues).unwrap(),
+    Session session(rstd::move(changed).unwrap(),
+                    rstd::move(input).unwrap(),
+                    rstd::move(writer).unwrap(),
+                    rstd::move(queues).unwrap(),
                     rstd::move(http).unwrap());
     co_return Ok(co_await session.run());
 }

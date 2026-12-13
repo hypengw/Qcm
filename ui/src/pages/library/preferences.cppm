@@ -52,11 +52,11 @@ SavedLibrary {
 
 struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", decode_only)]]
 LegacyLibraryRule {
-    i32    group;
-    String field;
-    String condition;
+    i32                                                 group;
+    String                                              field;
+    String                                              condition;
     [[pmacro::helper("serde::derive", default)]] String text;
-    [[pmacro::helper("serde::derive", default)]] i32 number;
+    [[pmacro::helper("serde::derive", default)]] i32    number;
 };
 
 struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", decode_only)]]
@@ -72,19 +72,17 @@ LegacyLibraryFilter {
 };
 
 struct [[pmacro::derive("serde::derive"),
-         pmacro::helper("serde::derive", decode_only, ignore_unknown)]]
-LegacyLibraryPage {
+         pmacro::helper("serde::derive", decode_only, ignore_unknown)]] LegacyLibraryPage {
     [[pmacro::helper("serde::derive", default)]] Option<String> sort;
-    [[pmacro::helper("serde::derive", default)]] Option<bool> ascending;
+    [[pmacro::helper("serde::derive", default)]] Option<bool>   ascending;
     [[pmacro::helper("serde::derive", default)]] Option<String> layout;
-    [[pmacro::helper("serde::derive", default)]] Option<u32> spacing;
+    [[pmacro::helper("serde::derive", default)]] Option<u32>    spacing;
 };
 
 struct [[pmacro::derive("serde::derive"),
-         pmacro::helper("serde::derive", decode_only, ignore_unknown)]]
-LegacyLibraryDisplay {
+         pmacro::helper("serde::derive", decode_only, ignore_unknown)]] LegacyLibraryDisplay {
     [[pmacro::helper("serde::derive", default)]] Option<String> layout;
-    [[pmacro::helper("serde::derive", default)]] Option<u32> spacing;
+    [[pmacro::helper("serde::derive", default)]] Option<u32>    spacing;
 };
 } // namespace qcm::vui_ui
 
@@ -211,8 +209,8 @@ auto legacy_library_display(LibraryDisplay baseline, const Option<String>& layou
 
 auto legacy_library_page(LibraryCategory category, const rstd::json::Value& value)
     -> Result<LibraryPreference, String> {
-    const auto saved = rstd_try(rstd::json::decode_value<LegacyLibraryPage>(value),
-                                rstd::format("{}", _e));
+    const auto saved =
+        rstd_try(rstd::json::decode_value<LegacyLibraryPage>(value), rstd::format("{}", _e));
     auto order = library_default_order(category);
     if (saved.sort) {
         const auto field = legacy_choice(legacy_orders, saved.sort->as_str());
@@ -226,8 +224,8 @@ auto legacy_library_page(LibraryCategory category, const rstd::json::Value& valu
 
 auto legacy_library_filter(LibraryCategory category, const rstd::json::Value& value)
     -> Result<LibraryRules, String> {
-    const auto saved = rstd_try(rstd::json::decode_value<LegacyLibraryFilter>(value),
-                                rstd::format("{}", _e));
+    const auto saved =
+        rstd_try(rstd::json::decode_value<LegacyLibraryFilter>(value), rstd::format("{}", _e));
     auto set = make_rc<LibraryRuleSet>();
     for (const auto& rule : saved.rules.as_slice()) {
         const auto field     = legacy_choice(legacy_fields, rule.field.as_str());
@@ -236,8 +234,9 @@ auto legacy_library_filter(LibraryCategory category, const rstd::json::Value& va
         set.get()->rules.push({ rule.group,
                                 *field,
                                 *condition,
-                                rule.text.is_empty() ? rstd::rc::Rc<const String> {}
-                                                     : make_rc<String>(rule.text.clone()).to_const(),
+                                rule.text.is_empty()
+                                    ? rstd::rc::Rc<const String> {}
+                                    : make_rc<String>(rule.text.clone()).to_const(),
                                 rule.number });
     }
     for (const auto& link : saved.links.as_slice())
@@ -249,14 +248,14 @@ auto legacy_library_filter(LibraryCategory category, const rstd::json::Value& va
 
 auto legacy_artist_display(LibraryDisplay baseline, const rstd::json::Value& value)
     -> Result<LibraryDisplay, String> {
-    const auto saved = rstd_try(rstd::json::decode_value<LegacyLibraryDisplay>(value),
-                                rstd::format("{}", _e));
+    const auto saved =
+        rstd_try(rstd::json::decode_value<LegacyLibraryDisplay>(value), rstd::format("{}", _e));
     return legacy_library_display(baseline, saved.layout, saved.spacing);
 }
 
 auto legacy_library_preferences(ref<FsPath> path) -> LibraryPreferences {
     LibraryPreferences preferences;
-    const auto parent = path.parent();
+    const auto         parent = path.parent();
     if (! parent) return preferences;
     const auto snapshot = PathBuf::from(*parent).join("legacy-qt-ui.json"_str);
     auto       input    = rstd::fs::read_to_string(snapshot.as_path());
@@ -269,7 +268,7 @@ auto legacy_library_preferences(ref<FsPath> path) -> LibraryPreferences {
     auto snapshot_json = rstd::json::from_str(input->as_str());
     if (! snapshot_json) {
         rstd::io::eprintln("Qcm library: Could not decode legacy snapshot: {}",
-                          snapshot_json.unwrap_err());
+                           snapshot_json.unwrap_err());
         return preferences;
     }
     const auto version = snapshot_json->get("version"_str);
@@ -285,7 +284,7 @@ auto legacy_library_preferences(ref<FsPath> path) -> LibraryPreferences {
         return preferences;
     }
     if (const auto value = saved.get("category"_str)) {
-        const auto name     = (*value)->as_str();
+        const auto name = (*value)->as_str();
         const auto category =
             name ? legacy_choice(legacy_categories, *name) : Option<LibraryCategory> {};
         if (category)
@@ -306,9 +305,8 @@ auto legacy_library_preferences(ref<FsPath> path) -> LibraryPreferences {
             if (rules)
                 page->filter = rstd::move(rules).unwrap();
             else
-                rstd::io::eprintln("Qcm library: Skipping legacy {} filter: {}",
-                                  name,
-                                  rules.unwrap_err());
+                rstd::io::eprintln(
+                    "Qcm library: Skipping legacy {} filter: {}", name, rules.unwrap_err());
         }
         preferences.at(category) = rstd::move(page).unwrap();
     }
@@ -318,7 +316,7 @@ auto legacy_library_preferences(ref<FsPath> path) -> LibraryPreferences {
             preferences.artist_display = *display;
         else
             rstd::io::eprintln("Qcm library: Skipping legacy artist_display: {}",
-                              display.unwrap_err());
+                               display.unwrap_err());
     }
     return preferences;
 }

@@ -376,8 +376,9 @@ auto Storage::read_segment(i64 id, u64 block) -> DbResult<Option<Bytes>> {
         rstd_try(remove_segment(id, number));
         return Ok(None());
     }
-    auto file  = rstd::move(opened).unwrap();
-    Vec<u8, rstd::alloc::SharedAllocator> bytes(backend_memory_allocator(BackendMemoryKind::Resource));
+    auto                                  file = rstd::move(opened).unwrap();
+    Vec<u8, rstd::alloc::SharedAllocator> bytes(
+        backend_memory_allocator(BackendMemoryKind::Resource));
     bytes.resize(usize((range.end - range.start).to_primitive()), u8());
     auto offset     = HEADER_LEN + u64(slot.to_primitive()) * meta.geometry.block;
     auto read       = file.read_exact_at(bytes.as_mut_slice().as_mut_ref(), offset);

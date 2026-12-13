@@ -60,11 +60,11 @@ export auto media_item_type(MediaKind kind) -> ItemType {
 namespace
 {
 struct MediaActionItem {
-    Option<SmallStr>   name;
+    Option<SmallStr>           name;
     Rc<const StoreVector<i64>> artists;
-    Option<bool>       favorite, can_play;
-    Option<i32>        mix_type;
-    Option<i64>        album;
+    Option<bool>               favorite, can_play;
+    Option<i32>                mix_type;
+    Option<i64>                album;
 };
 
 auto read_item(const BackendEntities::Read& entities, i64 id, MediaKind kind)
@@ -134,7 +134,8 @@ auto copy_text(const MediaActionItem& item, MediaActionKind kind,
         auto names = copy_artist_names(item, entities);
         if (! names.is_empty()) return Some(rstd::move(names));
     } else if (kind == MediaActionKind::CopyAlbum) {
-        if (auto album = song_album_name(item, entities)) return Some(String::make(album->as_str()));
+        if (auto album = song_album_name(item, entities))
+            return Some(String::make(album->as_str()));
     } else if ((kind == MediaActionKind::CopyTitle ||
                 kind == MediaActionKind::CopySongInformation) &&
                item.name && ! item.name->as_str().trim().is_empty()) {
@@ -171,8 +172,7 @@ auto mutation_option(bool pending, bool enabled = true, DisabledReason reason = 
 auto song_relations(const MediaActionItem& item, const BackendEntities::Read& entities)
     -> SongRelations {
     SongRelations result;
-    if (item.album)
-        result.album = Some(MediaKey { MediaKind::Album, *item.album });
+    if (item.album) result.album = Some(MediaKey { MediaKind::Album, *item.album });
     if (! item.artists || item.artists->is_empty()) return result;
 
     auto rows = make_store_rc<BrowseRowList>(store_allocator());
@@ -289,7 +289,7 @@ export auto project_media_actions(const MediaKey& key, const BackendEntities& ow
         [[fallthrough]];
     case MediaKind::AlbumArtist:
     case MediaKind::Artist:
-        snapshot.collected = item->favorite && *item->favorite;
+        snapshot.collected  = item->favorite && *item->favorite;
         snapshot.collection = mutation_option(
             pending, item->favorite.is_some(), DisabledReason::FavoriteStatusUnavailable);
         break;

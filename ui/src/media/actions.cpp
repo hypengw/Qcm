@@ -310,9 +310,9 @@ auto comments_item(const MediaActionOption& option, PopupState popup, ActionPopu
 }
 
 struct CopyTrigger {
-    cx::NodeRef anchor;
+    cx::NodeRef        anchor;
     cx::FocusRequester focus;
-    mat::ClickAction hover, activate, leave_for_sibling;
+    mat::ClickAction   hover, activate, leave_for_sibling;
 };
 
 enum class MenuEntry
@@ -555,7 +555,7 @@ auto copy_label(MediaActionKind kind) -> String {
 auto copy_menu_items(const Rc<const MediaMenu>& menu, const Option<cx::NodeRef>& initial,
                      mat::ClickAction back) -> cx::Element {
     const auto& snapshot = menu->snapshot;
-    Index count {};
+    Index       count {};
     for (auto choice : copy_choices) count += Index((snapshot.*choice.option).visible);
     Index            index {};
     bool             focus_bound {};
@@ -596,9 +596,9 @@ struct CopySubmenu {
 
 [[vui::compose]]
 auto remember_copy_submenu(const Rc<const MediaMenu>& menu) -> CopySubmenu {
-    const auto  popup    = menu->popup;
-    const auto  active   = menu->active;
-    const auto  read     = menu->read;
+    const auto popup  = menu->popup;
+    const auto active = menu->active;
+    const auto read   = menu->read;
     const auto state  = cx::state(CopyMenuState {});
     const auto anchor = menu->entries.copy ? cx::node() : cx::NodeRef {};
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
@@ -614,7 +614,7 @@ auto remember_copy_submenu(const Rc<const MediaMenu>& menu) -> CopySubmenu {
         (void)state.set({});
         (void)focus.request_focus_when_ready();
     } };
-    const CopyTrigger      copy {
+    const CopyTrigger copy {
         anchor,
         focus,
         [show] {
@@ -704,7 +704,7 @@ auto dialog_text(ref<str> text, const mat::DialogContentStyle& style) -> cx::Ele
 
 [[vui::compose]]
 auto playlist_management_button(String label, mat::VectorIcon icon, bool enabled,
-                                cx::Action<Option<MediaKey>()> read_subject,
+                                cx::Action<Option<MediaKey>()>    read_subject,
                                 cx::Action<void(const MediaKey&)> open) -> cx::Element {
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
     auto       button = mat::icon_button({
@@ -758,19 +758,18 @@ auto remember_playlist_header(const PlaylistSession& session, bool enabled,
                 if (! latest || ! available(latest->add_to_playlist)) return None();
                 return Some(rstd::move(latest->subject));
             };
-            cx::RemountContent content =
-                [management, enabled, read_subject] {
-                    return cx::Row { playlist_management_button(l10n::playback::create_mix(),
-                                                                icons::add(),
-                                                                enabled,
-                                                                read_subject,
-                                                                management.create),
-                                     playlist_management_button(l10n::playback::link_mix(),
-                                                                icons::add_link(),
-                                                                enabled,
-                                                                read_subject,
-                                                                management.link) };
-                };
+            cx::RemountContent content = [management, enabled, read_subject] {
+                return cx::Row { playlist_management_button(l10n::playback::create_mix(),
+                                                            icons::add(),
+                                                            enabled,
+                                                            read_subject,
+                                                            management.create),
+                                 playlist_management_button(l10n::playback::link_mix(),
+                                                            icons::add_link(),
+                                                            enabled,
+                                                            read_subject,
+                                                            management.link) };
+            };
             return rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
         });
 }
@@ -779,22 +778,21 @@ auto remember_playlist_header(const PlaylistSession& session, bool enabled,
 auto remember_playlist_choice(const PlaylistSession&           session,
                               cx::State<PlaylistWriteFeedback> feedback_state) -> ActivateMedia {
     const auto& [popup, active, read, dispatch] = session;
-    return cx::remember(
-        { cx::by_identity(active.origin), read, dispatch }, [&]() -> ActivateMedia {
-            return [popup, active, read, dispatch, feedback_state](MediaActivation item) {
-                (void)feedback_state.set({});
-                submit_action(popup,
-                              active,
-                              read,
-                              dispatch,
-                              MediaActionKind::AddToPlaylist,
-                              Some(rstd::move(item.key)),
-                              false,
-                              [feedback_state](String message) {
-                                  (void)feedback_state.set({ share_store_text(message.as_str()) });
-                              });
-            };
-        });
+    return cx::remember({ cx::by_identity(active.origin), read, dispatch }, [&]() -> ActivateMedia {
+        return [popup, active, read, dispatch, feedback_state](MediaActivation item) {
+            (void)feedback_state.set({});
+            submit_action(popup,
+                          active,
+                          read,
+                          dispatch,
+                          MediaActionKind::AddToPlaylist,
+                          Some(rstd::move(item.key)),
+                          false,
+                          [feedback_state](String message) {
+                              (void)feedback_state.set({ share_store_text(message.as_str()) });
+                          });
+        };
+    });
 }
 
 auto playlist_choices(const MediaActionOption& option, BrowseRows playlists,
@@ -937,8 +935,7 @@ auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> la
 }
 
 auto media_actions_button(MediaActionsMount mount, const MediaKey& subject, ref<str> label,
-                          Option<MediaKey> source,
-                          MediaMenuPlacement placement) -> cx::Element {
+                          Option<MediaKey> source, MediaMenuPlacement placement) -> cx::Element {
     auto group = cx::group(
         cx::Key { rstd::format("{}:{}", unsigned(subject.kind), subject.id.as_str()).as_str() });
     const auto anchor = cx::node();

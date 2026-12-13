@@ -50,12 +50,11 @@ inline auto copy_wire_texts(rstd::slice<rstd::string::SmallStr> values)
 }
 
 inline constexpr rstd::prelude::u32 version { 3 };
-inline constexpr auto image_cache_partition_header = "qcm-image-cache-partition"_str;
+inline constexpr auto               image_cache_partition_header = "qcm-image-cache-partition"_str;
 
 template<typename T>
-auto encode_bytes_in(const T&                    value,
-                     rstd::alloc::SharedAllocator allocator,
-                     rstd::prelude::usize         limit = rstd::prelude::usize(64 * 1024 * 1024))
+auto encode_bytes_in(const T& value, rstd::alloc::SharedAllocator allocator,
+                     rstd::prelude::usize limit = rstd::prelude::usize(64 * 1024 * 1024))
     -> rstd::Result<rstd::bytes::Bytes, liproto::Error> {
     auto encoded = liproto::encode_to_vec_in(value, rstd::move(allocator), limit);
     if (encoded.is_err()) return rstd::Err(encoded.unwrap_err());

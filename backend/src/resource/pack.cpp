@@ -104,7 +104,8 @@ auto Pack::read(u64 committed, const PackEntry& entry) -> Result<Bytes, Error> {
     if (committed > u64(16 * 1024 * 1024) || entry.offset < u64(64) || entry.offset > committed ||
         entry.length > committed - entry.offset)
         return Err(error("invalid packed object"_str));
-    Vec<u8, rstd::alloc::SharedAllocator> bytes(backend_memory_allocator(BackendMemoryKind::Resource));
+    Vec<u8, rstd::alloc::SharedAllocator> bytes(
+        backend_memory_allocator(BackendMemoryKind::Resource));
     bytes.resize(usize(entry.length.to_primitive()), u8());
     rstd_try(file_.read_exact_at(bytes.as_mut_slice().as_mut_ref(), entry.offset));
     if (rstd_try(hash(bytes.as_slice())) != entry.digest)

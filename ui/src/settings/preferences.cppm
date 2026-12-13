@@ -301,7 +301,8 @@ export auto apply_preferences(Preferences& model, SettingsRoute route, Preferenc
         return route == SettingsRoute::Performance &&
                apply_number(model.gpu_cache_mib, image_cache_range, value);
     case PreferencesAction::SetDiagnostics:
-        if (route != SettingsRoute::Performance || value > 1 || model.diagnostics_enabled == bool(value))
+        if (route != SettingsRoute::Performance || value > 1 ||
+            model.diagnostics_enabled == bool(value))
             return false;
         model.diagnostics_enabled = bool(value);
         return true;
@@ -330,8 +331,8 @@ auto language_label(UiLanguage language) -> String {
 [[vui::compose]]
 auto language_page(UiLanguage selected, PreferencesActions send, const mat::Theme& theme)
     -> cx::Element {
-    constexpr Index count = sizeof(ui_languages) / sizeof(ui_languages[0]);
-    const auto colors = settings_item_colors(theme);
+    constexpr Index  count  = sizeof(ui_languages) / sizeof(ui_languages[0]);
+    const auto       colors = settings_item_colors(theme);
     Vec<cx::Element> rows;
     for (Index i {}; i < count; ++i) {
         const auto choice = ui_languages[i];
@@ -387,10 +388,10 @@ auto grouped_row(mat::ListItemArgs args, mat::ListItemSegment segment, const mat
                                                               top ? medium.top_right : 0,
                                                               bottom ? medium.bottom_right : 0,
                                                               bottom ? medium.bottom_left : 0 });
-    args.segment = segment;
-    args.padding = Some(Insets(grouped_row_padding));
-    args.colors  = Some(settings_item_colors(theme));
-    args.shapes  = Some(mat::ListItemShapes { shape, shape, shape, shape });
+    args.segment      = segment;
+    args.padding      = Some(Insets(grouped_row_padding));
+    args.colors       = Some(settings_item_colors(theme));
+    args.shapes       = Some(mat::ListItemShapes { shape, shape, shape, shape });
     return mat::list_item(rstd::move(args));
 }
 
@@ -431,9 +432,9 @@ template<const auto& options, class T>
 [[vui::compose]]
 auto theme_choice_row(T selected, PreferencesActions send, Scalar width,
                       mat::ListItemSegment segment, const mat::Theme& theme) -> cx::Element {
-    const auto messages = l10n::settings::messages();
-    constexpr auto count = sizeof(options.choices) / sizeof(options.choices[0]);
-    cx::Element choices;
+    const auto     messages = l10n::settings::messages();
+    constexpr auto count    = sizeof(options.choices) / sizeof(options.choices[0]);
+    cx::Element    choices;
     if constexpr (count <= 3) {
         Vec<mat::SegmentedButtonItem> items;
         for (auto choice : options.choices)
@@ -589,7 +590,7 @@ auto preview_fade_setting(unsigned value, bool enabled, PreferencesActions send,
                           const mat::Theme& theme) -> cx::Element {
     constexpr auto variant = mat::SliderVariant::Legacy;
     auto           style   = mat::slider_style(theme, variant);
-    style.length = width;
+    style.length           = width;
     return cx::Column { title(l10n::settings::fade_duration(i64(value)).as_str(), theme),
                         number_slider(l10n::settings::fade_label(),
                                       value,
@@ -607,14 +608,14 @@ auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Sc
     auto style = mat::slider_style(theme, mat::SliderVariant::Legacy);
     // The slider measures the track and thumb together along its axis.
     style.length = rstd::cmp::max(Scalar(0), grouped_content_width(width) - style.thumb_size);
-    auto slider = number_slider(l10n::settings::fade_label(),
-                                value,
-                                fade_range,
-                                PreferencesAction::SetFade,
-                                send,
-                                style,
-                                mat::SliderVariant::Legacy,
-                                enabled);
+    auto slider  = number_slider(l10n::settings::fade_label(),
+                                 value,
+                                 fade_range,
+                                 PreferencesAction::SetFade,
+                                 send,
+                                 style,
+                                 mat::SliderVariant::Legacy,
+                                 enabled);
     return grouped_row({ .headline = l10n::settings::fade_duration(i64(value)),
                          .supporting_content =
                              [slider = rstd::move(slider)] {
@@ -714,8 +715,8 @@ auto preview_audio_page(const Preferences& model, PreferencesActions send, Size 
 }
 
 [[vui::compose]]
-auto queue_page(bool random_playback, PreferencesActions send, bool enabled, const mat::Theme& theme)
-    -> cx::Element {
+auto queue_page(bool random_playback, PreferencesActions send, bool enabled,
+                const mat::Theme& theme) -> cx::Element {
     return mat::toggleable_list_item({
         .headline   = l10n::settings::random_playback(),
         .supporting = l10n::settings::random_playback_help(),
@@ -990,8 +991,7 @@ auto preferences_content(PreferencesViewArgs args) -> cx::Element {
         return queue_page(model.random_playback, send, presentation.random_enabled, theme);
     case SettingsRoute::Performance:
         return performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
-    case SettingsRoute::Storage:
-        return storage_page(usage, send, presentation, theme);
+    case SettingsRoute::Storage: return storage_page(usage, send, presentation, theme);
     default: return {};
     }
 }

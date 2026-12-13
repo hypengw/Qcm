@@ -161,16 +161,16 @@ public:
                 luato::Error::make(luato::ErrorKind::Module,
                                    String::make("plugin:script"_str),
                                    String::make("provider script must return one table"_str)));
-        auto module           = rstd::move(first).as_Table().value;
-        auto resource_scope   = rstd_try(optional_lua_function(module, "resource_scope"_str));
-        auto funcs            = rstd_try(LuaImpl::read(module));
+        auto module                 = rstd::move(first).as_Table().value;
+        auto resource_scope         = rstd_try(optional_lua_function(module, "resource_scope"_str));
+        auto funcs                  = rstd_try(LuaImpl::read(module));
         context.get()->session_save = Some(rstd_try(funcs.save.clone()));
-        auto settings         = rstd_try(optional_lua_function(module, "settings_definition"_str));
-        auto host             = LuaProviderHost(rstd::move(state),
-                                                rstd::move(context),
-                                                rstd::move(funcs),
-                                                rstd::move(resource_scope),
-                                                {});
+        auto settings = rstd_try(optional_lua_function(module, "settings_definition"_str));
+        auto host     = LuaProviderHost(rstd::move(state),
+                                        rstd::move(context),
+                                        rstd::move(funcs),
+                                        rstd::move(resource_scope),
+                                        {});
         if (settings.is_some()) {
             auto result = rstd_try(settings->call<luato::LuaValue>(single_result()));
             host.settings_definition_ =
@@ -1089,9 +1089,8 @@ public:
         return call_with_context<Option<RadioBatch>>(
             host_.clone(),
             rstd::move(context),
-            [native_id = rstd::move(native_id),
-             checkpoint =
-                 rstd::move(checkpoint)](LuaProviderHost& host, Rc<LuaCallState> call) mutable {
+            [native_id = rstd::move(native_id), checkpoint = rstd::move(checkpoint)](
+                LuaProviderHost& host, Rc<LuaCallState> call) mutable {
                 return host.restore_queue_async(
                     rstd::move(call), rstd::move(native_id), rstd::move(checkpoint));
             });

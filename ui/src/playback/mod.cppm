@@ -28,7 +28,7 @@ constexpr Scalar seek_time_width     = 38;
 constexpr Scalar seek_gap            = 5;
 constexpr Scalar seek_row_width      = seek_track_width + 2 * (seek_time_width + seek_gap);
 constexpr Scalar playback_pane_inset = 16;
-} // namespace
+} // namespace playback_detail
 } // namespace qcm::vui_ui
 
 export namespace qcm::vui_ui
@@ -84,9 +84,9 @@ struct PlaybackState {
     PlaybackMode            mode { PlaybackMode::Sequential };
     bool                    shuffle {}, random_playback {};
     bool                    connected {}, playing {}, can_previous {}, can_next {}, seekable {};
-    bool can_play_pause { true }, can_set_volume { true }, can_change_order { true };
-    bool busy {};
-    PlaybackBarMode         bar_mode { PlaybackBarMode::Hidden };
+    bool            can_play_pause { true }, can_set_volume { true }, can_change_order { true };
+    bool            busy {};
+    PlaybackBarMode bar_mode { PlaybackBarMode::Hidden };
 
     auto entry_id() const -> QueueEntryId { return track ? track->entry_id : QueueEntryId {}; }
 
@@ -113,7 +113,7 @@ struct PlaybackPosition {
 
 struct PlaybackPositionSource {
     vui::state::Value<PlaybackPosition> live;
-    PlaybackPosition                   sample;
+    PlaybackPosition                    sample;
 
     auto has_live_value() const -> bool { return live.id() != vui::state::NodeId {}; }
 };
@@ -140,9 +140,9 @@ struct QueueSnapshot {
     SmallStr title;
     // Entry IDs must be unique within the queue and stable across snapshots.
     Rc<const QueueRowList> entries;
-    Option<QueueEntryId>      current_entry_id;
-    bool                      connected {}, can_jump {}, can_remove {}, can_restart_radio {};
-    bool                      radio {}, exhausted {};
+    Option<QueueEntryId>   current_entry_id;
+    bool                   connected {}, can_jump {}, can_remove {}, can_restart_radio {};
+    bool                   radio {}, exhausted {};
 
     QueueSnapshot() = default;
     QueueSnapshot(const QueueSnapshot& other)
@@ -237,7 +237,8 @@ struct PlaybackBarActions {
     OptionalContent        more;
 };
 
-constexpr vui::Scalar lyrics_split_width = 2 * (playback_detail::seek_row_width + 2 * playback_detail::playback_pane_inset);
+constexpr vui::Scalar lyrics_split_width =
+    2 * (playback_detail::seek_row_width + 2 * playback_detail::playback_pane_inset);
 
 constexpr auto play_bar_is_wide(Scalar width) -> bool { return width >= 650; }
 

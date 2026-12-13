@@ -112,11 +112,11 @@ auto image_http(Rc<QcmService> service, liserveto::Request request) -> coro<Http
     auto id_text    = parameter_text(request, "id"_str);
     auto id         = parse_i64(id_text.as_str());
     if (id.is_none()) co_return Err(ProcessError::NotFound());
-    const auto partition_header = qcm::protocol::image_cache_partition_header;
+    const auto       partition_header = qcm::protocol::image_cache_partition_header;
     Option<ref<str>> partition;
     if (request.head().headers.contains(partition_header)) {
         auto value = request.head().headers.get_unique_text(partition_header);
-        partition = Some(value.is_ok() && *value ? **value : ""_str);
+        partition  = Some(value.is_ok() && *value ? **value : ""_str);
     }
     auto headers = resource_request_headers(request);
     auto plan    = rstd_co_try(co_await service.get()->image_resource_plan(

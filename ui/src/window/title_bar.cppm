@@ -19,14 +19,13 @@ auto qcm_content_size(vui::host::WindowCaption& caption, vui::Size surface) -> v
 [[vui::compose]]
 auto window_frame(vui::host::WindowCaption* caption, vui::Size viewport, cx::Element body,
                   Vec<mat::WindowTitleBarAction> actions = {}) -> cx::Element {
-    const auto state = cx::read(caption->value());
+    const auto       state = cx::read(caption->value());
     Vec<cx::Element> parts;
     if (state.visible)
-        parts.push(mat::window_title_bar(
-                       { .title    = "Qcm"_Str,
-                         .width    = viewport.width,
-                         .controls = caption->controls(state),
-                         .actions  = rstd::move(actions) })
+        parts.push(mat::window_title_bar({ .title    = "Qcm"_Str,
+                                           .width    = viewport.width,
+                                           .controls = caption->controls(state),
+                                           .actions  = rstd::move(actions) })
                        .key(cx::Key { "caption"_str }));
     parts.push(cx::Stack { rstd::move(body) }
                    .width(viewport.width)

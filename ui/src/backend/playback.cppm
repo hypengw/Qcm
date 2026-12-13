@@ -465,7 +465,7 @@ auto queue_control(PlaybackControl control, const PlaybackQueueData* queue)
         return Some(rstd::move(request));
     }
     if (control == PlaybackControl::CycleMode) {
-        auto request        = queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_LOOP, *queue);
+        auto       request  = queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_LOOP, *queue);
         const auto mode     = next_playback_mode(queue->mode);
         request.f_loop_mode = i32(static_cast<int>(loop_mode(mode)));
         return Some(rstd::move(request));

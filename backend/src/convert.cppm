@@ -26,7 +26,8 @@ struct Impl<convert::From<qcm::backend::Album>, WireBox<p_qcm::p_msg::p_entity::
 
 template<>
 struct Impl<convert::From<qcm::backend::Artist>, WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>> {
-    static auto from(qcm::backend::Artist artist) -> WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>;
+    static auto from(qcm::backend::Artist artist)
+        -> WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>;
 };
 
 template<>
@@ -55,7 +56,8 @@ struct Impl<convert::From<qcm::backend::Timestamp>, WireBox<p_google::p_protobuf
     static auto from(qcm::backend::Timestamp value) -> WireBox<p_google::p_protobuf::M_Timestamp>;
 };
 template<>
-struct Impl<convert::From<qcm::backend::DatabaseDateTime>, WireBox<p_google::p_protobuf::M_Timestamp>> {
+struct Impl<convert::From<qcm::backend::DatabaseDateTime>,
+            WireBox<p_google::p_protobuf::M_Timestamp>> {
     static auto from(qcm::backend::DatabaseDateTime value)
         -> WireBox<p_google::p_protobuf::M_Timestamp>;
 };
@@ -68,7 +70,9 @@ struct Impl<convert::From<qcm::backend::HomeBlock>, WireBox<p_qcm::p_msg::p_mode
     static auto from(qcm::backend::HomeBlock value) -> WireBox<p_qcm::p_msg::p_model::M_HomeBlock>;
 };
 template<>
-struct Impl<convert::From<ref<qcm::backend::HomeBlock>>, WireBox<p_qcm::p_msg::p_model::M_HomeBlock>> {
-    static auto from(ref<qcm::backend::HomeBlock> value) -> WireBox<p_qcm::p_msg::p_model::M_HomeBlock>;
+struct Impl<convert::From<ref<qcm::backend::HomeBlock>>,
+            WireBox<p_qcm::p_msg::p_model::M_HomeBlock>> {
+    static auto from(ref<qcm::backend::HomeBlock> value)
+        -> WireBox<p_qcm::p_msg::p_model::M_HomeBlock>;
 };
 } // namespace rstd

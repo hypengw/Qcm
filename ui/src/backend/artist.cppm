@@ -78,13 +78,12 @@ export auto artist_profile(i64 id, MediaKind kind, const BackendEntities& owner,
     const auto artist = owner.read(&pending).artist(id);
     if (! artist || ! artist->name.value) return {};
     const auto& favorite = artist->favorite.value;
-    return make_store_rc<ArtistDetails>(
-               ArtistDetails { { kind, id },
-                               artist->name.value->clone(),
-                               artist->description.value
-                                   ? artist->description.value->clone()
-                                   : SmallStr(),
-                               favorite ? Some(bool(*favorite)) : None() })
+    return make_store_rc<ArtistDetails>(ArtistDetails { { kind, id },
+                                                        artist->name.value->clone(),
+                                                        artist->description.value
+                                                            ? artist->description.value->clone()
+                                                            : SmallStr(),
+                                                        favorite ? Some(bool(*favorite)) : None() })
         .to_const();
 }
 

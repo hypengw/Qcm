@@ -67,12 +67,12 @@ class TaskOwner {
 
     struct Completion;
 
-    auto next(bool stopping) -> ProcessResult<i64>;
+    auto        next(bool stopping) -> ProcessResult<i64>;
     static auto run(Completion completion, coro<empty> body) -> coro<empty>;
-    auto spawn(Kind kind, i64 handle, coro<empty> body, Rc<Response> response = {}) -> Task;
+    auto        spawn(Kind kind, i64 handle, coro<empty> body, Rc<Response> response = {}) -> Task;
     template<class Entry>
     static void finish(Vec<Entry>& entries, i64 handle);
-    void finish(Kind kind, i64 handle);
+    void        finish(Kind kind, i64 handle);
     static void cancel(Task& task);
     template<class Entry>
     static auto drain(Vec<Entry> entries, bool respond_cancelled = false) -> coro<empty>;
@@ -80,18 +80,17 @@ class TaskOwner {
     static auto take_replaced(Vec<Entry>& entries, Match matches) -> Vec<Entry>;
     template<class Entry>
     static auto find(Vec<Entry>& entries, i64 handle) -> Task*;
-    auto find(i64 handle) -> Task*;
+    auto        find(i64 handle) -> Task*;
     static auto wait_owned(rstd::async::watch::Receiver<bool> completed) -> coro<empty>;
     static auto finished() -> coro<empty>;
     template<class Entry>
-    void observe(const Vec<Entry>&                        entries,
-                 Vec<rstd::async::watch::Receiver<bool>>& waiting) const;
+    void observe(const Vec<Entry>& entries, Vec<rstd::async::watch::Receiver<bool>>& waiting) const;
     static auto wait_all(Vec<rstd::async::watch::Receiver<bool>> waiting) -> coro<empty>;
 
 public:
     static auto make() -> Rc<TaskOwner>;
-    auto len() const -> usize { return completions_.len(); }
-    auto start_sync(i64 provider_id, ProviderHandle instance, coro<empty> body)
+    auto        len() const -> usize { return completions_.len(); }
+    auto        start_sync(i64 provider_id, ProviderHandle instance, coro<empty> body)
         -> ProcessResult<i64>;
     template<class F>
     auto start_item_sync(i64 provider_id, ProviderHandle instance, i32 request_id,

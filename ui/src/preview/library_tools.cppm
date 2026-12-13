@@ -4,7 +4,7 @@ import vui.compose;
 
 using namespace rstd::prelude;
 
-namespace cx  = vui::compose;
+namespace cx = vui::compose;
 
 export namespace qcm::vui_ui
 {

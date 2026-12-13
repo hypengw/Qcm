@@ -17,16 +17,16 @@ namespace qcm::vui_ui
 namespace
 {
 struct CommentList {
-    vui::PageId     id;
+    vui::PageId           id;
     SmallStr              parent;
-    CommentOrder    requested {};
+    CommentOrder          requested {};
     StoreVector<SmallStr> ids { store_allocator() };
     StoreSet<SmallStr>    seen = StoreSet<SmallStr>::make_in(store_allocator());
-    CommentPageView view;
+    CommentPageView       view;
     Option<SmallStr>      token;
-    i32             pending;
-    u64             read_revision;
-    bool            appending {};
+    i32                   pending;
+    u64                   read_revision;
+    bool                  appending {};
 };
 
 struct CommentRecord {
@@ -36,11 +36,11 @@ struct CommentRecord {
 } // namespace
 
 export class CommentSession {
-    Option<MediaKey>               item_;
+    Option<MediaKey>                   item_;
     SmallStr                           title_, scope_;
-    i64                            provider_id_;
-    u64                            epoch_, revision_;
-    vui::Serial                    publication_ {};
+    i64                                provider_id_;
+    u64                                epoch_, revision_;
+    vui::Serial                        publication_ {};
     StoreVector<CommentList>           pages_ { store_allocator() };
     Rc<const StoreVector<vui::PageId>> page_ids_;
     StoreMap<SmallStr, CommentRecord>  records_ =
@@ -63,8 +63,8 @@ export class CommentSession {
         records_         = StoreMap<SmallStr, CommentRecord>::make_in(store_allocator());
         reactions_       = StoreMap<i32, SmallStr>::make_in(store_allocator());
         add_page();
-        active().requested  = order;
-        active().view.order = order;
+        active().requested        = order;
+        active().view.order       = order;
         active().view.local_error = CommentPageError::ContextChanged;
     }
 
@@ -124,8 +124,8 @@ export class CommentSession {
     }
 
     auto snapshot_at(usize depth) const -> CommentDialogView {
-        const auto&       list = pages_[depth];
-        auto              view = list.view.clone();
+        const auto&               list = pages_[depth];
+        auto                      view = list.view.clone();
         StoreVector<CommentEntry> rows { store_allocator() };
         rows.reserve(list.ids.len());
         for (const auto& id : list.ids.as_slice())
@@ -225,17 +225,17 @@ private:
             list.token         = None();
             list.view.has_more = false;
         }
-        list.view.error    = {};
+        list.view.error       = {};
         list.view.local_error = {};
-        list.appending     = more;
-        list.read_revision = ++revision_;
+        list.appending        = more;
+        list.read_revision    = ++revision_;
         auto request = comments_request(*item_,
                                         list.requested,
                                         list.token ? Some(list.token->as_str()) : None<ref<str>>(),
                                         list.parent.as_str(),
                                         scope_.as_str());
         if (! request) {
-            list.view.busy  = false;
+            list.view.busy        = false;
             list.view.local_error = CommentPageError::Unavailable;
             return true;
         }

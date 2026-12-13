@@ -23,10 +23,10 @@ import lihttpto;
 import rstd.json;
 import :identity;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
 using qcm::protocol::WireVector;
-using qcm::protocol::make_wire_box;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::make_rc;
@@ -139,7 +139,8 @@ auto create_tmp_provider(TmpProviderStore& store, const ProviderRegistry& regist
                          const p_qcm::p_msg::M_CreateTmpProviderReq& entry)
     -> Result<p_qcm::p_msg::M_QcmMessage, ProcessError> {
     const auto* meta = registry.find(entry.f_type_name.as_str());
-    if (meta == nullptr) return Err(ProcessError::NoSuchProviderType(String::make(entry.f_type_name.as_str())));
+    if (meta == nullptr)
+        return Err(ProcessError::NoSuchProviderType(String::make(entry.f_type_name.as_str())));
     ProviderOptions options;
     options.type_name = meta->type_name.clone();
     options.name      = String::make(""_str);
@@ -177,7 +178,8 @@ auto auth_provider_async(TmpProviderStore& store, i32 request_id,
                          const p_qcm::p_msg::M_AuthProviderReq& entry)
     -> rstd::async::coro<Result<p_qcm::p_msg::M_QcmMessage, ProcessError>> {
     auto target = store.acquire(entry.f_tmp_provider.as_str());
-    if (! target) co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
+    if (! target)
+        co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
     if (entry.f_auth_info.is_none())
         co_return Err(ProcessError::MissingFields(String::make("auth_info"_str)));
     auto input = rstd::into<AuthInput>((*entry.f_auth_info).as_ref());
@@ -190,7 +192,8 @@ auto add_provider_async(TmpProviderStore& store, const ProviderRegistry& registr
                         ProviderMutationWrite& write)
     -> rstd::async::coro<ProcessResult<ProviderMutationOutcome>> {
     auto target = store.acquire(entry.f_tmp_provider.as_str());
-    if (! target) co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
+    if (! target)
+        co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
     const auto* meta = registry.find(target->type_name.as_str());
     if (meta == nullptr) co_return Err(ProcessError::NoSuchProviderType(target->type_name.clone()));
     auto           custom      = rstd_co_try(target.get()->instance.get()->save_session());
@@ -229,7 +232,7 @@ auto get_provider_settings(ProviderRuntime& runtime, i32 request_id,
     auto definition = rstd::json::to_string(rstd::json::Value::Array(rstd::move(definitions)));
     auto rsp        = make_wire_box<p_qcm::p_msg::M_GetProviderSettingsRsp>();
     rsp->f_definition_json = make_wire_text(definition);
-    rsp->f_values_json = make_wire_text(
+    rsp->f_values_json     = make_wire_text(
         rstd_try(rstd::json::encode(snapshot.values), ProcessError::internal(rstd::move(_e))));
     rsp->f_revision = snapshot.revision;
     return Ok(qcm_message(request_id, rstd::move(rsp)));
@@ -557,13 +560,14 @@ auto provider_mutation_response(i32 request_id, ProviderMutationOutcome outcome)
 auto load_radio_queues_async(ProviderRuntime& runtime, sqlito::ExecutorHandle db,
                              SyncCoordinator& coordinator, Vec<i64> providers,
                              ProviderRequestOwnerHandle owner)
-    -> rstd::async::coro<Result<WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>>, ProcessError>> {
+    -> rstd::async::coro<
+        Result<WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>>, ProcessError>> {
     WireVector<WireBox<p_qcm::p_msg::p_model::M_RadioQueue>> queues;
-    auto                                          rows = rstd_co_try(co_await database_run(
+    auto                  rows = rstd_co_try(co_await database_run(
         db.clone(), [providers = rstd::move(providers)](sqlito::Connection& connection) {
             return radio_queue_rows(connection, providers.as_slice());
         }));
-    Vec<ProviderSnapshot>                         snapshots;
+    Vec<ProviderSnapshot> snapshots;
     for (const auto& row : rows.as_slice()) {
         auto provider_id = row.provider_id;
         auto instance    = runtime.acquire(provider_id);
@@ -625,7 +629,8 @@ auto qr_auth_url_async(TmpProviderStore& store, i32 request_id,
                        const p_qcm::p_msg::M_QrAuthUrlReq& entry)
     -> rstd::async::coro<Result<p_qcm::p_msg::M_QcmMessage, ProcessError>> {
     auto tmp = store.acquire(entry.f_tmp_provider.as_str());
-    if (! tmp) co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
+    if (! tmp)
+        co_return Err(ProcessError::NoSuchProvider(String::make(entry.f_tmp_provider.as_str())));
     auto info = rstd_co_try(co_await tmp.get()->instance.get()->qr_async());
     co_return qr_response(request_id, rstd::move(info));
 }

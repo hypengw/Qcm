@@ -63,7 +63,7 @@ namespace
 struct PlayScrim {
     struct Node {
         static constexpr bool auto_invalidate = false;
-        Gradient gradient;
+        Gradient              gradient;
 
         auto draw(ModifierDrawContext& context) -> Result<empty, UiError> {
             auto& paint = context.paint();
@@ -190,7 +190,7 @@ auto play_overlay(cx::Element content, cx::Element idle, Scalar side, bool alway
     const bool reveal   = always || hover.get() || focus.get();
     const auto retained = cx::state(false);
     const bool visible  = reveal || retained.get();
-    const auto surface = cx::node();
+    const auto surface  = cx::node();
     cx::effect({ reveal, always },
                [surface, retained, reveal, always](cx::CommittedContext& context) {
                    return bind_card_fade(context, surface, retained, reveal, always);
@@ -296,9 +296,13 @@ auto card_play_overlay(cx::Element card, Scalar side, ref<str> title,
     }
     auto layers = cx::elements({});
     if (can_play) {
-        layers.push(
-            play_overlay(play_surface(title, side, small, *play), rstd::move(idle), side, always, hover, focus)
-                .key(cx::Key { "card-play-overlay"_str }));
+        layers.push(play_overlay(play_surface(title, side, small, *play),
+                                 rstd::move(idle),
+                                 side,
+                                 always,
+                                 hover,
+                                 focus)
+                        .key(cx::Key { "card-play-overlay"_str }));
     } else {
         layers.push(rstd::move(idle));
     }

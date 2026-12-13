@@ -148,9 +148,9 @@ auto ResourceCache::respond_object(ResourceRequest request) const
                                          Some(rstd::move(buffer)),
                                          Some(rstd::move(transfer))));
             }
-            auto     policy        = Policy::from_response(response.headers, sent, now());
-            auto     saved_headers = saved(response.headers);
-            auto     data          = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
+            auto policy        = Policy::from_response(response.headers, sent, now());
+            auto saved_headers = saved(response.headers);
+            auto data = BytesMut::make_in(backend_memory_allocator(BackendMemoryKind::Resource));
             for (;;) {
                 auto selected = co_await rstd::async::select(
                     rstd::async::timeout(response.next().into_future(),

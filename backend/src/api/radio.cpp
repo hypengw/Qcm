@@ -21,10 +21,10 @@ import rstd.json;
 import liuuid;
 import rstd;
 import qcm.protocol.wire;
-using qcm::protocol::make_wire_values;
-using qcm::protocol::make_wire_text;
-using qcm::protocol::WireBox;
 using qcm::protocol::make_wire_box;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::make_wire_values;
+using qcm::protocol::WireBox;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::make_rc;
@@ -207,7 +207,8 @@ static auto radio_page(const RadioSession& session, Vec<i64> song_ids) -> RadioP
              rstd::move(song_ids),         session.configuration.clone(),
              session.presentation.clone(), session.exhausted };
 }
-auto queue_session_message(const RadioPage& page) -> WireBox<p_qcm::p_msg::p_model::M_QueueSession> {
+auto queue_session_message(const RadioPage& page)
+    -> WireBox<p_qcm::p_msg::p_model::M_QueueSession> {
     auto message                = make_wire_box<p_qcm::p_msg::p_model::M_QueueSession>();
     message->f_id               = make_wire_text(page.session_id);
     message->f_version          = page.version;
@@ -707,7 +708,8 @@ auto close_queue_async(ProviderRuntime& runtime, RadioSessions& sessions,
         owner.get()->provider_id = session->provider_id;
         owner.get()->instance    = session->instance.clone();
     }
-    co_await sessions.close(runtime, coordinator, db.clone(), String::make(entry.f_session_id.as_str()));
+    co_await sessions.close(
+        runtime, coordinator, db.clone(), String::make(entry.f_session_id.as_str()));
     auto rsp       = make_wire_box<p_qcm::p_msg::M_Rsp>();
     rsp->f_code    = i32();
     rsp->f_message = {};
@@ -887,8 +889,9 @@ auto get_radio_preview_async(ProviderRuntime& runtime, RadioSessions& sessions,
                              ProviderRequestOwnerHandle owner)
     -> rstd::async::coro<ProcessResult<p_qcm::p_msg::M_QcmMessage>> {
     if (entry.f_queue_id.is_none()) co_return Err(ProcessError::MissingFields("queue_id"_Str));
-    RadioOpenInput open { .queue_id      = (*entry.f_queue_id)->f_value,
-                          .configuration = protocol::decode_queue_configuration(entry.f_configuration) };
+    RadioOpenInput open { .queue_id = (*entry.f_queue_id)->f_value,
+                          .configuration =
+                              protocol::decode_queue_configuration(entry.f_configuration) };
     auto           page     = rstd_co_try(co_await prepared_radio_page_async(
         runtime, sessions, coordinator, db.clone(), open, false, owner));
     auto           response = make_wire_box<p_qcm::p_msg::M_GetRadioPreviewRsp>();
@@ -1033,10 +1036,11 @@ static auto legacy_next_queue_async(ProviderRuntime& runtime, SyncCoordinator& c
         return snapshot.is_current();
     };
     auto context = call->context(db.clone(), coordinator.clone());
-    auto batch   = co_await instance.get()->legacy_queue_async(rstd::move(context),
-                                                               target.native_id.clone(),
-                                                               rstd::move(current_ids),
-                                                               protocol::decode_queue_configuration(entry.f_configuration));
+    auto batch   = co_await instance.get()->legacy_queue_async(
+        rstd::move(context),
+        target.native_id.clone(),
+        rstd::move(current_ids),
+        protocol::decode_queue_configuration(entry.f_configuration));
     if (! valid()) co_return Err(ProcessError::NotAuth());
     auto     result = rstd_co_try(rstd::move(batch), [](ProviderError error) {
         return ProcessError::radio(RadioError(rstd::move(error)));

@@ -58,11 +58,11 @@ static auto http_process_response(i32 id, ProcessResult<QcmMessage> result) -> H
     auto response =
         result.is_ok() ? rstd::move(*result) : error_response(id, rstd::move(result).unwrap_err());
     response.f_id = id;
-    auto encoded  = rstd_try(qcm::protocol::encode_bytes_in(
-                                 response, backend_memory_allocator(BackendMemoryKind::Http)),
-                             [](auto error) {
-                                 return ProcessError::encode(rstd::move(error));
-                             });
+    auto encoded  = rstd_try(
+        qcm::protocol::encode_bytes_in(response, backend_memory_allocator(BackendMemoryKind::Http)),
+        [](auto error) {
+            return ProcessError::encode(rstd::move(error));
+        });
     return Ok(liserveto::Response::bytes(rstd::move(encoded)));
 }
 

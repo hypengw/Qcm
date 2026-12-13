@@ -25,11 +25,11 @@ auto current_song_identity(const Option<CurrentSong>& current)
 }
 
 struct SongRowModel {
-    i64                   id {};
-    Rc<const SongTags>    tags;
-    Option<f64>           duration;
-    Option<bool>          favorite;
-    bool                  pending {}, enabled {}, can_play {};
+    i64                id {};
+    Rc<const SongTags> tags;
+    Option<f64>        duration;
+    Option<bool>       favorite;
+    bool               pending {}, enabled {}, can_play {};
 
     auto operator==(const SongRowModel& other) const -> bool {
         return id == other.id && tags.get() == other.tags.get() && duration == other.duration &&
@@ -110,7 +110,7 @@ export namespace qcm::vui_ui
 auto song_row_model(i64 id, const MediaActionsHandle& actions) -> SongRowModel {
     if (! actions || ! actions->song_rows || id <= i64()) return {};
     const auto& source = actions->song_rows;
-    auto group = cx::group(cx::Key { vui::Serial(id.to_primitive()) });
+    auto        group  = cx::group(cx::Key { vui::Serial(id.to_primitive()) });
     const auto  watch  = cx::state(SongRowWatch {});
     observe_song_row(id, source, watch);
     const auto bound = watch.get();

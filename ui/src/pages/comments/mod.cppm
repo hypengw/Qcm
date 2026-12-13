@@ -27,7 +27,7 @@ enum class CommentOrder
 
 struct CommentSummary {
     SmallStr author, content;
-    bool   deleted {};
+    bool     deleted {};
 
     auto clone() const -> CommentSummary { return { author.clone(), content.clone(), deleted }; }
 };
@@ -35,10 +35,10 @@ struct CommentSummary {
 struct CommentEntry {
     SmallStr                              id, author, avatar, content, time, quote;
     StoreVector<SmallStr>                 previews { store_allocator() };
-    Option<bool> liked;
-    Option<u64>  like_count, reply_count;
-    bool         deleted {}, pending {}, uncertain {};
-    Option<CommentSummary>        quote_summary;
+    Option<bool>                          liked;
+    Option<u64>                           like_count, reply_count;
+    bool                                  deleted {}, pending {}, uncertain {};
+    Option<CommentSummary>                quote_summary;
     Rc<const StoreVector<CommentSummary>> preview_summaries;
 
     auto clone() const -> CommentEntry {
@@ -65,9 +65,9 @@ enum class CommentPageError
 
 struct CommentPageView {
     Rc<const StoreVector<CommentEntry>> rows;
-    Option<Rc<const CommentEntry>> parent;
-    Option<u64>                    total;
-    CommentOrder                   order {};
+    Option<Rc<const CommentEntry>>      parent;
+    Option<u64>                         total;
+    CommentOrder                        order {};
     bool busy {}, loaded {}, supported {}, has_more {}, can_reply {}, can_like {}, latest {},
         hot {};
     SmallStr         error;
@@ -92,8 +92,8 @@ struct CommentDialogView {
 
 struct CommentNavigationView {
     Rc<const StoreVector<vui::PageId>> pages;
-    Rc<const CommentDialogView> current;
-    vui::Serial                 revision {};
+    Rc<const CommentDialogView>        current;
+    vui::Serial                        revision {};
 };
 
 using CommentPageProjector = cx::Action<Option<CommentDialogView>(vui::PageId, vui::Serial)>;

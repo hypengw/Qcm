@@ -13,13 +13,13 @@ import vui.render;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
-using rstd::async::RuntimeHandle;
 using rstd::async::coro;
+using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using rstd::sync::atomic::Atomic;
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx   = vui::compose;
+namespace mat  = vui::material3;
 namespace http = lifetchto::http;
 
 namespace qcm::vui_ui
@@ -112,19 +112,19 @@ export class CoverStore {
         bool                         failed {};
     };
 
-    RuntimeHandle                  runtime_;
-    Option<Arc<ncrequest::Session>>  session_;
+    RuntimeHandle                   runtime_;
+    Option<Arc<ncrequest::Session>> session_;
     Option<Baker>                   baker_;
     const u16                       port_;
     String                          media_partition_;
     Arc<Inbox>                      inbox_;
     vui::AsyncImageLoader           loader_;
     vui::state::Cell<Ticket>        scope_changes_;
-    vui::state::Cell<vui::Scalar>    scale_;
+    vui::state::Cell<vui::Scalar>   scale_;
     ControlVector<Backdrop>         backdrops_ { control_allocator() };
-    Ticket                          epoch_ {}, next_backdrop_ {}, scope_revision_ {}, next_watch_ {};
-    vui::Serial                     retained_limit_ { 16 * 1024 * 1024 };
-    bool                            active_ {}, backdrop_activity_changed_ {}, backdrop_running_ {};
+    Ticket      epoch_ {}, next_backdrop_ {}, scope_revision_ {}, next_watch_ {};
+    vui::Serial retained_limit_ { 16 * 1024 * 1024 };
+    bool        active_ {}, backdrop_activity_changed_ {}, backdrop_running_ {};
 
     static auto image_request(vui::Index extent, bool pixels_only) -> vui::AsyncImageRequest {
         return { { extent, extent, 1 }, vui::ImageFit::Cover, pixels_only };
@@ -141,8 +141,9 @@ export class CoverStore {
 
     auto image_source(CoverSource source) const -> vui::AsyncImageSource;
 
-    static auto prepare_backdrop(Arc<Inbox> inbox, RuntimeHandle runtime, Baker baker, Ticket ticket,
-                                 vui::ImageData image, CancelFlag cancel) -> coro<void>;
+    static auto prepare_backdrop(Arc<Inbox> inbox, RuntimeHandle runtime, Baker baker,
+                                 Ticket ticket, vui::ImageData image, CancelFlag cancel)
+        -> coro<void>;
 
     auto find_backdrop(const vui::ImageKey& key) const -> const Backdrop*;
 

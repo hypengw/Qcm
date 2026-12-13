@@ -94,16 +94,19 @@ auto MprisModel::metadata() const -> dbusto::PropertyMap {
         result.insert(String::make("xesam:album"_str),
                       dbusto::Value::Text(String::make(state_->f_album.as_str())));
     if (! state_->f_artists.is_empty())
-        result.insert(String::make("xesam:artist"_str),
-                      dbusto::Codec<Vec<String>>::encode(copy_wire_texts(state_->f_artists.as_slice())));
+        result.insert(
+            String::make("xesam:artist"_str),
+            dbusto::Codec<Vec<String>>::encode(copy_wire_texts(state_->f_artists.as_slice())));
     if (! state_->f_album_artists.is_empty())
         result.insert(String::make("xesam:albumArtist"_str),
-                      dbusto::Codec<Vec<String>>::encode(copy_wire_texts(state_->f_album_artists.as_slice())));
+                      dbusto::Codec<Vec<String>>::encode(
+                          copy_wire_texts(state_->f_album_artists.as_slice())));
     if (! state_->f_art_url.is_empty())
         result.insert(String::make("mpris:artUrl"_str),
                       dbusto::Value::Text(String::make(state_->f_art_url.as_str())));
     if (! state_->f_source.is_empty())
-        result.insert(String::make("xesam:url"_str), dbusto::Value::Text(String::make(state_->f_source.as_str())));
+        result.insert(String::make("xesam:url"_str),
+                      dbusto::Value::Text(String::make(state_->f_source.as_str())));
     return result;
 }
 

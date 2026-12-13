@@ -5,8 +5,8 @@ import :memory;
 import :session;
 import :protocol.message;
 import qcm.protocol.wire;
-using qcm::protocol::make_wire_text;
 using qcm::protocol::make_wire_box;
+using qcm::protocol::make_wire_text;
 using rstd::tuple;
 using rstd::async::coro;
 using rstd::async::mpsc::channel;
@@ -109,14 +109,14 @@ auto SessionRegistry::flush_ui_activation() const -> coro<rstd::io::Result<empty
     auto request                = make_wire_box<p_qcm::p_msg::M_PlayerUiMsg>();
     request->f_raise            = true;
     request->f_activation_token = make_wire_text(activation);
-    auto encoded = rstd_co_try(qcm::protocol::encode_bytes_in(
-                                    qcm_message(i32(), rstd::move(request)),
-                                    backend_memory_allocator(BackendMemoryKind::WebSocket)),
-                                [](auto error) {
-                                   return rstd::io::Error::with_source(
-                                       rstd::io::ErrorKind { rstd::io::ErrorKind::InvalidData },
-                                       Box<dyn<rstd::error::Error>>::make(rstd::move(error)));
-                               });
+    auto encoded                = rstd_co_try(
+        qcm::protocol::encode_bytes_in(qcm_message(i32(), rstd::move(request)),
+                                       backend_memory_allocator(BackendMemoryKind::WebSocket)),
+        [](auto error) {
+            return rstd::io::Error::with_source(
+                rstd::io::ErrorKind { rstd::io::ErrorKind::InvalidData },
+                Box<dyn<rstd::error::Error>>::make(rstd::move(error)));
+        });
     co_return co_await (*slot)->push(rstd::move(encoded));
 }
 

@@ -12,14 +12,14 @@ import vui.render;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
-using rstd::async::RuntimeHandle;
 using rstd::async::coro;
+using rstd::async::RuntimeHandle;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using rstd::sync::atomic::Atomic;
 using rstd::sync::atomic::Ordering;
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx   = vui::compose;
+namespace mat  = vui::material3;
 namespace http = lifetchto::http;
 
 namespace qcm::vui_ui
@@ -38,7 +38,7 @@ constexpr unsigned char fallback_backdrop_channel = 0x26;
 
 auto cover_extent(vui::Scalar side, vui::Scalar scale) -> vui::Index {
     using vui::Index;
-    const auto pixels = side * scale;
+    const auto     pixels     = side * scale;
     constexpr auto max_extent = ~Index {};
     if (! vui::finite(pixels) || pixels >= vui::Scalar(max_extent)) return max_extent;
     const auto required = Index(__builtin_ceil(pixels));
@@ -108,8 +108,7 @@ auto crop_backdrop(const vui::ImageData& image, const Atomic<bool>& cancel)
             }
             const auto weight = double((x1 - x0) * (y1 - y0)) * 255;
             for (int c = 0; c < 3; ++c)
-                pixels[(y * side + x) * 4 + c] =
-                    static_cast<unsigned char>(sum[c] / weight + 0.5);
+                pixels[(y * side + x) * 4 + c] = static_cast<unsigned char>(sum[c] / weight + 0.5);
             pixels[(y * side + x) * 4 + 3] = 255;
         }
     }
@@ -129,13 +128,13 @@ struct FrozenCover {
     using Node = FrozenCover;
     vui::ContentSource source;
     auto               create() const -> cx::ComposeResult<Node> { return Ok(Node(*this)); }
-    auto update(Node& node, cx::BehaviorContext&) const -> cx::ComposeResult<empty> {
+    auto               update(Node& node, cx::BehaviorContext&) const -> cx::ComposeResult<empty> {
         node.source = source;
         return Ok(empty {});
     }
     auto draw(vui::ModifierDrawContext& ctx) -> Result<empty, vui::UiError> {
-        auto& paint = ctx.paint();
-        const auto size = paint.size();
+        auto&      paint = ctx.paint();
+        const auto size  = paint.size();
         paint.canvas().external(source, { 0, 0, size.width, size.height }, vui::ImageFit::Cover);
         return Ok(empty {});
     }
@@ -194,19 +193,19 @@ constexpr vui::Scalar playbar_corner_radius = 24;
 struct PlaybackGlass {
     vui::Color tint, fallback;
     struct Node {
-        vui::Color tint, fallback;
-        vui::Size effect_size {};
+        vui::Color                  tint, fallback;
+        vui::Size                   effect_size {};
         Option<vui::BackdropEffect> effect;
-        auto       draw(vui::ModifierDrawContext& ctx) -> Result<empty, vui::UiError> {
+        auto draw(vui::ModifierDrawContext& ctx) -> Result<empty, vui::UiError> {
             auto&      paint = ctx.paint();
             const auto size  = paint.size();
             if (size.width <= 0 || size.height <= 0) return Ok(empty {});
-            const auto shape = vui::Shape::rounded_rect({ 0, 0, size.width, size.height },
-                                                        playbar_corner_radius);
-            auto&      canvas = paint.canvas();
+            const auto shape =
+                vui::Shape::rounded_rect({ 0, 0, size.width, size.height }, playbar_corner_radius);
+            auto& canvas = paint.canvas();
             if (effect_size != size) {
                 effect_size = size;
-                effect = make_playbar_glass(size);
+                effect      = make_playbar_glass(size);
             }
             if (! effect) {
                 canvas.fill(shape, fallback);
@@ -232,17 +231,15 @@ struct PlaybackElevation {
 
     struct Node {
         vui::Color shadow, outline;
-        auto draw(vui::ModifierDrawContext& ctx) -> Result<empty, vui::UiError> {
+        auto       draw(vui::ModifierDrawContext& ctx) -> Result<empty, vui::UiError> {
             auto&      paint = ctx.paint();
             const auto size  = paint.size();
             const auto shape =
                 vui::Shape::rounded_rect({ 0, 0, size.width, size.height }, playbar_corner_radius);
             constexpr vui::Scalar elevation = 3;
             auto&                 canvas    = paint.canvas();
-            canvas.shadow(shape,
-                          { .color = shadow.opacity(.039f),
-                            .sigma = .5 * elevation,
-                            .outer = true });
+            canvas.shadow(
+                shape, { .color = shadow.opacity(.039f), .sigma = .5 * elevation, .outer = true });
             canvas.shadow(shape,
                           { .color  = shadow.opacity(.25f),
                             .offset = { 0, elevation },
@@ -285,16 +282,16 @@ auto CoverSource::request(u16 port, ref<str> media_partition) const -> Option<nc
     }
     auto result = ncrequest::Request::from_url(is_Media() ? local_url.as_str() : value());
     if (result.is_err()) return None();
-    auto request = rstd::move(result).unwrap();
+    auto  request   = rstd::move(result).unwrap();
     auto& execution = request.options().execution;
     if (is_ProviderAvatar()) {
-        if (request.url_info().http_origin().is_none() ||
-            request.url_info().userinfo().is_some())
+        if (request.url_info().http_origin().is_none() || request.url_info().userinfo().is_some())
             return None();
-        execution.cookies = ncrequest::RequestCookies::Disabled();
+        execution.cookies   = ncrequest::RequestCookies::Disabled();
         execution.partition = "provider-avatar"_Str;
     } else if (media_partition.is_empty() ||
-               request.try_set_header(protocol::image_cache_partition_header, media_partition).is_err()) {
+               request.try_set_header(protocol::image_cache_partition_header, media_partition)
+                   .is_err()) {
         execution.policy = Some(http::ExecutionPolicy { .cache = http::CacheMode::Bypass });
     } else {
         execution.partition = String::make(media_partition);
@@ -319,10 +316,10 @@ CoverStore::CoverStore(RuntimeHandle runtime, vui::state::Graph& graph, u16 port
     options.response.collect_bytes = usize::MAX;
     options.buffer_allocator       = vui::image_allocator(vui::ImageMemoryKind::Encoded);
     if (cache) {
-        options.http.policy.cache = http::CacheMode::Default;
+        options.http.policy.cache           = http::CacheMode::Default;
         options.http.persistent_cache_scope = Some("qcm-vui-images"_Str);
-        options.http.cache = Some(http::CacheBinding::Store(
-            http::StoreBinding::Owned(rstd::move(cache).unwrap())));
+        options.http.cache =
+            Some(http::CacheBinding::Store(http::StoreBinding::Owned(rstd::move(cache).unwrap())));
     }
     auto session = ncrequest::Session::make(runtime_.clone(), {}, options);
     if (session.is_ok())
@@ -363,43 +360,52 @@ auto CoverStore::fetch(Arc<ncrequest::Session> session, Option<ncrequest::Reques
 }
 
 auto CoverStore::image_source(CoverSource source) const -> vui::AsyncImageSource {
-    using Open = rstd::dyn<Fn<coro<Result<vui::AsyncImageInput, vui::ImageReadError>>(
-        vui::AsyncImageCancellation)>>;
+    using Open = rstd::dyn<
+        Fn<coro<Result<vui::AsyncImageInput, vui::ImageReadError>>(vui::AsyncImageCancellation)>>;
     constexpr auto max_bytes = u64::MAX.to_primitive();
     return {
-        .open = Box<Open>::make([session = (*session_).clone(), source = rstd::move(source),
-                                port = port_, partition = media_partition_.clone()](
-                                   vui::AsyncImageCancellation cancel) {
-            return fetch(session.clone(), source.request(port, partition.as_str()), rstd::move(cancel));
-        }),
-        .options = { .max_encoded_bytes = max_bytes, .max_decoded_bytes = max_bytes,
-                     .max_working_bytes = max_bytes },
+        .open = Box<Open>::make(
+            [session   = (*session_).clone(),
+             source    = rstd::move(source),
+             port      = port_,
+             partition = media_partition_.clone()](vui::AsyncImageCancellation cancel) {
+                return fetch(
+                    session.clone(), source.request(port, partition.as_str()), rstd::move(cancel));
+            }),
+        .options               = { .max_encoded_bytes = max_bytes,
+                                   .max_decoded_bytes = max_bytes,
+                                   .max_working_bytes = max_bytes },
         .allow_gif_first_frame = true,
     };
 }
 
-auto CoverStore::prepare_backdrop(Arc<Inbox> inbox, RuntimeHandle runtime, Baker baker, Ticket ticket,
-                                  vui::ImageData image, CancelFlag cancel) -> coro<void> {
+auto CoverStore::prepare_backdrop(Arc<Inbox> inbox, RuntimeHandle runtime, Baker baker,
+                                  Ticket ticket, vui::ImageData image, CancelFlag cancel)
+    -> coro<void> {
     Option<BakedBackdrop> backdrop;
-    auto     prepared =
-        runtime.spawn_blocking([image = rstd::move(image), cancel = cancel.clone(),
-                                baker = rstd::move(baker)]() -> Option<BakedBackdrop> {
-            auto input = crop_backdrop(image, *cancel);
-            if (! input) return None();
-            auto colors = backdrop_colors(backdrop_seed(image));
-            auto instance = baker->lock().unwrap();
-            auto baked = instance->bake(input.unwrap(), [&] { return cancel->load(Ordering::Relaxed); });
-            if (baked.is_err()) {
-                const auto error = baked.unwrap_err();
-                rstd::io::eprintln("Qcm cover blur: stage={} vk={}", unsigned(error.stage), int(error.result));
-                if (error.graph_error)
-                    rstd::io::eprintln("Qcm cover blur: {}", error.graph_error->diagnostic.message.as_str());
-                return None();
-            }
-            auto output = baked.unwrap();
-            if (! output) return None();
-            return Some(BakedBackdrop { output.unwrap(), colors });
+    auto prepared = runtime.spawn_blocking([image  = rstd::move(image),
+                                            cancel = cancel.clone(),
+                                            baker  = rstd::move(baker)]() -> Option<BakedBackdrop> {
+        auto input = crop_backdrop(image, *cancel);
+        if (! input) return None();
+        auto colors   = backdrop_colors(backdrop_seed(image));
+        auto instance = baker->lock().unwrap();
+        auto baked    = instance->bake(input.unwrap(), [&] {
+            return cancel->load(Ordering::Relaxed);
         });
+        if (baked.is_err()) {
+            const auto error = baked.unwrap_err();
+            rstd::io::eprintln(
+                "Qcm cover blur: stage={} vk={}", unsigned(error.stage), int(error.result));
+            if (error.graph_error)
+                rstd::io::eprintln("Qcm cover blur: {}",
+                                   error.graph_error->diagnostic.message.as_str());
+            return None();
+        }
+        auto output = baked.unwrap();
+        if (! output) return None();
+        return Some(BakedBackdrop { output.unwrap(), colors });
+    });
     if (prepared.is_ok()) {
         auto result = co_await rstd::move(prepared).unwrap();
         if (result.is_ok()) backdrop = rstd::move(result).unwrap();
@@ -436,7 +442,8 @@ void CoverStore::trim_retained() {
     for (usize i; i < backdrops_.len();) {
         const auto& backdrop = backdrops_[i];
         if (! backdrop.watches.is_empty() || backdrop.baking ||
-            (backdrop.value && idle_bytes <= retained_limit_ && backdrops_.len() <= cover_entry_limit)) {
+            (backdrop.value && idle_bytes <= retained_limit_ &&
+             backdrops_.len() <= cover_entry_limit)) {
             ++i;
             continue;
         }
@@ -452,29 +459,36 @@ void CoverStore::start_backdrop(Backdrop& backdrop, vui::ImageData pixels) {
         fail(backdrop);
         return;
     }
-    backdrop.baking = Some(cancel->clone());
+    backdrop.baking   = Some(cancel->clone());
     backdrop_running_ = true;
-    (void)runtime_.spawn_with([inbox = inbox_.clone(), runtime = runtime_.clone(),
-                               baker = baker_->clone(), ticket = backdrop.ticket,
-                               pixels = rstd::move(pixels),
-                               cancel = rstd::move(cancel).unwrap()]() mutable {
-        return prepare_backdrop(rstd::move(inbox), rstd::move(runtime), rstd::move(baker),
-                                ticket, rstd::move(pixels), rstd::move(cancel));
+    (void)runtime_.spawn_with([inbox   = inbox_.clone(),
+                               runtime = runtime_.clone(),
+                               baker   = baker_->clone(),
+                               ticket  = backdrop.ticket,
+                               pixels  = rstd::move(pixels),
+                               cancel  = rstd::move(cancel).unwrap()]() mutable {
+        return prepare_backdrop(rstd::move(inbox),
+                                rstd::move(runtime),
+                                rstd::move(baker),
+                                ticket,
+                                rstd::move(pixels),
+                                rstd::move(cancel));
     });
 }
 
 void CoverStore::finish_backdrop(Completion completion) {
     backdrop_running_ = false;
-    auto* backdrop = find_backdrop(completion.ticket);
+    auto* backdrop    = find_backdrop(completion.ticket);
     if (! backdrop) return;
     auto cancel = rstd::exchange(backdrop->baking, None<CancelFlag>());
     if (cancel && (**cancel).load(Ordering::Relaxed)) return;
     if (completion.backdrop) {
-        const auto info = completion.backdrop->texture.info();
-        const auto bytes = vui::Serial(info.width) * info.height * 4;
-        auto published = frozen_source(rstd::move(completion.backdrop->texture));
+        const auto info      = completion.backdrop->texture.info();
+        const auto bytes     = vui::Serial(info.width) * info.height * 4;
+        auto       published = frozen_source(rstd::move(completion.backdrop->texture));
         if (published.is_ok())
-            backdrop->value = Some(PlayingBackdrop { published.unwrap(), bytes, completion.backdrop->colors });
+            backdrop->value =
+                Some(PlayingBackdrop { published.unwrap(), bytes, completion.backdrop->colors });
     }
     if (! backdrop->value) {
         fail(*backdrop);
@@ -503,22 +517,25 @@ auto CoverStore::image_sample(const vui::ImageKey& key, vui::Index extent, bool 
     return loader_.sample(key, image_request(extent, pixels_only));
 }
 
-auto CoverStore::watch_image(CoverSource source, vui::ImageKey key, vui::Index extent, bool pixels_only,
-                             vui::AsyncImageStamp seen, bool fetch_image, cx::Action<void()> changed)
-    -> cx::EffectLease {
+auto CoverStore::watch_image(CoverSource source, vui::ImageKey key, vui::Index extent,
+                             bool pixels_only, vui::AsyncImageStamp seen, bool fetch_image,
+                             cx::Action<void()> changed) -> cx::EffectLease {
     if (! active_ || ! session_) return {};
-    auto lease = loader_.watch(rstd::move(key), image_request(extent, pixels_only),
+    auto lease = loader_.watch(rstd::move(key),
+                               image_request(extent, pixels_only),
                                fetch_image ? Some(image_source(rstd::move(source))) : None(),
-                               seen, Box<rstd::dyn<Fn<void()>>>::make(rstd::move(changed)));
-    return cx::EffectLease([lease = rstd::move(lease)]() mutable { lease.reset(); });
+                               seen,
+                               Box<rstd::dyn<Fn<void()>>>::make(rstd::move(changed)));
+    return cx::EffectLease([lease = rstd::move(lease)]() mutable {
+        lease.reset();
+    });
 }
 
 auto CoverStore::backdrop_sample(const vui::ImageKey& key) const -> BackdropSample {
     if (! active_) return {};
     if (! session_ || ! baker_) return { ArtworkLoad::Failed };
     if (const auto* backdrop = find_backdrop(key)) {
-        if (backdrop->value)
-            return { ArtworkLoad::Ready, Some(PlayingBackdrop(*backdrop->value)) };
+        if (backdrop->value) return { ArtworkLoad::Ready, Some(PlayingBackdrop(*backdrop->value)) };
         if (backdrop->failed) return { ArtworkLoad::Failed };
     }
     return { ArtworkLoad::Pending };
@@ -538,9 +555,14 @@ auto CoverStore::watch_backdrop(CoverSource source, vui::ImageKey key, ArtworkSt
     if (! backdrop->value && ! backdrop->failed && ! backdrop->pixels) {
         const auto request = image_request(backdrop_side, true);
         const auto sampled = loader_.sample(key, request).stamp();
-        backdrop->pixels = Some(loader_.watch(
-            rstd::move(key), request, Some(image_source(rstd::move(source))), sampled,
-            Box<rstd::dyn<Fn<void()>>>::make([wake = inbox_->wake.clone()] { (*wake)(); })));
+        backdrop->pixels =
+            Some(loader_.watch(rstd::move(key),
+                               request,
+                               Some(image_source(rstd::move(source))),
+                               sampled,
+                               Box<rstd::dyn<Fn<void()>>>::make([wake = inbox_->wake.clone()] {
+                                   (*wake)();
+                               })));
     }
     if (seen != stamp(backdrop_sample(backdrop->key))) changed();
     backdrop_activity_changed_ = true;
@@ -563,13 +585,13 @@ void CoverStore::observe_resident(slice<vui::ImageResidentResult> results) {
 }
 
 void CoverStore::advance(bool active, Ticket scope, ref<str> media_partition) {
-    const bool reset = active_ != active || scope != epoch_ ||
-                       media_partition_.as_str() != media_partition;
+    const bool reset =
+        active_ != active || scope != epoch_ || media_partition_.as_str() != media_partition;
     if (reset) {
         stop_backdrops();
         loader_.reset();
-        active_ = active;
-        epoch_ = scope;
+        active_          = active;
+        epoch_           = scope;
         media_partition_ = String::make(media_partition);
     }
     const bool activity_changed = rstd::exchange(backdrop_activity_changed_, false);
@@ -720,8 +742,8 @@ auto image_art(CoverSource source, vui::Scalar side, cx::Element placeholder,
     return artwork_frame(rstd::move(placeholder), side, corner_radius);
 }
 
-auto cover_art(MediaKey key, vui::Scalar side, cx::Element placeholder,
-               vui::Scalar corner_radius) -> cx::Element {
+auto cover_art(MediaKey key, vui::Scalar side, cx::Element placeholder, vui::Scalar corner_radius)
+    -> cx::Element {
     return image_art(
         CoverSource::Media(rstd::move(key)), side, rstd::move(placeholder), corner_radius);
 }
@@ -777,7 +799,7 @@ auto backdrop_layers(const BackdropFrame& frame, vui::Size size) -> Vec<cx::Elem
     const auto passive =
         NodeStyleBuilder {}.width(size.width).height(size.height).hit_test_visible(false);
     Vec<cx::Element> layers;
-    const auto append = [&](const PlayingBackdrop& cover, Scalar opacity) {
+    const auto       append = [&](const PlayingBackdrop& cover, Scalar opacity) {
         layers.push(cx::native(LayoutKind::Leaf)
                         .style(NodeStyleBuilder(passive).opacity(opacity).build())
                         .behavior(FrozenCover { cover.source })
@@ -800,13 +822,12 @@ auto frame_colors(const BackdropFrame& frame) -> mat::ColorScheme {
 auto playback_bar_frame(const BackdropTarget& target, vui::Size size, cx::Content content)
     -> cx::Element {
     using namespace vui;
-    const auto       frame   = remember_backdrop_transition(target);
-    auto             theme   = mat::current_theme();
-    const auto       style   = NodeStyleBuilder {}.width(size.width).height(size.height);
+    const auto frame   = remember_backdrop_transition(target);
+    auto       theme   = mat::current_theme();
+    const auto style   = NodeStyleBuilder {}.width(size.width).height(size.height);
     const auto passive = NodeStyleBuilder(style).hit_test_visible(false);
     const bool art     = bool(frame.current);
-    const auto tint    = art ? Color { 0, 0, 0, 0 }
-                             : theme.colors.surface_container.opacity(.72f);
+    const auto tint    = art ? Color { 0, 0, 0, 0 } : theme.colors.surface_container.opacity(.72f);
     Vec<cx::Element> layers;
     layers.push(cx::native(LayoutKind::Leaf)
                     .style(passive.build())
@@ -816,9 +837,7 @@ auto playback_bar_frame(const BackdropTarget& target, vui::Size size, cx::Conten
         theme        = mat::dark_theme();
         theme.colors = frame_colors(frame);
         auto artwork = backdrop_layers(frame, size);
-        artwork.push(cx::native(LayoutKind::Leaf)
-                         .style(passive.build())
-                         .behavior(PlayingMask {}));
+        artwork.push(cx::native(LayoutKind::Leaf).style(passive.build()).behavior(PlayingMask {}));
         layers.push(cx::stack(rstd::move(artwork))
                         .style(NodeStyleBuilder(passive).opacity(.72).build())
                         .key(cx::Key { "playbar-art"_str }));
@@ -830,12 +849,12 @@ auto playback_bar_frame(const BackdropTarget& target, vui::Size size, cx::Conten
     const auto outline = theme.colors.outline;
     layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playbar-controls"_str }));
-    auto surface = cx::stack(rstd::move(layers))
-                       .key(cx::Key { "playbar-surface"_str })
-                       .style(NodeStyleBuilder(style)
-                                  .clip({ true, { 0, 0, size.width, size.height },
-                                          playbar_corner_radius })
-                                  .build());
+    auto surface =
+        cx::stack(rstd::move(layers))
+            .key(cx::Key { "playbar-surface"_str })
+            .style(NodeStyleBuilder(style)
+                       .clip({ true, { 0, 0, size.width, size.height }, playbar_corner_radius })
+                       .build());
     // Draw the outer shadow after the glass so it is not part of the backdrop input.
     auto elevation = cx::native(LayoutKind::Leaf)
                          .key(cx::Key { "playbar-elevation"_str })
@@ -871,9 +890,7 @@ auto playing_background_frame(const BackdropTarget& target, vui::Size window, cx
                                                    .unwrap())
                                    .build())
                         .key(cx::Key { "playing-background-fill"_str }));
-    auto mask = cx::native(LayoutKind::Leaf)
-                    .style(passive.build())
-                    .behavior(PlayingMask {});
+    auto mask = cx::native(LayoutKind::Leaf).style(passive.build()).behavior(PlayingMask {});
     layers.push(rstd::move(mask).key(cx::Key { "playing-background-mask"_str }));
     layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playing-background-controls"_str }));

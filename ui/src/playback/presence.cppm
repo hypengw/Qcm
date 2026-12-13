@@ -148,7 +148,7 @@ struct PlaybackPictureHost {
 
 export [[vui::compose]]
 auto playback_presence_progress(PlaybackBarMode mode) -> vui::Scalar {
-    const auto target = Scalar(mode == PlaybackBarMode::Available);
+    const auto target   = Scalar(mode == PlaybackBarMode::Available);
     const auto progress = cx::state(target);
     auto       motion   = cx::remember([progress, target] {
         return make_rc<PlaybackPresenceMotion>(

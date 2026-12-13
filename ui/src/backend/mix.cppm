@@ -17,8 +17,8 @@ namespace qcm::vui_ui
 {
 export struct MixTracksPage {
     StoreVector<AlbumTrack> tracks { store_allocator() };
-    StoreVector<i64> song_ids { store_allocator() };
-    bool            has_more {};
+    StoreVector<i64>        song_ids { store_allocator() };
+    bool                    has_more {};
 };
 
 namespace

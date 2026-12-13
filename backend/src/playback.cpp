@@ -75,8 +75,8 @@ struct PlaybackSessions::State {
         auto value = headers.get(name);
         return value.is_some() ? Some((*value)->clone()) : None<lihttpto::HeaderValue>();
     }
-    static auto set_payload_header(resource_cache::Response& payload, ref<str> name,
-                                   ref<str> value) -> void {
+    static auto set_payload_header(resource_cache::Response& payload, ref<str> name, ref<str> value)
+        -> void {
         (void)payload.headers.remove(name);
         payload.headers.add(name, value).unwrap();
     }
@@ -91,8 +91,7 @@ struct PlaybackSessions::State {
 
     static auto playback_url(ref<str> uri) -> Option<lihttpto::Url> {
         auto url = lihttpto::Url::parse_http(uri);
-        if (url.is_err() || url->userinfo().is_some() || url->fragment().is_some())
-            return None();
+        if (url.is_err() || url->userinfo().is_some() || url->fragment().is_some()) return None();
         return Some(rstd::move(*url));
     }
     static auto playback_millis() -> i64 {
@@ -102,9 +101,9 @@ struct PlaybackSessions::State {
                                    unsigned attempts) -> coro<empty> {
         for (unsigned attempt = 0; attempt < attempts; ++attempt) {
             auto result = co_await rstd::async::timeout(
-                rstd::async::into_future(
-                    closing ? provider.get()->close_playback_async(state.clone())
-                            : provider.get()->keep_playback_async(state.clone())),
+                rstd::async::into_future(closing
+                                             ? provider.get()->close_playback_async(state.clone())
+                                             : provider.get()->keep_playback_async(state.clone())),
                 Duration::from_secs(u64(5)));
             if (result.is_ok() && result->is_ok()) co_return empty {};
         }
@@ -217,8 +216,8 @@ struct PlaybackSessions::State {
             at = session.origins.len();
             session.origins.push(rstd::move(origin));
         }
-        return Some(rstd::format(
-            "/playback/{}/r/{}{}", session.token, at.to_primitive(), path.as_str()));
+        return Some(
+            rstd::format("/playback/{}/r/{}{}", session.token, at.to_primitive(), path.as_str()));
     }
     static auto playback_same_range(const Option<lihttpto::HeaderValue>& left,
                                     const Option<lihttpto::HeaderValue>& right) -> bool {
@@ -262,8 +261,7 @@ struct PlaybackSessions::State {
             PendingPlaybackResource { rstd::move(canonical), rstd::move(prepared) });
         co_return Ok(rstd::move(route));
     }
-    auto playback_resolve(String token, String uri)
-        -> coro<Result<Option<String>, ProcessError>> {
+    auto playback_resolve(String token, String uri) -> coro<Result<Option<String>, ProcessError>> {
         auto owner = playback_session(token.as_str());
         if (! owner) co_return Ok(None<String>());
         auto& session = *owner.get();
@@ -317,8 +315,7 @@ struct PlaybackSessions::State {
         prune_playback_responses(session, now);
         for (usize at {}; at < session.pending_responses.len(); ++at) {
             const auto& pending = session.pending_responses[at];
-            if (pending.uri != uri || ! playback_same_range(pending.range, range_header))
-                continue;
+            if (pending.uri != uri || ! playback_same_range(pending.range, range_header)) continue;
             auto response = session.pending_responses.remove(at);
             session.pending.retain([&](const auto& prepared) {
                 return prepared.uri != uri;
@@ -331,27 +328,24 @@ struct PlaybackSessions::State {
             auto pending  = session.pending.remove(at);
             auto prepared = rstd::move(pending.preparation);
             rstd_co_try(prepared.apply_headers(headers));
-            plan =
-                Some(ProviderResourcePlan { .provider    = session.provider.clone(),
-                                            .preparation = rstd::move(prepared),
-                                            .provider_id = session.provider_id,
-                                            .kind        = resource_cache::ResourceKind::Audio,
-                                            .representation = session.representation.clone() });
+            plan = Some(ProviderResourcePlan { .provider    = session.provider.clone(),
+                                               .preparation = rstd::move(prepared),
+                                               .provider_id = session.provider_id,
+                                               .kind        = resource_cache::ResourceKind::Audio,
+                                               .representation = session.representation.clone() });
             break;
         }
         if (plan.is_none()) {
             auto provider = session.provider.clone();
             auto state    = session.state.clone();
-            auto prepared =
-                rstd_co_try(co_await provider.get()->prepare_playback_resource_async(
-                    state.as_str(), uri.as_str(), headers));
+            auto prepared = rstd_co_try(co_await provider.get()->prepare_playback_resource_async(
+                state.as_str(), uri.as_str(), headers));
             if (! session.valid()) co_return Err(ProcessError::NotAuth());
-            plan =
-                Some(ProviderResourcePlan { .provider    = rstd::move(provider),
-                                            .preparation = rstd::move(prepared),
-                                            .provider_id = session.provider_id,
-                                            .kind        = resource_cache::ResourceKind::Audio,
-                                            .representation = session.representation.clone() });
+            plan = Some(ProviderResourcePlan { .provider    = rstd::move(provider),
+                                               .preparation = rstd::move(prepared),
+                                               .provider_id = session.provider_id,
+                                               .kind        = resource_cache::ResourceKind::Audio,
+                                               .representation = session.representation.clone() });
         }
         PlaybackResolution result;
         result.token          = session.token.clone();
@@ -363,8 +357,7 @@ struct PlaybackSessions::State {
         result.plan           = rstd::move(plan);
         co_return Ok(Some(rstd::move(result)));
     }
-    auto finish_playback(PlaybackResolution               resolution,
-                         resource_cache::ResourceDelivery delivery)
+    auto finish_playback(PlaybackResolution resolution, resource_cache::ResourceDelivery delivery)
         -> coro<Result<resource_cache::ResourceDelivery, ProcessError>> {
         auto owner = playback_session(resolution.token.as_str());
         if (! owner) co_return Err(ProcessError::NotAuth());
@@ -404,8 +397,7 @@ struct PlaybackSessions::State {
                     resource_cache::Error::state("playback redirect limit"_str)));
             session.pending_responses.push(PendingPlaybackResponse {
                 rstd::move(target), range_header.clone(), now, rstd::move(delivery) });
-            co_return Ok(
-                resource_cache::ResourceDelivery::Body(redirect_payload(route->as_str())));
+            co_return Ok(resource_cache::ResourceDelivery::Body(redirect_payload(route->as_str())));
         }
         co_return Ok(rstd::move(delivery));
     }
@@ -416,22 +408,20 @@ struct PlaybackSessions::State {
         auto resolution = rstd_co_try(co_await prepare_playback(
             token.as_str(), index, path.as_str(), query.as_str(), headers));
         if (resolution.is_none()) co_return Ok(None<resource_cache::ResourceDelivery>());
-        if (resolution->immediate.is_some())
-            co_return Ok(Some(rstd::move(*resolution->immediate)));
+        if (resolution->immediate.is_some()) co_return Ok(Some(rstd::move(*resolution->immediate)));
         auto&             plan = *resolution->plan;
         rstd::json::Array identity;
         identity.push(rstd::json::Value::String(resolution->token.clone()));
         identity.push(rstd::json::Value::String(resolution->representation.clone()));
-        identity.push(
-            rstd::json::Value::Number(rstd::json::Number::from_u64(resolution->epoch)));
+        identity.push(rstd::json::Value::Number(rstd::json::Number::from_u64(resolution->epoch)));
         auto scope    = rstd::json::to_string(rstd::json::Value::Array(rstd::move(identity)));
         auto delivery = rstd_co_try(co_await object_fetch_.respond(
             cache.is_some() ? cache->as_ptr().as_raw_ptr() : nullptr,
             rstd::move(plan),
             rstd::move(headers),
             Some(PlaybackObjectScope { rstd::move(scope), resolution->lifetime->clone() })));
-        auto finished = rstd_co_try(
-            co_await finish_playback(rstd::move(*resolution), rstd::move(delivery)));
+        auto finished =
+            rstd_co_try(co_await finish_playback(rstd::move(*resolution), rstd::move(delivery)));
         co_return Ok(Some(rstd::move(finished)));
     }
 
@@ -525,8 +515,8 @@ struct PlaybackSessions::State {
             session.representation = rstd::move(playback.representation);
             auto route             = rstd_co_try(
                 co_await prepare_playback_route(owner.clone(), rstd::move(playback.uri)));
-            if (route.is_none() || playback_stopping_ ||
-                playback_sessions_.len() >= usize(16) || ! session.valid()) {
+            if (route.is_none() || playback_stopping_ || playback_sessions_.len() >= usize(16) ||
+                ! session.valid()) {
                 discard_playback(owner.clone());
                 co_return Ok(None<PlaybackSource>());
             }
@@ -590,7 +580,8 @@ auto PlaybackSessions::source(i64 song_id, Option<i32> max_bitrate)
     return owned_task(state_.clone(), state_.get()->playback_source(song_id, max_bitrate));
 }
 
-auto PlaybackSessions::resolve(String token, String uri) -> coro<Result<Option<String>, ProcessError>> {
+auto PlaybackSessions::resolve(String token, String uri)
+    -> coro<Result<Option<String>, ProcessError>> {
     return owned_task(state_.clone(),
                       state_.get()->playback_resolve(rstd::move(token), rstd::move(uri)));
 }

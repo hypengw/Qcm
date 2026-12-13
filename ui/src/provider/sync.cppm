@@ -314,7 +314,7 @@ export struct ProviderSyncPopupArgs {
 export [[vui::compose]]
 auto provider_sync_popup(ProviderSyncPopupArgs args) -> cx::Element {
     auto& [providers, kinds, viewport, close, sync, toggle_library] = args;
-    const auto scroll = cx::remember_lazy_state();
+    const auto  scroll                                              = cx::remember_lazy_state();
     const auto  held   = cx::snapshot(cx::require(scroll.layout_info_value(), cx::state_error));
     const auto& layout = held.value();
     const auto  pane   = provider_pane(viewport, providers ? providers->len() : usize(), layout);

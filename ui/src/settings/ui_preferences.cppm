@@ -215,8 +215,9 @@ auto legacy_ui_preferences(ref<FsPath> path) -> LiveUiPreferences {
 
     const auto migrate_capacity = [&](const Option<i32>& value, PreferencesAction action) {
         if (value && *value >= i32())
-            (void)prefs.apply(SettingsRoute::Performance,
-                              { action, normalize_image_cache_mib(unsigned(value->to_primitive())) });
+            (void)prefs.apply(
+                SettingsRoute::Performance,
+                { action, normalize_image_cache_mib(unsigned(value->to_primitive())) });
     };
     migrate_capacity(scalar.decode_capacity_mib, PreferencesAction::SetDecodeCache);
     migrate_capacity(scalar.gpu_capacity_mib, PreferencesAction::SetGpuCache);

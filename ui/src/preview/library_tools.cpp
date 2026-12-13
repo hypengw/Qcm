@@ -8,8 +8,8 @@ import vui.material3;
 using namespace rstd::prelude;
 using namespace rstd::literals;
 
-namespace cx  = vui::compose;
-namespace mat = vui::material3;
+namespace cx          = vui::compose;
+namespace mat         = vui::material3;
 namespace window_text = qcm::vui_ui::l10n::window;
 
 namespace qcm::vui_ui
@@ -116,10 +116,10 @@ auto sort_groups(const LibraryCriteria& criteria, ChangeLibraryCriteria change, 
 [[vui::compose]]
 auto filter_dialog(const LibraryCriteria& criteria, ChangeLibraryCriteria change, PopupState popup)
     -> cx::Element {
-    auto        draft  = cx::remember([&criteria] {
+    auto       draft  = cx::remember([&criteria] {
         return TextEdit::create(criteria.filter.as_str()).unwrap();
     });
-    const auto  submit = cx::Action<void(String)> { [criteria, change, popup](String filter) {
+    const auto submit = cx::Action<void(String)> { [criteria, change, popup](String filter) {
         if (! close_popup(popup, ToolsPopup::Filter) || criteria.filter == filter) return;
         auto next   = criteria;
         next.filter = rstd::move(filter);

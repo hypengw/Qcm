@@ -343,11 +343,11 @@ struct SettingsState {
 };
 
 struct MainNavigationState {
-    cx::State<MainTab>             tab;
-    cx::State<bool>                drawer, providers_popup;
-    SettingsState                  settings;
-    cx::State<bool>                about, filter_open;
-    cx::State<DescriptionRequest>  description_text;
+    cx::State<MainTab>            tab;
+    cx::State<bool>               drawer, providers_popup;
+    SettingsState                 settings;
+    cx::State<bool>               about, filter_open;
+    cx::State<DescriptionRequest> description_text;
 };
 
 struct MainNavigation : MainNavigationState {
@@ -472,7 +472,7 @@ auto playing_favorite_slot(BackendStore* store, const PlayingMedia& media) -> cx
 auto centered_status(ref<str> text, bool busy, cx::OptionalAction<void()> retry = {})
     -> cx::Element {
     using namespace vui;
-    const auto       theme    = mat::current_theme();
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> children;
     children.push(cx::text(text)
                       .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
@@ -1085,8 +1085,7 @@ auto remember_window_playback(const WindowContent& window, PlayingPageState play
 
 [[vui::compose]]
 auto player_bar(BackendStore* store, const WindowPlayback& playback, const WindowLayout& layout,
-                const WindowMedia& links_for_media)
-    -> cx::Element {
+                const WindowMedia& links_for_media) -> cx::Element {
     const auto  width     = layout.closed_bar.width;
     const auto  compact   = layout.compact;
     const auto& actions   = playback.actions;
@@ -1146,21 +1145,22 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
         pane.height = rstd::cmp::min(pane.height,
                                      mat::top_app_bar_collapsed_height() + controls_height +
                                          queue_content_height(*queue) + radius);
-    const auto       inner = page_popup_content(pane);
+    const auto       inner       = page_popup_content(pane);
     const auto       list_height = rstd::cmp::max(vui::Scalar(0), inner.height - controls_height);
     Vec<cx::Element> body;
     if (has_fields) {
         const auto radio_key = cx::Key { vui::Serial(radio->definition->id.to_primitive()) };
         auto       group     = cx::group(radio_key);
-        auto controls = home_radio_controls(*radio, inner.width, [store](i64 id, String key, String value) {
-            store->play_home_radio(id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
-        });
+        auto       controls =
+            home_radio_controls(*radio, inner.width, [store](i64 id, String key, String value) {
+                store->play_home_radio(
+                    id, HomeRadioReason::Reconfigure, key.as_str(), value.as_str());
+            });
         body.push(rstd::move(controls).key(radio_key));
     }
-    body.push(play_queue(*queue,
-                         actions,
-                         { inner.width, list_height, scroll, playback_icons, radius })
-                  .key(cx::Key { "queue-tracks"_str }));
+    body.push(
+        play_queue(*queue, actions, { inner.width, list_height, scroll, playback_icons, radius })
+            .key(cx::Key { "queue-tracks"_str }));
     const bool restart_available = radio && radio->definition->can_restart;
     const bool restart_busy      = radio && radio->busy;
     auto       restart_label = restart_available
@@ -1271,45 +1271,43 @@ enum class RailPresentation
 auto remember_main_navigation(BackendStore* store, DetailViewports* details,
                               SettingsOpenOptions options) -> MainNavigation {
     const MainNavigationState state {
-        .tab              = cx::state(MainTab::Home),
-        .drawer           = cx::state(false),
-        .providers_popup  = cx::state(false),
-        .settings         = { cx::state(Option<vui::PageId> {}), cx::state(SettingsCategoryVisit {}) },
-        .about            = cx::state(false),
-        .filter_open      = cx::state(false),
+        .tab             = cx::state(MainTab::Home),
+        .drawer          = cx::state(false),
+        .providers_popup = cx::state(false),
+        .settings    = { cx::state(Option<vui::PageId> {}), cx::state(SettingsCategoryVisit {}) },
+        .about       = cx::state(false),
+        .filter_open = cx::state(false),
         .description_text = cx::state(DescriptionRequest {}),
     };
     const auto& [tab, drawer, providers, settings, about, filter, description] = state;
     return cx::remember([&] {
-        return MainNavigation {
-            state,
-            [store, details, tab, drawer, filter, description](MainTab next) {
-                details->returning = {};
-                store->show_root();
-                (void)tab.set(next);
-                (void)drawer.set(false);
-                (void)filter.set(false);
-                (void)description.set({});
-                store->close_mix_management();
-                if (next == MainTab::Home) store->reload_home();
-            },
-            [drawer, providers] {
-                (void)drawer.set(false);
-                (void)providers.set(true);
-            },
-            [store, drawer, providers, settings, options] {
-                (void)drawer.set(false);
-                (void)providers.set(false);
-                settings.open(store, options);
-            },
-            [drawer, about] {
-                (void)drawer.set(false);
-                (void)about.set(true);
-            },
-            [drawer] {
-                (void)drawer.set(false);
-            }
-        };
+        return MainNavigation { state,
+                                [store, details, tab, drawer, filter, description](MainTab next) {
+                                    details->returning = {};
+                                    store->show_root();
+                                    (void)tab.set(next);
+                                    (void)drawer.set(false);
+                                    (void)filter.set(false);
+                                    (void)description.set({});
+                                    store->close_mix_management();
+                                    if (next == MainTab::Home) store->reload_home();
+                                },
+                                [drawer, providers] {
+                                    (void)drawer.set(false);
+                                    (void)providers.set(true);
+                                },
+                                [store, drawer, providers, settings, options] {
+                                    (void)drawer.set(false);
+                                    (void)providers.set(false);
+                                    settings.open(store, options);
+                                },
+                                [drawer, about] {
+                                    (void)drawer.set(false);
+                                    (void)about.set(true);
+                                },
+                                [drawer] {
+                                    (void)drawer.set(false);
+                                } };
     });
 }
 
@@ -1408,7 +1406,7 @@ auto main_rail(MainRailArgs args, const MainNavigation& nav) -> cx::Element {
     const bool embedded       = args.presentation == RailPresentation::Embedded;
     auto       items          = main_rail_items(args, nav.select);
     auto       footer_content = main_rail_footer(args, nav);
-    auto rail_style = NodeStyleBuilder {}.min_height(height);
+    auto       rail_style     = NodeStyleBuilder {}.min_height(height);
     if (! embedded) rail_style.width(width);
     auto rail     = mat::wide_navigation_rail(
                         { .items    = rstd::move(items),
@@ -1904,9 +1902,9 @@ auto window_settings(const SettingsNavigation& nav, Rc<const ProviderAdminSnapsh
 }
 
 struct WindowDialogs {
-    cx::State<PlayerPopup>           player;
-    PlaybackActions                  playback;
-    Connect                          close_comments;
+    cx::State<PlayerPopup> player;
+    PlaybackActions        playback;
+    Connect                close_comments;
 };
 
 [[vui::compose]]
@@ -2002,8 +2000,8 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
                           .key(cx::Key { "about"_str }));
     }
     if (const auto settings = settings_navigation(store, snapshot->phase, *admin, nav.settings)) {
-        overlays.push(window_settings(*settings, admin, welcome, size)
-                          .key(cx::Key { "settings-panel"_str }));
+        overlays.push(
+            window_settings(*settings, admin, welcome, size).key(cx::Key { "settings-panel"_str }));
     }
     if (ready && dialogs.player.get() == PlayerPopup::Queue) {
         mat::ClickAction close = [popup = dialogs.player] {
@@ -2225,8 +2223,7 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
     layers.push(window_chrome(window, nav, snapshot, media, layout, inset, playback.expanded));
     if (ready) {
         Option<cx::Element> live;
-        if (playback.live)
-            live = Some(window_player(store, layout, playback, media));
+        if (playback.live) live = Some(window_player(store, layout, playback, media));
         layers.push(playback_presence_surface(size,
                                               size.height - layout.closed_bar.y + play_bar_margin,
                                               playback.presence,
@@ -2288,18 +2285,18 @@ auto caption_actions(const MainNavigation& nav, BackendPhase phase, bool has_cap
 auto main_page(const WindowContent& window, const MainNavigation& nav,
                const Rc<const BackendSnapshot>& snapshot, const WindowLayout& layout,
                PlayingPageState playing, const WindowMedia& media) -> cx::Element {
-    const bool ready          = snapshot->phase == BackendPhase::Ready;
-    const auto popup          = cx::state(PlayerPopup::Closed);
+    const bool ready    = snapshot->phase == BackendPhase::Ready;
+    const auto popup    = cx::state(PlayerPopup::Closed);
     const auto playback = remember_window_playback(window, playing, popup, ready, layout.size);
     window_navigation_effect(
         window.store, window.details, playing.open, playback.back, window.quit);
     backend_phase_effect(window.store, window.details, snapshot->phase, nav, playing, popup);
 
-    auto scene = window_scene(window, nav, snapshot, layout, media, playback);
-    auto frame = window_frame(window.title_bar,
-                              layout.size,
-                              cx::window_popup_host(rstd::move(scene)),
-                              caption_actions(nav, snapshot->phase, layout.has_caption));
+    auto scene   = window_scene(window, nav, snapshot, layout, media, playback);
+    auto frame   = window_frame(window.title_bar,
+                                layout.size,
+                                cx::window_popup_host(rstd::move(scene)),
+                                caption_actions(nav, snapshot->phase, layout.has_caption));
     auto dialogs = window_dialogs(
         window,
         snapshot,
@@ -2411,8 +2408,8 @@ auto window_media_host(const WindowContent& window, const MainNavigation& nav,
                        MediaRelationActions relations) -> cx::Element {
     const auto store = window.store;
     (void)cx::read(store->current_song_value());
-    const auto mixes     = cx::read(store->editable_mixes_value());
-    auto       bindings  = remember_media_bindings(store, window.clipboard);
+    const auto mixes    = cx::read(store->editable_mixes_value());
+    auto       bindings = remember_media_bindings(store, window.clipboard);
     return media_actions_host({
         .read      = bindings.read,
         .dispatch  = bindings.dispatch,
@@ -2498,13 +2495,13 @@ auto window_content(const WindowContent& window) -> cx::Element {
     const auto has_caption = layout.has_caption;
     const auto top_inset   = has_caption ? mat::window_title_bar_height : 0;
     const bool ready       = snapshot->phase == BackendPhase::Ready;
-    const auto             nav = remember_main_navigation(store, window.details, window.settings);
-    const auto chooser = cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
+    const auto nav         = remember_main_navigation(store, window.details, window.settings);
+    const auto chooser     = cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
     const PlayingPageState playing { cx::state(false), cx::state(false) };
     const auto relations = cx::remember({ snapshot->detail_page }, [store, playing, chooser] {
         return media_relations(store, playing, chooser);
     });
-    const auto             comments  = remember_comment_actions(store);
+    const auto comments  = remember_comment_actions(store);
     auto page = window_media_host(window, nav, snapshot, layout, playing, comments, relations);
     Vec<cx::Element> overlays;
     if (ready) {
@@ -2573,11 +2570,11 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         rstd::io::eprintln("Could not create the Qcm UI memory heap");
         return 1;
     }
-    const auto page_size = heap->page_size();
+    const auto                         page_size = heap->page_size();
     rstd::async::FrameAllocatorOptions frame_options;
-    frame_options.pool.slab_bytes              = (usize(96 * 1024) / page_size).max(usize(1)) * page_size;
-    frame_options.pool.min_slab_bytes          = page_size;
-    frame_options.pool.retained_bytes          = usize();
+    frame_options.pool.slab_bytes     = (usize(96 * 1024) / page_size).max(usize(1)) * page_size;
+    frame_options.pool.min_slab_bytes = page_size;
+    frame_options.pool.retained_bytes = usize();
     frame_options.pool.target_blocks_per_slab  = usize(16);
     frame_options.pool.initial_blocks_per_slab = usize(2);
     auto frames = rstd::async::FrameAllocator::try_make_in(*heap, frame_options);
@@ -2601,12 +2598,13 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     }
     Option<debug::DebugServer> debug_server;
     if (debug_port) {
-        auto source = debug::MemorySource::make(
-            [frames = frames->clone(), heap = heap->clone()](debug::MemoryOperation operation) {
-                if (operation == debug::MemoryOperation::Purge) return debug::memory_purge(heap);
-                return debug::memory_pools(frames, operation == debug::MemoryOperation::PoolDetails);
-            });
-        auto started = debug::start_debug_server(runtime->handle(), *debug_port, rstd::move(source));
+        auto source = debug::MemorySource::make([frames = frames->clone(), heap = heap->clone()](
+                                                    debug::MemoryOperation operation) {
+            if (operation == debug::MemoryOperation::Purge) return debug::memory_purge(heap);
+            return debug::memory_pools(frames, operation == debug::MemoryOperation::PoolDetails);
+        });
+        auto started =
+            debug::start_debug_server(runtime->handle(), *debug_port, rstd::move(source));
         if (started.is_err()) {
             rstd::io::eprintln("Could not start the Qcm Vui debug server: {}",
                                started.unwrap_err());
@@ -2648,7 +2646,9 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         }));
     auto       transport    = rstd::move(connection).unwrap();
     const auto stop_startup = [&](int status) {
-        runtime->block_on_with([&] { return transport.close(); });
+        runtime->block_on_with([&] {
+            return transport.close();
+        });
         return status;
     };
     auto waited = runtime->block_on_with([&] {
@@ -2675,15 +2675,15 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
 
     host::Application        app;
     host::ApplicationOptions options;
-    options.title      = "Qcm";
-    options.width      = initial_size.width;
-    options.height     = initial_size.height;
-    options.validation = false;
-    options.decoration = host::WindowDecoration::Client;
-    options.app_id     = "io.github.hypengw.Qcm";
+    options.title                = "Qcm";
+    options.width                = initial_size.width;
+    options.height               = initial_size.height;
+    options.validation           = false;
+    options.decoration           = host::WindowDecoration::Client;
+    options.app_id               = "io.github.hypengw.Qcm";
     options.client_corner_radius = mat::window_corner_radius;
     host::configure_damage_from_env(options.draw);
-    auto opened        = app.open(options);
+    auto opened = app.open(options);
     if (opened.is_err()) {
         const auto error = opened.unwrap_err();
         rstd::io::eprintln(
@@ -2701,21 +2701,23 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
 
     auto& session = app.session();
     auto& ui      = session.document();
-    auto  service = Box<vectext::SystemTextService>::make(vui::memory_allocator(vui::MemoryKind::Text));
+    auto  service =
+        Box<vectext::SystemTextService>::make(vui::memory_allocator(vui::MemoryKind::Text));
     ui.set_text_service(
           Box<TextService>::from_raw(rstd::move(service).into_raw().template cast<TextService>()))
         .unwrap();
     auto root = ui.create<vui::Stack>().unwrap();
     ui.mount(root).unwrap();
-    state::Graph graph;
+    state::Graph        graph;
     host::WindowCaption title_bar(app, graph, options.decoration);
-    auto viewport =
-        graph.cell(qcm_content_size(title_bar, { Scalar(initial_size.width), Scalar(initial_size.height) }))
-            .unwrap();
-    auto         system_appearance = graph.cell(SystemAppearance {}).unwrap();
-    auto         daemon_version    = graph.cell(String()).unwrap();
-    auto         version_mailbox   = Some(VersionMailbox::make(None()));
-    auto         version_task      = rstd::async::AbortOnDropHandle(
+    auto viewport = graph
+                        .cell(qcm_content_size(
+                            title_bar, { Scalar(initial_size.width), Scalar(initial_size.height) }))
+                        .unwrap();
+    auto system_appearance = graph.cell(SystemAppearance {}).unwrap();
+    auto daemon_version    = graph.cell(String()).unwrap();
+    auto version_mailbox   = Some(VersionMailbox::make(None()));
+    auto version_task      = rstd::async::AbortOnDropHandle(
         runtime->spawn_with([port, mailbox = version_mailbox->clone(), wake = *waker]() mutable {
             return publish_daemon_version(port, rstd::move(mailbox), wake);
         }));
@@ -2723,8 +2725,8 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     const Notify                 notify { [notices](String message) {
         if (! message.is_empty()) (void)notices.show({ .message = rstd::move(message) });
     } };
-    CoverDiskCache               disk_cache(runtime->handle(), *waker, rstd::move(cover_cache));
-    auto                         store_owner =
+    CoverDiskCache disk_cache(runtime->handle(), *waker, rstd::move(cover_cache));
+    auto           store_owner =
         Box<BackendStore, rstd::alloc::SharedAllocator>::make_in(store_allocator(),
                                                                  graph,
                                                                  notify,
@@ -2742,13 +2744,15 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         } else {
             const auto mapped = frame_memory.upstream.mapped_bytes + frame_memory.control_bytes;
             areas.push(host::DiagnosticRamArea::independent(
-                "Async"_Str, Serial(frame_memory.pool.live_bytes.to_primitive()),
+                "Async"_Str,
+                Serial(frame_memory.pool.live_bytes.to_primitive()),
                 Serial(mapped.to_primitive())));
         }
         if (ui_stats.store)
             areas.push(host::DiagnosticRamArea::from_shared_heap("Store"_Str, *ui_stats.store));
         if (ui_stats.websocket)
-            areas.push(host::DiagnosticRamArea::from_shared_heap("WebSocket"_Str, *ui_stats.websocket));
+            areas.push(
+                host::DiagnosticRamArea::from_shared_heap("WebSocket"_Str, *ui_stats.websocket));
         return areas;
     });
     if (app.set_diagnostic_ram_source(Some(rstd::move(ram_source))).is_err())
@@ -2758,15 +2762,20 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         (void)wake.request();
     }));
     store.adopt(rstd::move(transport));
-    auto             system = SystemAppearanceWatcher::start(runtime->handle(), [wake = *waker] {
+    auto            system = SystemAppearanceWatcher::start(runtime->handle(), [wake = *waker] {
         (void)wake.request();
     });
-    ClipboardBridge  clipboard { app.window(), notices };
-    auto             device = app.device_session();
-    CoverStore       covers(runtime->handle(), graph, port,
-                            device.is_ok() ? Some(device.unwrap()) : None(), [wake = *waker] {
-        (void)wake.request();
-    }, disk_cache.store());
+    ClipboardBridge clipboard { app.window(), notices };
+    auto            device = app.device_session();
+    CoverStore      covers(
+        runtime->handle(),
+        graph,
+        port,
+        device.is_ok() ? Some(device.unwrap()) : None(),
+        [wake = *waker] {
+            (void)wake.request();
+        },
+        disk_cache.store());
     constexpr Serial mib = 1024 * 1024;
     covers.set_retained_limit(Serial(store.ui_preferences().decode_cache_mib) * mib);
     auto gpu_cache_mib = store.ui_preferences().gpu_cache_mib;
@@ -2783,7 +2792,7 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     LibraryViewport    library;
     SearchViewport     search;
     DetailViewports    details(session.input());
-    auto            composition = cx::Composition::create(session, root).unwrap();
+    auto               composition = cx::Composition::create(session, root).unwrap();
     WindowCompositionStats composition_stats(composition);
     if (collect) collect->configure_recompose(composition);
     composition
@@ -2828,7 +2837,8 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
             request_window_activation(app.window(), token->as_str());
         const auto phase = store.phase();
         covers.advance(phase == BackendPhase::Ready || phase == BackendPhase::Welcome,
-                       store.cover_scope(), store.image_cache_partition());
+                       store.cover_scope(),
+                       store.image_cache_partition());
         if (store.phase() == BackendPhase::Rejected) app.request_close();
         const auto  size   = events.surface.logical_size;
         const auto& window = app.window();
@@ -2906,7 +2916,8 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
                 covers.observe_resident(event.resident_images.as_slice());
             if (collect) {
                 collect->frame_event(event);
-                if (collect->wants_render_sample(event)) collect->render_sample(event, app.snapshot());
+                if (collect->wants_render_sample(event))
+                    collect->render_sample(event, app.snapshot());
             }
             return Ok(empty {});
         },
@@ -2923,10 +2934,15 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     composition_stats.finish();
     if (collect) {
         if (run)
-            rstd::io::eprintln("Qcm Vui host run pumps={} application_wakes={} advances={} frame_requests={} "
-                               "visual_advances={} paint_only_advances={}",
-                               run->pumps, run->application_wakes, run->advances, run->frame_requests,
-                               run->visual_advances, run->paint_only_advances);
+            rstd::io::eprintln(
+                "Qcm Vui host run pumps={} application_wakes={} advances={} frame_requests={} "
+                "visual_advances={} paint_only_advances={}",
+                run->pumps,
+                run->application_wakes,
+                run->advances,
+                run->frame_requests,
+                run->visual_advances,
+                run->paint_only_advances);
         collect->finish();
     }
     if (auth_wake) auth_wake->abort();

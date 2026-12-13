@@ -63,10 +63,10 @@ auto startup_retry(vui::Size size, ref<str> message, cx::OptionalAction<void()> 
                 .hit_test_visible(false),
             { .role = SemanticsRole::Text, .label = String::make(message) }) });
         if (retry)
-            rows.push(mat::button({ .label = l10n::window::retry(),
+            rows.push(mat::button({ .label    = l10n::window::retry(),
                                     .on_click = *retry,
-                                    .variant = mat::ButtonVariant::Text,
-                                    .leading = mat::button_icon_slot(icons::refresh()) })
+                                    .variant  = mat::ButtonVariant::Text,
+                                    .leading  = mat::button_icon_slot(icons::refresh()) })
                           .align_x(Alignment::Center));
         layers.push(cx::scroll_view(cx::column(rstd::move(rows)).width(width).gap(8),
                                     { .motion          = { .enabled = true },
@@ -78,11 +78,14 @@ auto startup_retry(vui::Size size, ref<str> message, cx::OptionalAction<void()> 
     }
 
     const auto settings_label = l10n::settings::settings();
-    auto settings = mat::tooltip_box({
-        .anchor = mat::icon_button({ .label = settings_label.clone(),
+    auto       settings       = mat::tooltip_box({
+        .anchor = mat::icon_button({ .label    = settings_label.clone(),
                                      .on_click = open_settings,
-                                     .content = mat::button_icon_slot(icons::settings()) }),
-        .content = [label = settings_label.clone()] { return mat::plain_tooltip({ .label = label.clone() }); },
+                                     .content  = mat::button_icon_slot(icons::settings()) }),
+        .content =
+            [label = settings_label.clone()] {
+                return mat::plain_tooltip({ .label = label.clone() });
+            },
     });
     layers.push(cx::Stack { rstd::move(settings) }
                     .align_x(Alignment::Start)

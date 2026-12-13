@@ -159,8 +159,8 @@ auto playback_resource_http_request(const liserveto::Request& request)
 
 static auto playback_resource_http(Rc<QcmService> service, liserveto::Request request)
     -> coro<HttpResponseResult> {
-    auto input    = rstd_co_try(playback_resource_http_request(request));
-    auto headers  = resource_request_headers(request);
+    auto input   = rstd_co_try(playback_resource_http_request(request));
+    auto headers = resource_request_headers(request);
     auto delivery =
         rstd_co_try(co_await service.get()->resolve_playback_async(rstd::move(input.token),
                                                                    input.index,

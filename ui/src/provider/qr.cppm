@@ -30,7 +30,7 @@ auto encode_qr(ref<str> url) -> Result<vui::ImageData, QrImageError> {
     const auto    modules    = qr->size();
     const auto    side       = modules + 2 * quiet_zone;
     const auto    byte_count = usize(side * side * 4);
-    auto buffer = rstd::bytes::BytesMut::try_with_capacity_in(
+    auto          buffer     = rstd::bytes::BytesMut::try_with_capacity_in(
         byte_count, vui::image_allocator(vui::ImageMemoryKind::Pixels));
     if (buffer.is_err()) return Err(QrImageError::Pixels(buffer.unwrap_err()));
     auto pixels = buffer.unwrap_unchecked();
@@ -38,7 +38,7 @@ auto encode_qr(ref<str> url) -> Result<vui::ImageData, QrImageError> {
     for (int y = 0; y < modules; ++y) {
         for (int x = 0; x < modules; ++x) {
             if (! qr->dark(x, y)) continue;
-            const auto i = usize(((y + quiet_zone) * side + x + quiet_zone) * 4);
+            const auto i         = usize(((y + quiet_zone) * side + x + quiet_zone) * 4);
             pixels[i]            = u8();
             pixels[i + usize(1)] = u8();
             pixels[i + usize(2)] = u8();
@@ -115,8 +115,10 @@ export auto provider_qr_code(ref<str> url, vui::Scalar extent) -> vui::compose::
     Option<vui::ImageData> image;
     if (! url.is_empty()) {
         auto result = encode_qr(url);
-        if (result.is_ok()) image = Some(result.unwrap_unchecked());
-        else report_qr_error(result.unwrap_err());
+        if (result.is_ok())
+            image = Some(result.unwrap_unchecked());
+        else
+            report_qr_error(result.unwrap_err());
     }
     return rstd::move(tile).behavior(QrPainter { rstd::move(image) });
 }

@@ -69,8 +69,8 @@ auto sized_album_card(AlbumResults albums, Index index, OpenAlbum open, bool bac
     -> cx::Element {
     const auto& album = (*albums)[usize(index)];
     const auto  theme = mat::current_theme();
-    String fallback;
-    ref<str> subtitle = album.artist.as_str();
+    String      fallback;
+    ref<str>    subtitle = album.artist.as_str();
     if (subtitle_mode == AlbumGridSubtitle::PublicationYear) {
         if (album.publish_year) fallback = rstd::format("{}", *album.publish_year);
         subtitle = fallback.as_str();
@@ -78,7 +78,7 @@ auto sized_album_card(AlbumResults albums, Index index, OpenAlbum open, bool bac
         fallback = l10n::album::track_count(i64(album.track_count));
         subtitle = fallback.as_str();
     }
-    auto caption  = media_grid_caption(album.title.as_str(), subtitle, side, theme);
+    auto caption     = media_grid_caption(album.title.as_str(), subtitle, side, theme);
     auto appearance  = mat::card_style(theme);
     appearance.shape = mat::ShapeSpec::rounded(8);
     if (! background) {
@@ -122,18 +122,18 @@ auto sized_album_card(AlbumResults albums, Index index, OpenAlbum open, bool bac
 auto album_card(AlbumResults albums, Index index, OpenAlbum open, bool background,
                 AlbumGridSubtitle subtitle_mode, const cx::OptionalAction<void(String)>& play_album)
     -> cx::Element {
-    return cx::with_constraints(
-               cx::Key { "album-card"_str },
-               [albums, index, open, background, subtitle_mode, play = play_album](
-                   cx::CompositionContext&, LayoutConstraints limits) {
-                   return sized_album_card(albums,
-                                           index,
-                                           open,
-                                           background,
-                                           subtitle_mode,
-                                           play,
-                                           limits.max_width.unwrap_or(limits.min_width));
-               })
+    return cx::with_constraints(cx::Key { "album-card"_str },
+                                [albums, index, open, background, subtitle_mode, play = play_album](
+                                    cx::CompositionContext&, LayoutConstraints limits) {
+                                    return sized_album_card(
+                                        albums,
+                                        index,
+                                        open,
+                                        background,
+                                        subtitle_mode,
+                                        play,
+                                        limits.max_width.unwrap_or(limits.min_width));
+                                })
         .align_x(Alignment::Stretch)
         .hit_self(false);
 }
@@ -141,13 +141,12 @@ auto album_card(AlbumResults albums, Index index, OpenAlbum open, bool backgroun
 [[vui::compose]]
 auto album_row(AlbumResults albums, Index index, Index count, OpenAlbum open,
                const MediaActionsHandle& actions, AlbumListEmptyTracks empty_tracks,
-               bool joins_toolbar)
-    -> cx::Element {
-    const auto& album    = (*albums.get())[usize(index)];
-    const auto        theme    = mat::current_theme();
-    auto        tracks   = album.track_count == 0 && empty_tracks == AlbumListEmptyTracks::NoTrack
-                               ? l10n::browse::no_track()
-                               : l10n::album::track_count(i64(album.track_count));
+               bool joins_toolbar) -> cx::Element {
+    const auto& album  = (*albums.get())[usize(index)];
+    const auto  theme  = mat::current_theme();
+    auto        tracks = album.track_count == 0 && empty_tracks == AlbumListEmptyTracks::NoTrack
+                             ? l10n::browse::no_track()
+                             : l10n::album::track_count(i64(album.track_count));
     auto subtitle = album.artist.is_empty()
                         ? rstd::move(tracks)
                         : l10n::browse::artist_and_tracks(album.artist.as_str(), tracks.as_str());
@@ -340,10 +339,10 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
             }
             declare_album_footer(list, count, options.footer, options.retry);
         });
-    const auto   header_height = change ? rstd::cmp::min(size.height, toolbar_height) : Scalar(0);
+    const auto header_height = change ? rstd::cmp::min(size.height, toolbar_height) : Scalar(0);
     const auto cells         = grid ? options.grid_cells : cx::GridCells::fixed(1);
     const auto margin        = grid ? Scalar(8) : Scalar(16);
-    const auto   padding = options.padding ? *options.padding : Insets { margin, 0, margin, 16 };
+    const auto padding = options.padding ? *options.padding : Insets { margin, 0, margin, 16 };
     const cx::LazyOptions lazy_options {
         .state                   = scroll,
         .padding                 = padding,
@@ -355,12 +354,12 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
         .retained_slots_per_type = 4,
     };
     // One viewport and the same named item keys in both modes preserve the lazy anchor.
-    const auto node = cx::node();
+    const auto node     = cx::node();
     auto       viewport = cx::lazy_vertical_grid(cells, lazy_options, rstd::move(content))
                               .width(size.width)
                               .height(size.height - header_height)
                               .reference(node);
-    viewport = page_scrollbar(rstd::move(viewport), node);
+    viewport            = page_scrollbar(rstd::move(viewport), node);
     if (! change) return viewport;
 
     auto toolbar =
@@ -550,8 +549,8 @@ auto album_sort_menu(AlbumDisplayData display, cx::State<AlbumSortSelection> sor
     constexpr Index  count = Index(AlbumTrackSort::Popularity) + 1;
     Vec<cx::Element> items;
     for (Index i {}; i < count; ++i) {
-        const auto                 field    = static_cast<AlbumTrackSort>(i);
-        const bool                 selected = field == display->order.field;
+        const auto field    = static_cast<AlbumTrackSort>(i);
+        const bool selected = field == display->order.field;
         items.push(
             mat::dropdown_menu_item(
                 {
@@ -596,10 +595,10 @@ auto artist_avatar(const MediaKey& key, Scalar side, Color color) -> cx::Element
 
 [[vui::compose]]
 auto artist_button(MediaKey artist, String name, mat::ClickAction open) -> cx::Element {
-    const auto theme = mat::current_theme();
-    auto format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    format.max_lines = 1;
-    format.overflow  = TextOverflow::Ellipsis;
+    const auto theme               = mat::current_theme();
+    auto       format              = theme.typography.get(mat::TypographyRole::BodyMedium).format();
+    format.max_lines               = 1;
+    format.overflow                = TextOverflow::Ellipsis;
     auto style                     = mat::button_style(theme, mat::ButtonVariant::Text);
     style.content                  = theme.colors.on_surface;
     style.content_padding          = { 4, 4, 8, 4 };
@@ -651,7 +650,7 @@ auto artist_choice_list(BrowseRows artists, ActivateMedia select, LayoutConstrai
                        Scalar(count) * artist_row_height + Scalar(count - 1) * gap);
     if (width <= 0 || height <= 0) return {};
 
-    const auto node = cx::node();
+    const auto node    = cx::node();
     auto       content = cx::remember_lazy_content(
         { cx::by_identity(artists), select }, [&](cx::LazyListScope& list) {
             list.items(count,
@@ -835,12 +834,12 @@ auto detail_header(AlbumDisplayData display, Scalar width, bool compact,
         info.push(label(detail.release_date.as_str(), theme, body, theme.colors.on_surface_variant)
                       .key(cx::Key { "release-date"_str }));
 
-    auto words = cx::elements({
+    auto        words   = cx::elements({
         label(album.title.as_str(), theme, heading, theme.colors.on_surface, 2, alignment),
         cx::row(rstd::move(info)).gap(12).align_x(alignment),
     });
-    auto credit = album.artist.is_empty() ? l10n::browse::unknown_artist()
-                                          : String::make(album.artist.as_str());
+    auto        credit  = album.artist.is_empty() ? l10n::browse::unknown_artist()
+                                                  : String::make(album.artist.as_str());
     const auto& artists = detail.artist_credits;
     if (commands.open_artist && artists && ! artists->is_empty() &&
         (artists->len() == usize(1) || commands.choose_artists)) {
@@ -876,8 +875,8 @@ auto track_row(AlbumDetailData detail, usize disc, usize source_index, Index ind
                bool show_duration, const cx::OptionalAction<void(AlbumTrackSelection)>& activate,
                const MediaActionsHandle& actions, const Option<CurrentSong>& current_song)
     -> cx::Element {
-    const auto song_id = detail->discs[disc].tracks[source_index].song_id;
-    const bool current = current_song && is_current_song(cx::read(*current_song), song_id);
+    const auto  song_id       = detail->discs[disc].tracks[source_index].song_id;
+    const bool  current       = current_song && is_current_song(cx::read(*current_song), song_id);
     const auto  model         = song_row_model(song_id, actions);
     const auto& track         = detail->discs[disc].tracks[source_index];
     const auto  theme         = mat::current_theme();
@@ -931,63 +930,61 @@ void add_album_tracks(cx::LazyListScope& content, const AlbumDisplayData& displa
         const auto& source = display->detail->discs[sorted.disc];
         const auto  count  = item_count(sorted.tracks.len());
         if (display->show_discs) {
-            content.item(
-                { .key          = Some(cx::Key { Serial(source.number) + 2 }),
-                  .content_type = Some(cx::Key { "disc-header"_str }) },
-                [number = source.number, width = content_width] {
-                    const auto theme = mat::current_theme();
-                    auto       title = l10n::browse::disc_number(i64(number));
-                    return cx::Stack { label(title.as_str(),
-                                             theme,
-                                             mat::TypographyRole::TitleMedium,
-                                             theme.colors.on_surface)
-                                           .width(rstd::cmp::max(Scalar(0), width - 40))
-                                           .align_x(Alignment::Center)
-                                           .padding(4)
-                                           .hit_test_visible(false) }
-                        .width(width)
-                        .hit_self(false);
-                });
+            content.item({ .key          = Some(cx::Key { Serial(source.number) + 2 }),
+                           .content_type = Some(cx::Key { "disc-header"_str }) },
+                         [number = source.number, width = content_width] {
+                             const auto theme = mat::current_theme();
+                             auto       title = l10n::browse::disc_number(i64(number));
+                             return cx::Stack { label(title.as_str(),
+                                                      theme,
+                                                      mat::TypographyRole::TitleMedium,
+                                                      theme.colors.on_surface)
+                                                    .width(rstd::cmp::max(Scalar(0), width - 40))
+                                                    .align_x(Alignment::Center)
+                                                    .padding(4)
+                                                    .hit_test_visible(false) }
+                                 .width(width)
+                                 .hit_self(false);
+                         });
         }
-        content.items(
-            count,
-            {
-                .key =
-                    [display, group](Index index) {
-                        const auto& order = display->discs[group];
-                        return cx::Key { display->detail->discs[order.disc]
-                                             .tracks[order.tracks[usize(index)]]
-                                             .row_key.as_str() };
-                    },
-                .content_type =
-                    [](Index) {
-                        return cx::Key { "album-track"_str };
-                    },
-            },
-            [display,
-             group,
-             count,
-             width = content_width,
-             show_duration,
-             activate,
-             actions,
-             current_song = current_song.clone()](Index index) -> cx::Element {
-                const auto& order = display->discs[group];
-                const auto  inner = rstd::cmp::max(Scalar(0), width - 32);
-                return cx::Stack { track_row(display->detail,
-                                             order.disc,
-                                             order.tracks[usize(index)],
-                                             index,
-                                             count,
-                                             show_duration,
-                                             activate,
-                                             actions,
-                                             current_song)
-                                       .width(inner)
-                                       .align_x(Alignment::Center) }
-                    .width(width)
-                    .hit_self(false);
-            });
+        content.items(count,
+                      {
+                          .key =
+                              [display, group](Index index) {
+                                  const auto& order = display->discs[group];
+                                  return cx::Key { display->detail->discs[order.disc]
+                                                       .tracks[order.tracks[usize(index)]]
+                                                       .row_key.as_str() };
+                              },
+                          .content_type =
+                              [](Index) {
+                                  return cx::Key { "album-track"_str };
+                              },
+                      },
+                      [display,
+                       group,
+                       count,
+                       width = content_width,
+                       show_duration,
+                       activate,
+                       actions,
+                       current_song = current_song.clone()](Index index) -> cx::Element {
+                          const auto& order = display->discs[group];
+                          const auto  inner = rstd::cmp::max(Scalar(0), width - 32);
+                          return cx::Stack { track_row(display->detail,
+                                                       order.disc,
+                                                       order.tracks[usize(index)],
+                                                       index,
+                                                       count,
+                                                       show_duration,
+                                                       activate,
+                                                       actions,
+                                                       current_song)
+                                                 .width(inner)
+                                                 .align_x(Alignment::Center) }
+                              .width(width)
+                              .hit_self(false);
+                      });
     }
 }
 

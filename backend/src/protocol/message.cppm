@@ -8,7 +8,7 @@ using namespace rstd::prelude;
 export namespace qcm::backend
 {
 #define QCM_MESSAGE(PAYLOAD, TYPE, FIELD)                                                          \
-    auto qcm_message(i32 request_id, WireBox<p_qcm::p_msg::M_##PAYLOAD> payload)                       \
+    auto qcm_message(i32 request_id, WireBox<p_qcm::p_msg::M_##PAYLOAD> payload)                   \
         -> p_qcm::p_msg::M_QcmMessage {                                                            \
         p_qcm::p_msg::M_QcmMessage message;                                                        \
         message.f_id               = request_id;                                                   \

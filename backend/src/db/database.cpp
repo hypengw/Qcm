@@ -21,7 +21,8 @@ MainDatabase::Owner::Owner(Owner&& other)
 MainDatabase::MainDatabase(DbExecutor executor, Registrations registrations)
     : owner_(Some(Owner(rstd::move(executor), rstd::move(registrations)))) {}
 
-auto MainDatabase::shutdown_owned(Option<Owner> owner) -> rstd::async::coro<Result<empty, DbError>> {
+auto MainDatabase::shutdown_owned(Option<Owner> owner)
+    -> rstd::async::coro<Result<empty, DbError>> {
     if (owner.is_none())
         co_return Err(DbError::from(
             DbErrorKind::State, 0, String::make("database shutdown already requested"_str)));
@@ -35,17 +36,15 @@ auto MainDatabase::initialize(DbConnection& db, bool memory) -> Result<Registrat
     auto fk   = rstd_try(db.prepare("PRAGMA foreign_keys"_str));
     auto step = rstd_try(fk.step());
     if (step != DbStep::Row)
-        return Err(DbError::from(
-            DbErrorKind::State, 0, String::make("foreign key pragma missing"_str)));
+        return Err(
+            DbError::from(DbErrorKind::State, 0, String::make("foreign key pragma missing"_str)));
     auto enabled = rstd_try(fk.integer(usize()));
     if (enabled.is_none() || *enabled != i64(1))
-        return Err(
-            DbError::from(DbErrorKind::State, 0, String::make("foreign keys disabled"_str)));
+        return Err(DbError::from(DbErrorKind::State, 0, String::make("foreign keys disabled"_str)));
     rstd_try(fk.step());
     auto journal = rstd_try(db.prepare("PRAGMA journal_mode"_str));
     if (rstd_try(journal.step()) != DbStep::Row)
-        return Err(
-            DbError::from(DbErrorKind::State, 0, String::make("journal mode missing"_str)));
+        return Err(DbError::from(DbErrorKind::State, 0, String::make("journal mode missing"_str)));
     auto mode = rstd_try(journal.text(usize()));
     if (mode.is_none() || mode->as_str() != (memory ? "memory"_str : "wal"_str))
         return Err(
@@ -53,8 +52,7 @@ auto MainDatabase::initialize(DbConnection& db, bool memory) -> Result<Registrat
     rstd_try(journal.step());
     auto timeout = rstd_try(db.prepare("PRAGMA busy_timeout"_str));
     if (rstd_try(timeout.step()) != DbStep::Row)
-        return Err(
-            DbError::from(DbErrorKind::State, 0, String::make("busy timeout missing"_str)));
+        return Err(DbError::from(DbErrorKind::State, 0, String::make("busy timeout missing"_str)));
     auto value = rstd_try(timeout.integer(usize()));
     if (value.is_none() || *value != i64(5000))
         return Err(
@@ -66,11 +64,11 @@ auto MainDatabase::initialize(DbConnection& db, bool memory) -> Result<Registrat
             DbError::from(DbErrorKind::State, 0, String::make("synchronous mode missing"_str)));
     auto sync_mode = rstd_try(synchronous.integer(usize()));
     if (sync_mode.is_none() || *sync_mode != i64(1))
-        return Err(DbError::from(
-            DbErrorKind::State, 0, String::make("unexpected synchronous mode"_str)));
+        return Err(
+            DbError::from(DbErrorKind::State, 0, String::make("unexpected synchronous mode"_str)));
     rstd_try(synchronous.step());
-    auto fts = rstd_try(
-        db.register_or_replace_fts5_tokenizer(String::make("qcm"_str), qcm_fts_factory()));
+    auto fts =
+        rstd_try(db.register_or_replace_fts5_tokenizer(String::make("qcm"_str), qcm_fts_factory()));
     auto query = rstd_try(db.register_or_replace_scalar_function(
         String::make("qcm_query"_str), qcm_fts_scalar(), true));
     return Ok(Registrations { rstd::move(fts), rstd::move(query) });
@@ -90,8 +88,7 @@ auto MainDatabase::open(String path) -> rstd::async::coro<Result<MainDatabase, D
 
 auto MainDatabase::handle() const -> Result<sqlito::ExecutorHandle, DbError> {
     if (owner_.is_none())
-        return Err(
-            DbError::from(DbErrorKind::State, 0, String::make("database is shut down"_str)));
+        return Err(DbError::from(DbErrorKind::State, 0, String::make("database is shut down"_str)));
     return Ok(owner_->executor->handle());
 }
 

@@ -231,31 +231,29 @@ auto append_songs(sqlito::Transaction& tx, i64 mix_id, slice<i64> song_ids) -> M
 
 auto MixStore::execute(sqlito::ExecutorHandle handle, i64 id, Vec<i64> ids, Operation kind)
     -> rstd::async::coro<MixResult<u64>> {
-    auto operation =
-        handle.submit([id, kind, ids = rstd::move(ids)](
-                          sqlito::Connection& db) -> Result<MixResult<u64>, sqlito::Error> {
-            auto started = db.begin();
-            if (started.is_err())
-                return Ok(MixResult<u64>(
-                    Err(rstd::into<MixError>(rstd::move(started).unwrap_err()))));
-            auto tx     = rstd::move(started).unwrap();
-            auto result = kind == Operation::Append
-                              ? qcm::backend::append_songs(tx, id, ids.as_slice())
-                              : qcm::backend::remove_songs(tx, id, ids.as_slice());
-            if (result.is_err()) {
-                auto error = rstd::move(result).unwrap_err();
-                if (tx.rollback().is_err()) error.outcome_unknown = true;
-                return Ok(MixResult<u64>(Err(rstd::move(error))));
-            }
-            auto committed = tx.commit();
-            if (committed.is_err()) {
-                auto error = rstd::into<MixError>(rstd::move(committed).unwrap_err());
-                if (tx.rollback().is_err()) error.outcome_unknown = true;
-                return Ok(MixResult<u64>(Err(rstd::move(error))));
-            }
-            return Ok(rstd::move(result));
-        });
-    auto pending = rstd_co_try(rstd::move(operation));
+    auto operation = handle.submit([id, kind, ids = rstd::move(ids)](sqlito::Connection& db)
+                                       -> Result<MixResult<u64>, sqlito::Error> {
+        auto started = db.begin();
+        if (started.is_err())
+            return Ok(MixResult<u64>(Err(rstd::into<MixError>(rstd::move(started).unwrap_err()))));
+        auto tx     = rstd::move(started).unwrap();
+        auto result = kind == Operation::Append
+                          ? qcm::backend::append_songs(tx, id, ids.as_slice())
+                          : qcm::backend::remove_songs(tx, id, ids.as_slice());
+        if (result.is_err()) {
+            auto error = rstd::move(result).unwrap_err();
+            if (tx.rollback().is_err()) error.outcome_unknown = true;
+            return Ok(MixResult<u64>(Err(rstd::move(error))));
+        }
+        auto committed = tx.commit();
+        if (committed.is_err()) {
+            auto error = rstd::into<MixError>(rstd::move(committed).unwrap_err());
+            if (tx.rollback().is_err()) error.outcome_unknown = true;
+            return Ok(MixResult<u64>(Err(rstd::move(error))));
+        }
+        return Ok(rstd::move(result));
+    });
+    auto pending   = rstd_co_try(rstd::move(operation));
     co_return rstd_co_try(co_await rstd::move(pending), [](sqlito::Error error) {
         auto failure            = rstd::into<MixError>(rstd::move(error));
         failure.outcome_unknown = true;

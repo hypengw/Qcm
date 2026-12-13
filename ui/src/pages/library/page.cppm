@@ -9,7 +9,7 @@ import vui.material3;
 
 using namespace rstd::prelude;
 
-namespace cx = vui::compose;
+namespace cx  = vui::compose;
 namespace mat = vui::material3;
 
 export namespace qcm::vui_ui

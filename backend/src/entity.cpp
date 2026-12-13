@@ -19,9 +19,9 @@ import :model.rel_song_artist;
 import :model.rel_album_artist;
 import liorm.sqlito;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
-using qcm::protocol::make_wire_box;
 using rstd::collections::BTreeMap;
 using rstd::collections::BTreeSet;
 using rstd::collections::HashMap;
@@ -135,12 +135,12 @@ auto song_update(Song song, const ProjectionSnapshot& snapshot, i64 owner, bool 
 }
 auto album_update(Album album, const ProjectionSnapshot& snapshot, i64 owner, bool favorite,
                   slice<i64> artist_ids) -> WireBox<AlbumUpdate> {
-    auto update      = make_wire_box<AlbumUpdate>();
-    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_AlbumId>();
-    id->f_value      = album.id;
-    update->f_id     = Some(rstd::move(id));
-    update->f_stamp  = Some(read_stamp(snapshot, owner));
-    auto fields      = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_AlbumFields>>(rstd::move(album));
+    auto update     = make_wire_box<AlbumUpdate>();
+    auto id         = make_wire_box<p_qcm::p_msg::p_id::M_AlbumId>();
+    id->f_value     = album.id;
+    update->f_id    = Some(rstd::move(id));
+    update->f_stamp = Some(read_stamp(snapshot, owner));
+    auto fields     = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_AlbumFields>>(rstd::move(album));
     update->f_fields = Some(rstd::move(fields));
     auto relations   = make_wire_box<p_qcm::p_msg::p_entity::M_AlbumRelations>();
     auto artists     = make_wire_box<p_qcm::p_msg::p_id::M_ArtistIds>();
@@ -152,12 +152,12 @@ auto album_update(Album album, const ProjectionSnapshot& snapshot, i64 owner, bo
 }
 auto artist_update(Artist artist, const ProjectionSnapshot& snapshot, i64 owner, bool favorite)
     -> WireBox<ArtistUpdate> {
-    auto update      = make_wire_box<ArtistUpdate>();
-    auto id          = make_wire_box<p_qcm::p_msg::p_id::M_ArtistId>();
-    id->f_value      = artist.id;
-    update->f_id     = Some(rstd::move(id));
-    update->f_stamp  = Some(read_stamp(snapshot, owner));
-    auto fields      = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>>(rstd::move(artist));
+    auto update     = make_wire_box<ArtistUpdate>();
+    auto id         = make_wire_box<p_qcm::p_msg::p_id::M_ArtistId>();
+    id->f_value     = artist.id;
+    update->f_id    = Some(rstd::move(id));
+    update->f_stamp = Some(read_stamp(snapshot, owner));
+    auto fields = rstd::into<WireBox<p_qcm::p_msg::p_entity::M_ArtistFields>>(rstd::move(artist));
     update->f_fields = Some(rstd::move(fields));
     update->f_state  = Some(item_state(favorite));
     return update;
@@ -283,7 +283,8 @@ auto collect_request(const p_qcm::p_msg::M_QcmMessage& request, References& refs
 
 auto qcm_entity_batch(sqlito::Transaction& db, const ProjectionSnapshot& snapshot,
                       const p_qcm::p_msg::M_QcmMessage& response,
-                      const p_qcm::p_msg::M_QcmMessage* request) -> QueryResult<WireBox<EntityBatch>> {
+                      const p_qcm::p_msg::M_QcmMessage* request)
+    -> QueryResult<WireBox<EntityBatch>> {
     using namespace entity_detail;
     auto batch        = make_wire_box<EntityBatch>();
     batch->f_protocol = u32(2);

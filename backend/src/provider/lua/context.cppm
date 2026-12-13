@@ -8,8 +8,8 @@ using alloc::rc::Rc;
 export namespace qcm::backend::bindings
 {
 struct LuaContext {
-    rstd::rc::Weak<BindingsContext>   owner;
-    Rc<LuaCallState>                  call;
+    rstd::rc::Weak<BindingsContext> owner;
+    Rc<LuaCallState>                call;
     auto clone() const -> LuaContext { return { owner.clone(), call.clone() }; }
 };
 

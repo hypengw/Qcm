@@ -41,7 +41,8 @@ inline constexpr auto provider_mix_remote =
     });
 } // namespace
 
-auto ProviderItemRead::operator()(sqlito::Connection& db) const -> ProcessResult<Option<ProviderItem>> {
+auto ProviderItemRead::operator()(sqlito::Connection& db) const
+    -> ProcessResult<Option<ProviderItem>> {
     auto id   = id_;
     auto kind = type_;
     if (kind == ItemType::Mix) {
@@ -62,7 +63,6 @@ auto ProviderItemRead::operator()(sqlito::Connection& db) const -> ProcessResult
                                                     liorm::sqlito::RowConsumption::First));
     if (row.is_none()) return Err(ProcessError::NotFound());
     if (row->type != kind) return Err(ProcessError::WrongId(rstd::format("{}", id_)));
-    return Ok(
-        Some(ProviderItem { id, row->provider_id, rstd::move(row->native_id), row->type }));
+    return Ok(Some(ProviderItem { id, row->provider_id, rstd::move(row->native_id), row->type }));
 }
 } // namespace qcm::backend

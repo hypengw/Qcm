@@ -74,7 +74,7 @@ inline constexpr auto radio_queues_query = q::compile([](q::QueryBuilder& b) {
                (item.col<&Item::type>() == b.param<i64>("item_type"_str)))
         .order_by(mix.col<&RemoteMix::id>().asc());
 });
-auto radio_queue_rows(sqlito::Connection& db, slice<i64> providers)
+auto                  radio_queue_rows(sqlito::Connection& db, slice<i64> providers)
     -> QueryResult<Vec<RadioQueueRow>>;
 inline constexpr auto radio_song_query = q::compile([](q::QueryBuilder& b) {
     auto schema = b.use(database_tables);
@@ -87,6 +87,6 @@ inline constexpr auto radio_song_query = q::compile([](q::QueryBuilder& b) {
                (item.col<&Item::provider_id>() == b.param<i64>("provider"_str)))
         .limit(b.integer(1));
 });
-auto radio_ordered_songs(sqlito::Connection& db, i64 provider, slice<i64> ids)
+auto                  radio_ordered_songs(sqlito::Connection& db, i64 provider, slice<i64> ids)
     -> QueryResult<Vec<i64>>;
 } // namespace qcm::backend

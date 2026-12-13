@@ -43,10 +43,10 @@ struct HomeRadioField {
 };
 
 struct HomeRadio {
-    i64                 id {};
+    i64                         id {};
     SmallStr                    name, description, restart_label;
     StoreVector<HomeRadioField> fields { store_allocator() };
-    bool                can_restart {};
+    bool                        can_restart {};
 };
 
 struct HomeRadioValue {
@@ -54,7 +54,7 @@ struct HomeRadioValue {
 };
 
 using HomeRadioValueList = StoreVector<HomeRadioValue>;
-using HomeRadioValues = Rc<const HomeRadioValueList>;
+using HomeRadioValues    = Rc<const HomeRadioValueList>;
 
 struct HomeRadioState {
     Rc<const HomeRadio> definition;
@@ -91,12 +91,12 @@ enum class HomeRadioError
 };
 
 struct HomeRecommendations {
-    HomeCards        for_you;
-    HomeRadios       radios;
-    BrowseRows       recommended;
+    HomeCards          for_you;
+    HomeRadios         radios;
+    BrowseRows         recommended;
     Rc<const SmallStr> error;
-    bool             loading {}, provider_available {};
-    HomeRadioError   radio_error {};
+    bool               loading {}, provider_available {};
+    HomeRadioError     radio_error {};
 };
 
 struct HomeCardActivation {

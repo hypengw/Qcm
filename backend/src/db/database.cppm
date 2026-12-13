@@ -43,7 +43,7 @@ public:
     MainDatabase(MainDatabase&& other);
     MainDatabase(const MainDatabase&) = delete;
     static auto open(String path) -> rstd::async::coro<Result<MainDatabase, DbError>>;
-    auto handle() const -> Result<sqlito::ExecutorHandle, DbError>;
-    auto shutdown() -> rstd::async::coro<Result<empty, DbError>>;
+    auto        handle() const -> Result<sqlito::ExecutorHandle, DbError>;
+    auto        shutdown() -> rstd::async::coro<Result<empty, DbError>>;
 };
 } // namespace qcm::backend

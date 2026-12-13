@@ -29,9 +29,9 @@ auto create_mix(sqlito::Connection& db, SyncCoordinator& coordinator, i32 reques
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage> {
     using namespace mix_api;
     rstd_try(checked_ids(entry.f_song_ids, "song_ids"_str));
-    auto mix_id     = rstd_try(create_mix_record(db, coordinator, String::make(entry.f_name.as_str())));
-    auto rsp        = make_wire_box<p_qcm::p_msg::M_CreateMixRsp>();
-    auto rsp_id     = make_wire_box<p_qcm::p_msg::p_id::M_MixId>();
+    auto mix_id = rstd_try(create_mix_record(db, coordinator, String::make(entry.f_name.as_str())));
+    auto rsp    = make_wire_box<p_qcm::p_msg::M_CreateMixRsp>();
+    auto rsp_id = make_wire_box<p_qcm::p_msg::p_id::M_MixId>();
     rsp_id->f_value = mix_id;
     rsp->f_id       = Some(rstd::move(rsp_id));
     return Ok(qcm_message(request_id, rstd::move(rsp)));

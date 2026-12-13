@@ -65,21 +65,21 @@ struct Timestamp {
     bool operator==(const Timestamp&) const = default;
 };
 struct Song {
-    Field<Text>                  name, sort_name;
-    Field<Option<i32>>           track_number, disc_number;
-    Field<Option<f64>>           duration, popularity;
-    Field<Option<bool>>          can_play, favorite;
-    Field<Option<Timestamp>>     publish_time;
-    Field<Rc<const SongTags>>    tags;
-    Field<Option<i64>>           album;
+    Field<Text>                       name, sort_name;
+    Field<Option<i32>>                track_number, disc_number;
+    Field<Option<f64>>                duration, popularity;
+    Field<Option<bool>>               can_play, favorite;
+    Field<Option<Timestamp>>          publish_time;
+    Field<Rc<const SongTags>>         tags;
+    Field<Option<i64>>                album;
     Field<Rc<const StoreVector<i64>>> artists;
 };
 struct Album {
-    Field<Text>               name, sort_name, description, company, language;
-    Field<Option<i32>>        type, track_count, disc_count;
-    Field<Option<i64>>        duration;
-    Field<Option<Timestamp>>  publish_time, added_at;
-    Field<Option<bool>>       favorite;
+    Field<Text>                       name, sort_name, description, company, language;
+    Field<Option<i32>>                type, track_count, disc_count;
+    Field<Option<i64>>                duration;
+    Field<Option<Timestamp>>          publish_time, added_at;
+    Field<Option<bool>>               favorite;
     Field<Rc<const StoreVector<i64>>> artists;
 };
 struct Artist {
@@ -295,10 +295,9 @@ auto find(const Store<T>& store, i64 id, GraphUpdate* pending) -> Record<T> {
 
 template<class T>
 class PatchBatch {
-    Store<T>&               store_;
-    GraphUpdate&            update_;
-    StoreMap<i64, Record<T>> changes_ =
-        StoreMap<i64, Record<T>>::make_in(store_allocator());
+    Store<T>&                store_;
+    GraphUpdate&             update_;
+    StoreMap<i64, Record<T>> changes_ = StoreMap<i64, Record<T>>::make_in(store_allocator());
 
 public:
     PatchBatch(Store<T>& store, GraphUpdate& update): store_(store), update_(update) {}
@@ -321,7 +320,7 @@ public:
     auto stage() -> Result<empty, String> {
         if (changes_.is_empty()) return Ok(empty {});
         using Change = typename Store<T>::Change;
-        auto writes = StoreVector<Change>::with_capacity_in(changes_.len(), store_allocator());
+        auto writes  = StoreVector<Change>::with_capacity_in(changes_.len(), store_allocator());
         auto entries = changes_.iter();
         while (auto entry = entries.next()) {
             const auto  id     = *entry->template get<0>();
@@ -346,7 +345,7 @@ public:
 };
 
 struct Scope {
-    Text instance;
+    Text               instance;
     StoreMap<i64, u64> epochs = StoreMap<i64, u64>::make_in(store_allocator());
 };
 
@@ -383,9 +382,10 @@ auto apply(PatchBatch<T>& records, const Scope& scope, const U& update) -> Resul
     if (live && ! patch.changed && previous->revision >= stamp.f_revision) return Ok(empty {});
     const auto revision =
         live && previous->revision > stamp.f_revision ? previous->revision : stamp.f_revision;
-    records.put(id,
-                make_store_rc<Entry<T>>(stamp.f_owner, stamp.f_epoch, revision, Some(rstd::move(data)))
-                    .to_const());
+    records.put(
+        id,
+        make_store_rc<Entry<T>>(stamp.f_owner, stamp.f_epoch, revision, Some(rstd::move(data)))
+            .to_const());
     return Ok(empty {});
 }
 
@@ -396,7 +396,8 @@ void remove(PatchBatch<T>& records, i64 id, const entity::M_ReadStamp& stamp) {
             (previous->revision == stamp.f_revision && ! previous->data))
             return;
     records.put(
-        id, make_store_rc<Entry<T>>(stamp.f_owner, stamp.f_epoch, stamp.f_revision, None()).to_const());
+        id,
+        make_store_rc<Entry<T>>(stamp.f_owner, stamp.f_epoch, stamp.f_revision, None()).to_const());
 }
 } // namespace media
 } // namespace qcm::vui_ui
@@ -423,10 +424,10 @@ public:
         using Store = media::Store<media::Song>;
         Store::Observation watch_;
         friend class BackendEntities;
-        explicit SongObservation(Store::Observation watch) : watch_(rstd::move(watch)) {}
+        explicit SongObservation(Store::Observation watch): watch_(rstd::move(watch)) {}
 
     public:
-        auto value() const { return watch_.value(); }
+        auto        value() const { return watch_.value(); }
         static auto facts(const Store::Record& record) -> SongRowFacts {
             if (! record || ! *record || ! (*record)->data) return {};
             return row_facts(*(*record)->data);
@@ -454,7 +455,7 @@ public:
             return media::Entity(media::find(owner_.mixes_, id, pending_));
         }
         auto artist_names(const Rc<const StoreVector<i64>>& ids) const -> SmallStr {
-            SmallStr first;
+            SmallStr            first;
             Option<StoreString> names;
             if (! ids) return first;
             for (auto id : ids->as_slice()) {

@@ -47,16 +47,16 @@ auto collection_header(CollectionData data, Scalar width) -> cx::Element {
                             : kind == MediaKind::Playlist ? theme.colors.primary_container
                                                           : theme.colors.surface_container_highest;
 
-    auto cover = cx::native(LayoutKind::Leaf)
-                     .style(NodeStyleBuilder {}
-                                .width(extent)
-                                .height(extent)
-                                .horizontal(Alignment::Center)
-                                .vertical(Alignment::Center)
-                                .background(color)
-                                .radius(artist ? extent / 2 : Scalar(8))
-                                .hit_test_visible(false)
-                                .build());
+    auto       cover    = cx::native(LayoutKind::Leaf)
+                              .style(NodeStyleBuilder {}
+                                         .width(extent)
+                                         .height(extent)
+                                         .horizontal(Alignment::Center)
+                                         .vertical(Alignment::Center)
+                                         .background(color)
+                                         .radius(artist ? extent / 2 : Scalar(8))
+                                         .hit_test_visible(false)
+                                         .build());
     const auto subtitle = browse_subtitle(heading);
     auto       text     = cx::elements({ collection_label(browse_title(heading).as_str(),
                                                           theme,
@@ -136,7 +136,7 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
     if (detail) rows = detail->rows;
     const auto length = rows ? rows->len() : usize {};
     cx::require(length <= usize(~Index {}), "Too many collection items"_str);
-    const auto count = Index(length.to_primitive());
+    const auto count        = Index(length.to_primitive());
     const auto header_width = detail ? width - 2 * inset : Scalar(0);
     auto       content      = cx::remember_lazy_content(
         { cx::by_identity(rows),

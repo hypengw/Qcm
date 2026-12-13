@@ -166,9 +166,8 @@ void BackendStore::restore_library_preferences(const LibraryPreferences& prefere
 
 void BackendStore::request_search_page(SearchCategory category) {
     auto& list = search_list(category);
-    if (! admitted_ || ! album_scope_ready_ || album_scope_.is_empty() ||
-        list.pending != i32() || list.query.is_empty() ||
-        (list.next_page != i32() && ! list.has_more))
+    if (! admitted_ || ! album_scope_ready_ || album_scope_.is_empty() || list.pending != i32() ||
+        list.query.is_empty() || (list.next_page != i32() && ! list.has_more))
         return;
     auto request         = make_wire_box<wire::M_SearchReq>();
     request->f_query     = wire_text(list.query.as_str());
@@ -187,7 +186,8 @@ void BackendStore::request_search_page(SearchCategory category) {
     }
 }
 
-void BackendStore::apply_search_page(SearchCategory category, Result<BackendSearchPage, String> result) {
+void BackendStore::apply_search_page(SearchCategory                    category,
+                                     Result<BackendSearchPage, String> result) {
     auto& list   = search_list(category);
     list.pending = {};
     if (result.is_err()) {
@@ -280,8 +280,7 @@ auto BackendStore::enter_detail(PageRoute route) -> BackendSnapshot {
                                                                      snapshot_->error }) });
         break;
     case PageRoute::Artist:
-        detail_history_.push(
-            { id, SuspendedPage::Artist(rstd::move(artist_), snapshot_->artist) });
+        detail_history_.push({ id, SuspendedPage::Artist(rstd::move(artist_), snapshot_->artist) });
         break;
     case PageRoute::Mix:
         detail_history_.push({ id, SuspendedPage::Mix(rstd::move(mix_), snapshot_->mix) });
@@ -323,8 +322,7 @@ auto BackendStore::restore_artist(ArtistSession session, Rc<const BackendArtistP
 }
 
 void BackendStore::offline(ClientMessage error) {
-    rstd::io::eprintln(
-        "Qcm backend: status={} {}", unsigned(error.kind), error.detail.as_str());
+    rstd::io::eprintln("Qcm backend: status={} {}", unsigned(error.kind), error.detail.as_str());
     transport_  = None();
     activation_ = None();
     admitted_   = false;
@@ -339,14 +337,13 @@ void BackendStore::offline(ClientMessage error) {
     update.set(state_, published).unwrap();
     update
         .set(player_,
-             make_store_rc<PlaybackState>(project_playback(nullptr, nullptr, false).state).to_const())
+             make_store_rc<PlaybackState>(project_playback(nullptr, nullptr, false).state)
+                 .to_const())
         .unwrap();
     update.set(playback_position_, {}).unwrap();
     update.set(current_song_, {}).unwrap();
     stage_playing_media(update, i64(), false, {});
-    update
-        .set(queue_view_, make_store_rc<QueueSnapshot>().to_const())
-        .unwrap();
+    update.set(queue_view_, make_store_rc<QueueSnapshot>().to_const()).unwrap();
     update.set(playback_settings_, PlaybackSettingsView {}).unwrap();
     storage_.usage.media_bytes       = None();
     storage_.usage.database_bytes    = None();
@@ -375,11 +372,10 @@ void BackendStore::write_favorite(i64 id, MediaKind kind, bool collected,
     if (! request) return;
     auto serial = send(request->type, rstd::move(request->payload));
     if (serial.is_ok()) {
-        media_favorite_ = { .serial     = *serial,
-                            .target     = id,
-                            .kind       = kind,
-                            .on_success = rstd::move(on_success) };
-        auto update     = graph_.begin_update().unwrap();
+        media_favorite_ = {
+            .serial = *serial, .target = id, .kind = kind, .on_success = rstd::move(on_success)
+        };
+        auto update = graph_.begin_update().unwrap();
         update.set(command_error_, {}).unwrap();
         update
             .set(song_favorite_activity_,
@@ -434,8 +430,8 @@ void BackendStore::load_mix_choices(bool remote) {
     auto& list = remote ? remote_mixes_ : editable_mixes_;
     if (list.pending != i32() || (list.started && ! list.page.has_more && ! list.page.error))
         return;
-    auto request = remote ? mix_candidates_request(list.next_page)
-                          : editable_mixes_request(list.next_page);
+    auto request =
+        remote ? mix_candidates_request(list.next_page) : editable_mixes_request(list.next_page);
     auto serial  = send(request.type, rstd::move(request.payload));
     list.started = true;
     if (serial.is_ok()) {
@@ -473,9 +469,8 @@ void BackendStore::write_mix(BackendMixRequest request, bool dialog, i64 target,
     if (mix_write_.serial != i32()) return;
     auto serial = send(request.type, rstd::move(request.payload));
     if (serial.is_ok()) {
-        mix_write_ = {
-            *serial, request.type, target, dialog, rstd::move(on_success), rstd::move(on_error)
-        };
+        mix_write_            = { *serial, request.type,           target,
+                                  dialog,  rstd::move(on_success), rstd::move(on_error) };
         mix_management_error_ = {};
         command_error_.set({}).unwrap();
         if (! dialog) publish(*snapshot_);
@@ -545,8 +540,8 @@ void BackendStore::reset_media_requests() {
     media_favorite_        = {};
     media_play_            = {};
     song_favorite_activity_.set({}).unwrap();
-    media_share_           = {};
-    share_copy_            = {};
+    media_share_ = {};
+    share_copy_  = {};
     publish_mix_management();
     publish_editable_mixes();
 }
@@ -566,11 +561,11 @@ void BackendStore::accept_media_album_songs(const wire::M_QcmMessage& message) {
         return;
     }
     const auto album = entities_->read().album(media_play_.target);
-    const auto name = album && album->name.value ? album->name.value->as_str() : ""_str;
-    auto request =
+    const auto name  = album && album->name.value ? album->name.value->as_str() : ""_str;
+    auto       request =
         replace_queue_request(rstd::move(ids).unwrap(), name, i32(), media_play_.queue_revision);
-    auto serial = send_tracked_command(MessageType::v_PLAYER_QUEUE_REQ,
-                                       queue_payload(rstd::move(request)));
+    auto serial =
+        send_tracked_command(MessageType::v_PLAYER_QUEUE_REQ, queue_payload(rstd::move(request)));
     if (serial.is_err()) {
         player_error(rstd::move(serial).unwrap_err());
         finish_media_play(false);
@@ -583,9 +578,9 @@ void BackendStore::accept_media_album_songs(const wire::M_QcmMessage& message) {
 void BackendStore::load_missing_queue_songs() {
     const auto* queue = current_queue();
     if (! queue || songs_ != i32() || ! admitted_) return;
-    auto         ids    = make_wire_box<wire::p_id::M_SongIds>();
-    const auto   cached = entities_->read();
-    auto seen = StoreSet<i64>::make_in(store_allocator());
+    auto       ids    = make_wire_box<wire::p_id::M_SongIds>();
+    const auto cached = entities_->read();
+    auto       seen   = StoreSet<i64>::make_in(store_allocator());
     for (const auto& entry : queue->entries.as_slice()) {
         const auto id = entry.song_id;
         if (missing_songs_.contains(id) || ! seen.insert(id)) continue;
@@ -656,15 +651,13 @@ void BackendStore::accept_provider_status(const wire::M_ProviderStatusMsg& statu
     }
     if (entry || phase() != BackendPhase::Welcome) {
         const auto scope_changed = update_album_scope(entry);
-        if (phase() != BackendPhase::Welcome && (scope_changed || refresh_feed))
-            reload_home_feed();
+        if (phase() != BackendPhase::Welcome && (scope_changed || refresh_feed)) reload_home_feed();
     }
     if (status.f_full) refresh_provider_entry();
     if (initial)
-        rstd::io::println(
-            "Qcm backend provider status received: {} providers, {} active libraries",
-            providers->len(),
-            album_scope_.len());
+        rstd::io::println("Qcm backend provider status received: {} providers, {} active libraries",
+                          providers->len(),
+                          album_scope_.len());
 }
 
 void BackendStore::accept_provider_sync_status(const wire::M_ProviderSyncStatusMsg& sync) {
@@ -703,8 +696,8 @@ void BackendStore::request_home_shelf(bool last_played) {
         auto predicate = make_wire_box<filter::M_AlbumFilter>();
         predicate->f_type =
             i32(static_cast<int>(filter::E_FilterType::v_FILTER_TYPE_LAST_PLAYED_AT));
-        predicate->o_payload = Some(
-            filter::M_AlbumFilter::C_o_payload::make_last_played_at_filter(rstd::move(date)));
+        predicate->o_payload =
+            Some(filter::M_AlbumFilter::C_o_payload::make_last_played_at_filter(rstd::move(date)));
         request->f_filters.push(rstd::move(predicate));
     }
     auto id =
@@ -733,7 +726,7 @@ void BackendStore::apply_home_shelf(BackendSnapshot& next, bool last_played,
                            counts });
     }
     (last_played ? last_played_rows_ : recent_rows_) = rows.to_const();
-    auto home                                        = make_store_rc<HomeShelfList>(store_allocator());
+    auto home = make_store_rc<HomeShelfList>(store_allocator());
     if (recent_rows_ && ! recent_rows_->is_empty())
         home.get()->push({ 1, {}, recent_rows_, Some(HomeShelfTitle::RecentlyAdded) });
     if (last_played_rows_)
@@ -771,7 +764,8 @@ void BackendStore::load_library_page(LibraryCategory category) {
     publish(rstd::move(next));
 }
 
-void BackendStore::apply_library_page(LibraryCategory category, Result<BackendLibraryPage, String> result) {
+void BackendStore::apply_library_page(LibraryCategory                    category,
+                                      Result<BackendLibraryPage, String> result) {
     auto& list   = library_list(category);
     auto& page   = list.page;
     list.pending = {};
@@ -826,8 +820,7 @@ void BackendStore::request_mix_profile(BackendMixPage& page) {
     if (mix_.profile_request != i32()) return;
     auto request  = make_wire_box<wire::M_GetMixReq>();
     request->f_id = Some(mix_id());
-    auto serial =
-        send(MessageType::v_GET_MIX_REQ, Payload::make_get_mix_req(rstd::move(request)));
+    auto serial = send(MessageType::v_GET_MIX_REQ, Payload::make_get_mix_req(rstd::move(request)));
     if (serial.is_ok()) {
         mix_.profile_request = *serial;
         page.profile_error   = {};
@@ -858,11 +851,12 @@ void BackendStore::request_mix_songs(BackendMixPage& page) {
 }
 
 void BackendStore::accept_mix_reply(MixSession& session, Rc<const BackendMixPage>& page,
-                                    const wire::M_QcmMessage& message, vui::state::GraphUpdate& update) {
+                                    const wire::M_QcmMessage& message,
+                                    vui::state::GraphUpdate&  update) {
     auto next = *page;
     if (message.f_id == session.profile_request) {
         session.profile_request = {};
-        auto profile = project_mix_profile(message, session.id, *entities_, update);
+        auto profile            = project_mix_profile(message, session.id, *entities_, update);
         if (profile.is_ok()) {
             next.profile       = rstd::move(profile).unwrap();
             next.profile_error = {};
@@ -872,7 +866,10 @@ void BackendStore::accept_mix_reply(MixSession& session, Rc<const BackendMixPage
     } else {
         apply_mix_songs(session,
                         next,
-                        project_mix_tracks(message, session.id, *entities_, update,
+                        project_mix_tracks(message,
+                                           session.id,
+                                           *entities_,
+                                           update,
                                            mix_request_page(session) * mix_page_size));
         if (next.append == AlbumLibraryFooter::None) {
             auto profile = mix_profile(session.id, *entities_, update);
@@ -951,13 +948,13 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     const bool artist_reply          = ! push && serial == artist_.profile_request;
     const bool artist_albums_reply   = ! push && serial == artist_.albums_request;
     const bool artist_favorite_reply = ! push && serial == artist_.favorite_request;
-    const bool artist_changed    = artist_reply || artist_albums_reply || artist_favorite_reply;
-    const bool mix_changed = ! push &&
-                             (serial == mix_.profile_request || serial == mix_.songs_request);
-    auto*      hidden_mix  = push || mix_changed ? nullptr : suspended_mix_request(serial);
-    const bool remote_choices    = ! push && serial == remote_mixes_.pending;
-    const bool editable_choices  = ! push && serial == editable_mixes_.pending;
-    const bool mix_write_reply   = ! push && serial == mix_write_.serial;
+    const bool artist_changed        = artist_reply || artist_albums_reply || artist_favorite_reply;
+    const bool mix_changed =
+        ! push && (serial == mix_.profile_request || serial == mix_.songs_request);
+    auto*      hidden_mix           = push || mix_changed ? nullptr : suspended_mix_request(serial);
+    const bool remote_choices       = ! push && serial == remote_mixes_.pending;
+    const bool editable_choices     = ! push && serial == editable_mixes_.pending;
+    const bool mix_write_reply      = ! push && serial == mix_write_.serial;
     const bool media_favorite_reply = ! push && serial == media_favorite_.serial;
     auto*      hidden_favorite      = push ? nullptr : suspended_artist_favorite(serial);
     const bool media_reply          = remote_choices || editable_choices || mix_write_reply ||
@@ -987,8 +984,7 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
         else if (ids->is_empty())
             player_error(ClientMessageKind::PlaylistNoPlayableSongs);
         else
-            replace_song_queue(
-                rstd::move(ids).unwrap(), name ? name->as_str() : ""_str, i32());
+            replace_song_queue(rstd::move(ids).unwrap(), name ? name->as_str() : ""_str, i32());
         return;
     }
     if (! push && comments_.receive(message, comment_sender(), notify_)) {
@@ -1059,15 +1055,14 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     const bool  player_changed =
         incoming_player &&
         (! previous_player || incoming_player->f_revision > previous_player->revision);
-    const bool queue_changed =
-        incoming_queue &&
-        (! previous_queue || incoming_queue->f_revision > previous_queue->revision);
-    const bool  provider_status = push && payload && payload->is_provider_status_msg();
-    const bool  provider_sync   = push && payload && payload->is_provider_sync_status_msg();
+    const bool queue_changed = incoming_queue && (! previous_queue || incoming_queue->f_revision >
+                                                                          previous_queue->revision);
+    const bool provider_status = push && payload && payload->is_provider_status_msg();
+    const bool provider_sync   = push && payload && payload->is_provider_sync_status_msg();
     if (! message.f_entities && ! player_changed && ! queue_changed && ! page_reply &&
         ! detail_reply && ! songs_reply && ! recent_reply && ! last_played_reply &&
-        ! home_album_reply && ! search_reply && ! artist_changed && ! mix_changed &&
-        ! hidden_mix && ! media_reply && ! home_feed_reply) {
+        ! home_album_reply && ! search_reply && ! artist_changed && ! mix_changed && ! hidden_mix &&
+        ! media_reply && ! home_feed_reply) {
         if (provider_status) accept_provider_status(*payload->as_provider_status_msg());
         if (provider_sync) accept_provider_sync_status(*payload->as_provider_sync_status_msg());
         return;
@@ -1085,13 +1080,12 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
         }
         next_queue = Some(rstd::move(accepted).unwrap());
     }
-    const auto* player          = next_player ? &*next_player : previous_player;
-    const auto* queue           = next_queue ? &*next_queue : previous_queue;
-    const auto  song_id         = playback_song_id(player);
-    const bool  song_changed    = player_changed && song_id != playback_song_id(previous_player);
+    const auto* player           = next_player ? &*next_player : previous_player;
+    const auto* queue            = next_queue ? &*next_queue : previous_queue;
+    const auto  song_id          = playback_song_id(player);
+    const bool  song_changed     = player_changed && song_id != playback_song_id(previous_player);
     const bool  refresh_entities = bool(message.f_entities);
-    const bool  credit_changed =
-        player_changed && ! same_playback_credit(previous_player, *player);
+    const bool  credit_changed = player_changed && ! same_playback_credit(previous_player, *player);
     Option<BackendAlbumDetail> home_album;
     Option<ClientMessage>      home_album_error;
     auto                       apply = [&]() -> Result<empty, String> {
@@ -1156,7 +1150,7 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
             auto detail = project_album_detail(message, *entities_, &update);
             if (detail.is_err()) {
                 next.album_status = DetailStatus::Error;
-                auto error = rstd::move(detail).unwrap_err();
+                auto error        = rstd::move(detail).unwrap_err();
                 if (error.kind != ClientMessageKind::External)
                     rstd::io::eprintln("Qcm album: {}", error.detail.as_str());
                 next.error = make_store_rc<ClientMessage>(rstd::move(error)).to_const();
@@ -1178,13 +1172,12 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
         if (player_changed || queue_changed) {
             const auto stable   = update.read(player_).unwrap().value();
             const auto position = update.read(playback_position_).unwrap().value();
-            auto       playback =
-                project_playback(player,
-                                 queue,
-                                 true,
-                                 credit_changed ? Rc<const PlaybackTrack>() : stable->track);
+            auto       playback = project_playback(
+                player, queue, true, credit_changed ? Rc<const PlaybackTrack>() : stable->track);
             if (song_changed)
-                update.set(current_song_, playback.state.track ? playback.state.track->song_id : i64())
+                update
+                    .set(current_song_,
+                         playback.state.track ? playback.state.track->song_id : i64())
                     .unwrap();
             if (playback.state.bar_mode == PlaybackBarMode::Waiting) {
                 // The queue can select another song before its player state arrives.
@@ -1198,7 +1191,8 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
             }
             if (*stable != playback.state)
                 update
-                    .set(player_, make_store_rc<PlaybackState>(rstd::move(playback.state)).to_const())
+                    .set(player_,
+                         make_store_rc<PlaybackState>(rstd::move(playback.state)).to_const())
                     .unwrap();
             if (position != playback.position)
                 update.set(playback_position_, playback.position).unwrap();
@@ -1218,8 +1212,7 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
         }
         if (queue && (queue_changed || refresh_entities || credit_changed)) {
             auto projected = project_queue(player, *queue, true, *entities_, &update);
-            update
-                .set(queue_view_, make_store_rc<QueueSnapshot>(rstd::move(projected)).to_const())
+            update.set(queue_view_, make_store_rc<QueueSnapshot>(rstd::move(projected)).to_const())
                 .unwrap();
         }
         auto published = snapshot_;
@@ -1241,8 +1234,8 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     if (editable_choices) publish_editable_mixes();
     if (mix_write_reply) finish_mix_write(message);
     if (media_favorite_reply) {
-        auto write     = rstd::exchange(media_favorite_, FavoriteWrite {});
-        const auto rsp  = payload && payload->is_rsp() ? &*payload->as_rsp() : nullptr;
+        auto       write   = rstd::exchange(media_favorite_, FavoriteWrite {});
+        const auto rsp     = payload && payload->is_rsp() ? &*payload->as_rsp() : nullptr;
         const bool success = rsp && rsp->f_code == i32(int(wire::E_ErrorCode::v_ERROR_CODE_OK));
         if (! success)
             player_error(rsp && ! rsp->f_message.is_empty()
@@ -1286,29 +1279,27 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     if (home_album && ! home_album->song_ids.is_empty())
         replace_album_queue(*home_album, i32());
     else if (home_album_reply)
-        player_error(rstd::move(home_album_error).unwrap_or(
-            ClientMessage { ClientMessageKind::NoPlayableTracks }));
+        player_error(rstd::move(home_album_error)
+                         .unwrap_or(ClientMessage { ClientMessageKind::NoPlayableTracks }));
 }
 
 auto BackendStore::song_row_access() -> SongRowHandle {
     return make_store_rc<SongRowAccess>(
-               SongRowAccess { .read = cx::Action<SongRowFacts(i64)> { [this](i64 id) {
-                                   return entities_->song_row_facts(id);
-                               } },
-                               .watch =
-                                   cx::Action<Option<BackendEntities::SongObservation>(i64)> {
-                                       [this](i64 id) {
-                                           return entities_->observe_song(id);
-                                       } },
-                               .activity = song_favorite_activity_.value(),
-                               .set_favorite =
-                                   cx::Action<void(i64, bool)> { [this](i64 id, bool selected) {
-                                       if (phase() != BackendPhase::Ready || id <= i64())
-                                           return;
-                                       const auto facts = entities_->song_row_facts(id);
-                                       if (facts.favorite && *facts.favorite != selected)
-                                           write_favorite(id, MediaKind::Song, selected);
-                                   } } })
+               SongRowAccess {
+                   .read = cx::Action<SongRowFacts(i64)> { [this](i64 id) {
+                       return entities_->song_row_facts(id);
+                   } },
+                   .watch =
+                       cx::Action<Option<BackendEntities::SongObservation>(i64)> { [this](i64 id) {
+                           return entities_->observe_song(id);
+                       } },
+                   .activity     = song_favorite_activity_.value(),
+                   .set_favorite = cx::Action<void(i64, bool)> { [this](i64 id, bool selected) {
+                       if (phase() != BackendPhase::Ready || id <= i64()) return;
+                       const auto facts = entities_->song_row_facts(id);
+                       if (facts.favorite && *facts.favorite != selected)
+                           write_favorite(id, MediaKind::Song, selected);
+                   } } })
         .to_const();
 }
 
@@ -1423,9 +1414,9 @@ void BackendStore::apply_settings(SettingsRoute route, PreferencesCommand comman
         return;
     default: break;
     }
-    const bool changed = ui_settings_.apply(route, command);
-    const bool diagnostics_command =
-        route == SettingsRoute::Performance && command.action == SetDiagnostics && command.value <= 1;
+    const bool changed             = ui_settings_.apply(route, command);
+    const bool diagnostics_command = route == SettingsRoute::Performance &&
+                                     command.action == SetDiagnostics && command.value <= 1;
     if (! changed && ! (diagnostics_command && launch_diagnostics_)) return;
     if (diagnostics_command) launch_diagnostics_ = false;
     ui_settings_dirty_ |= changed;
@@ -1481,7 +1472,9 @@ auto BackendStore::advance(bool observe_writes) -> BackendAdvance {
     const auto position_version = [&] {
         return graph_.read(playback_position_.value()).unwrap().version();
     };
-    const auto playback_version = [&] { return graph_.read(player_.value()).unwrap().version(); };
+    const auto playback_version = [&] {
+        return graph_.read(player_.value()).unwrap().version();
+    };
     const auto previous_position = observe ? position_version() : vui::state::Version {};
     const auto previous_playback = observe ? playback_version() : vui::state::Version {};
     for (usize i; i < events.len(); ++i) {
@@ -1519,7 +1512,7 @@ auto BackendStore::advance(bool observe_writes) -> BackendAdvance {
     const bool provider_changed = admitted_ && provider_admin_.advance(comment_sender());
     if (provider_changed) refresh_provider_entry(true);
     return { .transport_events = events.len(),
-             .state_changed = graph_.epoch() != epoch,
+             .state_changed    = graph_.epoch() != epoch,
              .position_changed = observe && position_version() != previous_position,
              .playback_changed = observe && playback_version() != previous_playback,
              .provider_changed = provider_changed };
@@ -1528,8 +1521,7 @@ auto BackendStore::advance(bool observe_writes) -> BackendAdvance {
 void BackendStore::open_album(ref<str> album_id) {
     if (phase() != BackendPhase::Ready) return;
     auto id = rstd::from_str<i64>(album_id);
-    if (! id || *id <= i64() || (snapshot_->route == PageRoute::Album && album_id_ == *id))
-        return;
+    if (! id || *id <= i64() || (snapshot_->route == PageRoute::Album && album_id_ == *id)) return;
     auto next = enter_detail(PageRoute::Album);
     album_id_ = *id;
     load_album(next);
@@ -1571,8 +1563,7 @@ auto BackendStore::set_library_filter(LibraryRules filter) -> bool {
     auto&       list    = library_list(library_category_);
     const auto& current = list.page.filter;
     if ((! current && ! filter) || (current && filter && *current == *filter)) return false;
-    reset_library(
-        list, library_category_, list.page.order, rstd::move(filter), list.page.display);
+    reset_library(list, library_category_, list.page.order, rstd::move(filter), list.page.display);
     library_dirty_ = true;
     load_library_page(library_category_);
     return true;
@@ -1661,7 +1652,8 @@ auto BackendStore::media_actions(const MediaKey& key) const -> Option<MediaActio
     return actions;
 }
 
-void BackendStore::dispatch_media_action(MediaActionCommand command, cx::Action<void(String)> copy) {
+void BackendStore::dispatch_media_action(MediaActionCommand       command,
+                                         cx::Action<void(String)> copy) {
     if (phase() != BackendPhase::Ready) return;
     const auto& key = command.subject;
     const auto  id  = key.numeric_id();
@@ -1673,9 +1665,8 @@ void BackendStore::dispatch_media_action(MediaActionCommand command, cx::Action<
     case MediaActionKind::PlayNext: {
         const auto* queue = current_queue();
         if (! queue || key.kind != MediaKind::Song || *id == playing_song_id()) return;
-        auto request = make_wire_message<wire::M_PlayerQueueReq>();
-        request.f_action =
-            i32(int(wire::E_PlayerQueueAction::v_PLAYER_QUEUE_ACTION_INSERT_NEXT));
+        auto request     = make_wire_message<wire::M_PlayerQueueReq>();
+        request.f_action = i32(int(wire::E_PlayerQueueAction::v_PLAYER_QUEUE_ACTION_INSERT_NEXT));
         request.f_expected_revision = queue->revision;
         request.f_song_ids.push(i64(*id));
         submit(Some(rstd::move(request)));
@@ -1764,8 +1755,7 @@ auto BackendStore::open_artist(const MediaKey& key) -> bool {
     const auto id = key.numeric_id();
     if (phase() != BackendPhase::Ready || ! id ||
         (key.kind != MediaKind::Artist && key.kind != MediaKind::AlbumArtist) ||
-        (snapshot_->route == PageRoute::Artist && artist_.id == *id &&
-         artist_.kind == key.kind))
+        (snapshot_->route == PageRoute::Artist && artist_.id == *id && artist_.kind == key.kind))
         return false;
     auto next = enter_detail(PageRoute::Artist);
     artist_   = { .id = *id, .kind = key.kind };
@@ -1793,8 +1783,7 @@ auto BackendStore::open_mix(const MediaKey& key) -> bool {
 }
 
 void BackendStore::request_next_mix_page(bool retry) {
-    if (phase() != BackendPhase::Ready || snapshot_->route != PageRoute::Mix ||
-        ! snapshot_->mix)
+    if (phase() != BackendPhase::Ready || snapshot_->route != PageRoute::Mix || ! snapshot_->mix)
         return;
     auto page = *snapshot_->mix;
     if (retry ? page.append != AlbumLibraryFooter::Error
@@ -1805,9 +1794,9 @@ void BackendStore::request_next_mix_page(bool retry) {
 }
 
 void BackendStore::refresh_mix() {
-    if (phase() != BackendPhase::Ready || snapshot_->route != PageRoute::Mix ||
-        ! snapshot_->mix || ! snapshot_->mix->profile ||
-        ! snapshot_->mix->profile->can_refresh || mix_.songs_request != i32())
+    if (phase() != BackendPhase::Ready || snapshot_->route != PageRoute::Mix || ! snapshot_->mix ||
+        ! snapshot_->mix->profile || ! snapshot_->mix->profile->can_refresh ||
+        mix_.songs_request != i32())
         return;
     auto page          = *snapshot_->mix;
     mix_.force_refresh = true;
@@ -1824,8 +1813,8 @@ void BackendStore::append_mix() {
         player_error(ClientMessageKind::QueueNotReady);
         return;
     }
-    auto request = make_wire_message<wire::M_PlayerQueueReq>();
-    request.f_action = i32(int(wire::E_PlayerQueueAction::v_PLAYER_QUEUE_ACTION_APPEND));
+    auto request                = make_wire_message<wire::M_PlayerQueueReq>();
+    request.f_action            = i32(int(wire::E_PlayerQueueAction::v_PLAYER_QUEUE_ACTION_APPEND));
     request.f_expected_revision = queue->revision;
     request.f_song_ids          = wire_values(mix_.playable.as_slice());
     submit(Some(rstd::move(request)));
@@ -1879,8 +1868,8 @@ void BackendStore::toggle_artist_favorite() {
         i32(int(artist_.kind == MediaKind::AlbumArtist ? Type::v_ITEM_TYPE_ALBUMARTIST
                                                        : Type::v_ITEM_TYPE_ARTIST));
     request->f_value = ! *snapshot_->artist->profile->favorite;
-    auto serial      = send(MessageType::v_SET_FAVORITE_REQ,
-                            Payload::make_set_favorite_req(rstd::move(request)));
+    auto serial =
+        send(MessageType::v_SET_FAVORITE_REQ, Payload::make_set_favorite_req(rstd::move(request)));
     if (serial.is_err()) {
         player_error(rstd::move(serial).unwrap_err());
         return;
@@ -1892,8 +1881,7 @@ void BackendStore::toggle_artist_favorite() {
     publish_artist(rstd::move(artist));
 }
 
-void BackendStore::play_home_radio(i64 id, HomeRadioReason reason,
-                                   ref<str> key, ref<str> value) {
+void BackendStore::play_home_radio(i64 id, HomeRadioReason reason, ref<str> key, ref<str> value) {
     if (phase() != BackendPhase::Ready) return;
     home_album_ = home_mix_play_ = {};
     const auto* queue            = current_queue();

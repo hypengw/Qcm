@@ -147,13 +147,13 @@ auto install(BindingsContextHandle context, luato::State& state) -> Result<empty
         auto registered = state.register_module(rstd::move(module));
         if (registered.is_err()) return Err(rstd::move(registered).unwrap_err());
     }
-    auto utilities = rstd_try(luato::extra::install_utilities(state, "qcm"_str));
+    auto utilities      = rstd_try(luato::extra::install_utilities(state, "qcm"_str));
     context.get()->json = Some(utilities.json.clone());
-    auto source    = Rc<luato::extra::http::ClientSource>(new HttpSource(context.downgrade()));
+    auto source         = Rc<luato::extra::http::ClientSource>(new HttpSource(context.downgrade()));
     context.get()->http_bindings = Some(rstd_try(
         luato::extra::http::install(state, "qcm"_str, rstd::move(source), utilities.json.clone())));
-    auto globals           = rstd_try(state.globals());
-    auto qcm_table         = rstd_try(globals.get_table("qcm"_str));
+    auto globals                 = rstd_try(state.globals());
+    auto qcm_table               = rstd_try(globals.get_table("qcm"_str));
     for (auto name : array<ref<str>, 3> { "resource"_str, "errors"_str, "http"_str }) {
         auto module_name = "qcm."_Str;
         module_name.push_str(name);

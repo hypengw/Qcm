@@ -193,8 +193,7 @@ auto TaskOwner::cancel(i64 handle) -> bool {
 }
 
 auto TaskOwner::wait(i64 handle) -> coro<empty> {
-    if (auto completion = completions_.get(handle))
-        return wait_owned((*completion)->subscribe());
+    if (auto completion = completions_.get(handle)) return wait_owned((*completion)->subscribe());
     return finished();
 }
 

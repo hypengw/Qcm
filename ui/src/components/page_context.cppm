@@ -13,7 +13,6 @@ struct PageContext {
     auto operator==(const PageContext&) const -> bool = default;
 };
 
-inline const cx::CompositionLocal<cx::StableValue<PageContext>> page_context {
-    cx::StableValue { PageContext {} }
-};
+inline const cx::CompositionLocal<cx::StableValue<PageContext>> page_context { cx::StableValue {
+    PageContext {} } };
 } // namespace qcm::vui_ui

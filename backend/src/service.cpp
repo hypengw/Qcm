@@ -44,9 +44,9 @@ import :settings;
 import :sync_state;
 import :service;
 import qcm.protocol.wire;
+using qcm::protocol::make_wire_box;
 using qcm::protocol::make_wire_text;
 using qcm::protocol::WireBox;
-using qcm::protocol::make_wire_box;
 template<class T>
 using AsyncMutex = rstd::async::Mutex<T>;
 using alloc::rc::make_rc;
@@ -521,7 +521,7 @@ auto QcmService::refresh_mix_async(i64 mix_id, bool force, ProviderRequestOwnerH
 }
 
 auto QcmService::image_resource_plan(i64 id, ref<str> item_type_name, ref<str> image_type_name,
-                                    const lihttpto::Headers& headers, Option<ref<str>> partition)
+                                     const lihttpto::Headers& headers, Option<ref<str>> partition)
     -> coro<Result<Option<ImageResourcePlan>, ProcessError>> {
     auto descriptor = rstd_co_try(co_await database_run(
         db_.clone(),
@@ -532,7 +532,7 @@ auto QcmService::image_resource_plan(i64 id, ref<str> item_type_name, ref<str> i
     if (descriptor.is_none()) co_return Ok(None<ImageResourcePlan>());
     auto provider = provider_runtime_.get()->acquire(descriptor->provider_id);
     if (! provider) co_return Err(rstd::into<ProcessError>(ProviderError::NotFound()));
-    const bool mismatch = partition && ! image_cache_partition_matches(*partition);
+    const bool                mismatch = partition && ! image_cache_partition_matches(*partition);
     Option<lihttpto::Headers> unconditional;
     if (mismatch) {
         unconditional = Some(headers.clone());
@@ -610,9 +610,9 @@ auto QcmService::provider_meta_status() -> Option<QcmMessage> {
 }
 
 auto QcmService::provider_status() -> coro<Result<QcmMessage, ProcessError>> {
-    const auto revision = image_cache_revision_;
-    const auto profile = image_cache_mutations_ ? ""_str : image_cache_profile_.as_str();
-    auto snapshots = provider_runtime_.get()->status_snapshot();
+    const auto revision  = image_cache_revision_;
+    const auto profile   = image_cache_mutations_ ? ""_str : image_cache_profile_.as_str();
+    auto       snapshots = provider_runtime_.get()->status_snapshot();
     auto libraries = rstd_co_try(co_await database_run(db_.clone(), [](sqlito::Connection& db) {
         return provider_status_libraries(db);
     }));
@@ -626,11 +626,10 @@ auto QcmService::provider_status() -> coro<Result<QcmMessage, ProcessError>> {
     for (const auto& status : sync_events_.snapshot())
         statuses.push(ProviderSyncStatus {
             status.provider_id, status.state, status.albums, status.artists, status.songs });
-    auto response = rstd_co_try(co_await ensure_entities(provider_status_response(
-        rstd::move(snapshots), rstd::move(libraries), statuses.as_slice(),
-        profile)));
-    auto& status_message = *response.o_payload->as_provider_status_msg();
-    const auto count = status_message.f_statuses.len();
+    auto       response       = rstd_co_try(co_await ensure_entities(provider_status_response(
+        rstd::move(snapshots), rstd::move(libraries), statuses.as_slice(), profile)));
+    auto&      status_message = *response.o_payload->as_provider_status_msg();
+    const auto count          = status_message.f_statuses.len();
     status_message.f_statuses.retain([&](const auto& status) {
         if (status->f_id.is_none()) return false;
         auto check = checks.get((*status->f_id)->f_value);
@@ -653,8 +652,8 @@ auto QcmService::initial_messages() -> coro<Result<Vec<QcmMessage>, ProcessError
     if (player_.is_some()) {
         messages.push(qcm_message(
             i32(), make_wire_box<p_qcm::p_msg::M_PlayerQueueMsg>(player_->get()->queue_state())));
-        messages.push(
-            qcm_message(i32(), make_wire_box<p_qcm::p_msg::M_PlayerStateMsg>(player_->get()->state())));
+        messages.push(qcm_message(
+            i32(), make_wire_box<p_qcm::p_msg::M_PlayerStateMsg>(player_->get()->state())));
     }
     co_return Ok(rstd::move(messages));
 }
@@ -1301,9 +1300,9 @@ public:
             RSTD_CASE_PAYLOAD(sync_req, payload) {
                 auto& entry      = *payload;
                 auto provider_id = rstd_co_try(required_id(entry.f_provider_id, "provider_id"_str));
-                auto  handle =
+                auto handle =
                     rstd_co_try(service_.get()->start_sync_task(service.clone(), provider_id));
-                auto rsp    = make_wire_box<p_qcm::p_msg::M_SyncRsp>();
+                auto rsp      = make_wire_box<p_qcm::p_msg::M_SyncRsp>();
                 rsp->f_handle = handle;
                 auto response = qcm_message(request.f_id, rstd::move(rsp));
                 co_return co_await with_entities(request.f_id, rstd::move(response));

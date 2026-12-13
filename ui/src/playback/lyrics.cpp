@@ -115,7 +115,10 @@ auto lyric_row(const LyricLine& line, Index index, const SeekAction& seek) -> El
     return mat::list_item({
         .headline          = String::make(line.text.as_str()),
         .state_description = current ? l10n::playback::current_lyric() : String {},
-        .on_click          = action_if(line.timed, [seek, at = line.seconds] { seek(at); }),
+        .on_click          = action_if(line.timed,
+                                       [seek, at = line.seconds] {
+                                  seek(at);
+                                       }),
         .enabled           = ! line.timed || presentation.seekable,
         .padding           = Some(Insets { 16, 8, 16, 8 }),
         .colors            = Some(lyric_colors(mat::current_theme())),
@@ -129,7 +132,7 @@ auto lyric_row(const LyricLine& line, Index index, const SeekAction& seek) -> El
 
 [[vui::compose]]
 auto lyric_status(const LyricsFeedback& feedback) -> Element {
-    const auto theme = mat::current_theme();
+    const auto   theme = mat::current_theme();
     Vec<Element> items;
     if (feedback.loading) {
         items.push(cx::Stack {
@@ -243,9 +246,7 @@ auto lyrics_pane(LyricsData lyrics, cx::Key entry, Scalar position, Size size, b
 
     size.height = rstd::cmp::max(Scalar(0), size.height);
     if (state.count == 0 || feedback.loading || feedback.error)
-        return cx::Stack {
-            lyric_status(feedback).width(size.width).height(size.height)
-        };
+        return cx::Stack { lyric_status(feedback).width(size.width).height(size.height) };
     if (size.width <= 0 || size.height <= 0) return cx::Stack {};
 
     const auto current  = current_lyric_index(state, lyrics, position, playback_busy);

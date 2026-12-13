@@ -42,11 +42,11 @@ auto queue_current_cover(const PlaybackQueueData& queue) -> Option<MediaKey> {
 export class HomeFeedSession {
     StoreVector<HomeProviderStamp> providers_ { store_allocator() };
     StoreVector<HomeRadioRequest>  radios_ { store_allocator() };
-    HomeCards              cards_;
-    BrowseRows             mixes_;
-    SmallStr               feed_error_, mix_error_, radio_error_;
-    HomeRadioError         local_radio_error_ {};
-    i32                    feed_request_ {}, mixes_request_ {};
+    HomeCards                      cards_;
+    BrowseRows                     mixes_;
+    SmallStr                       feed_error_, mix_error_, radio_error_;
+    HomeRadioError                 local_radio_error_ {};
+    i32                            feed_request_ {}, mixes_request_ {};
 
     auto find(i64 id) -> HomeRadioRequest* {
         for (usize i; i < radios_.len(); ++i)
@@ -103,8 +103,8 @@ export class HomeFeedSession {
             for (const auto& definition : provider.for_you_radios.as_slice())
                 add_radio(definition, false);
         }
-        radios_ = rstd::move(radios);
-        cards_  = cards.to_const();
+        radios_     = rstd::move(radios);
+        cards_      = cards.to_const();
         feed_error_ = store_text(error.as_str());
     }
 
@@ -176,8 +176,8 @@ public:
                     entry.probed       = true;
                     auto result        = project_home_radio_preview(message);
                     if (result && ! entry.view.active) {
-                        entry.view.cover  = rstd::move(result->cover);
-                        entry.view.values = rstd::move(result->values);
+                        entry.view.cover       = rstd::move(result->cover);
+                        entry.view.values      = rstd::move(result->values);
                         entry.view.description = Some(rstd::move(result->description));
                     } else if (result.is_err() && ! entry.view.active) {
                         rstd::io::eprintln("Qcm radio preview: {}", result.unwrap_err().as_str());
@@ -206,14 +206,14 @@ public:
         for (usize i; i < radios_.len(); ++i) radios_[i].view.active = false;
         if (! queue || ! queue->is_radio()) return;
         if (auto* entry = find(queue->radio_id)) {
-            entry->view.active    = true;
-            entry->view.exhausted = queue->exhausted;
-            entry->view.values    = queue->radio_values;
-            entry->view.cover     = queue_current_cover(*queue);
+            entry->view.active      = true;
+            entry->view.exhausted   = queue->exhausted;
+            entry->view.values      = queue->radio_values;
+            entry->view.cover       = queue_current_cover(*queue);
             entry->view.description = queue->radio_description.clone();
-            entry->view.loading = false;
-            entry->probe        = {};
-            entry->probed       = true;
+            entry->view.loading     = false;
+            entry->probe            = {};
+            entry->probed           = true;
         }
     }
 
@@ -256,14 +256,14 @@ public:
             changed.push({ store_text(key), store_text(value) });
             values = make_store_rc<HomeRadioValueList>(rstd::move(changed)).to_const();
         }
-        radio_error_ = {};
+        radio_error_       = {};
         local_radio_error_ = {};
         auto request =
             home_radio_queue_request(id, entry->view.definition->name.as_str(), values, reason);
         request.f_expected_revision = revision;
-        auto result                 = send(
-            Type::v_PLAYER_QUEUE_REQ,
-            Payload::make_player_queue_req(make_wire_box<wire::M_PlayerQueueReq>(rstd::move(request))));
+        auto result = send(Type::v_PLAYER_QUEUE_REQ,
+                           Payload::make_player_queue_req(
+                               make_wire_box<wire::M_PlayerQueueReq>(rstd::move(request))));
         if (result) {
             entry->playback  = *result;
             entry->view.busy = true;
@@ -285,9 +285,9 @@ public:
         return { .for_you     = cards_,
                  .radios      = radios.to_const(),
                  .recommended = mixes_,
-                 .error       = error.is_empty() ? Rc<const SmallStr>()
-                                                 : share_store_text(error.as_str()),
-                 .loading     = feed_request_ != i32() || mixes_request_ != i32(),
+                 .error =
+                     error.is_empty() ? Rc<const SmallStr>() : share_store_text(error.as_str()),
+                 .loading            = feed_request_ != i32() || mixes_request_ != i32(),
                  .provider_available = ! providers_.is_empty(),
                  .radio_error        = local_radio_error_ };
     }

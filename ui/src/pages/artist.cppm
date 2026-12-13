@@ -261,36 +261,35 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
             .align_y(Alignment::Center);
     auto sort_slot =
         cx::Stack { rstd::move(order_chip) }.width(sort_width).height(row_height).hit_self(false);
-    auto layout = mat::icon_button(
-                      {
-                          .label    = l10n::browse::display_mode(),
-                          .on_click = open_popup(
-                              popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))),
-                          .content =
-                              [icon = library_display_icon(display.layout)](
-                                  const mat::ButtonContentScope& scope) {
-                                  return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-                              },
-                      })
-                      .reference(display_anchor);
-    auto actions =
-        cx::native(stack_actions ? LayoutKind::Column : LayoutKind::Row,
-                   cx::elements({
-                       mat::tooltip_box({
-                           .anchor = rstd::move(layout),
+    auto layout  = mat::icon_button(
+                       {
+                           .label    = l10n::browse::display_mode(),
+                           .on_click = open_popup(
+                               popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))),
                            .content =
-                               [] {
-                                   return mat::plain_tooltip(
-                                       { .label = l10n::browse::change_display_mode() });
+                               [icon = library_display_icon(display.layout)](
+                                   const mat::ButtonContentScope& scope) {
+                                  return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
                                },
-                       }),
-                       favorite_button(artist->favorite, pending, toggle),
-                   }))
-            .width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width)
-            .gap(action_gap)
-            .align_x(Alignment::End)
-            .align_y(Alignment::Center)
-            .hit_self(false);
+                       })
+                       .reference(display_anchor);
+    auto actions = cx::native(stack_actions ? LayoutKind::Column : LayoutKind::Row,
+                              cx::elements({
+                                  mat::tooltip_box({
+                                      .anchor = rstd::move(layout),
+                                      .content =
+                                          [] {
+                                              return mat::plain_tooltip(
+                                                  { .label = l10n::browse::change_display_mode() });
+                                          },
+                                  }),
+                                  favorite_button(artist->favorite, pending, toggle),
+                              }))
+                       .width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width)
+                       .gap(action_gap)
+                       .align_x(Alignment::End)
+                       .align_y(Alignment::Center)
+                       .hit_self(false);
 
     return cx::native(stack_toolbar ? LayoutKind::Column : LayoutKind::Row,
                       cx::elements({ rstd::move(sort_slot), rstd::move(actions) }))
@@ -304,8 +303,8 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
 auto artist_sort_menu(ArtistAlbumOrder order, SortAlbums sort, PopupState popup) -> cx::Element {
     Vec<cx::Element> items;
     for (Index i {}; i < 7; ++i) {
-        const auto                 field   = static_cast<ArtistAlbumSort>(i);
-        const bool                 current = field == order.sort;
+        const auto field   = static_cast<ArtistAlbumSort>(i);
+        const bool current = field == order.sort;
         items.push(
             mat::dropdown_menu_item(
                 {
@@ -458,9 +457,9 @@ auto remember_artist_header(const ArtistDetailArgs& args, PopupState popup, Scal
 
 [[vui::compose]]
 auto artist_album_options(const ArtistDetailArgs& args, PopupState popup) -> AlbumLibraryOptions {
-    const auto display      = args.display;
-    const auto page         = cx::read(page_context).value;
-    auto       options      = AlbumLibraryOptions {
+    const auto display = args.display;
+    const auto page    = cx::read(page_context).value;
+    auto       options = AlbumLibraryOptions {
         .mode =
             display.layout == LibraryLayout::List ? AlbumLibraryMode::List : AlbumLibraryMode::Grid,
         .footer            = args.footer,

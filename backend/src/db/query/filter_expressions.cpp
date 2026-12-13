@@ -50,7 +50,8 @@ auto FilterExpressions::integer(q::Expr column, i64 value, NumberCondition op) -
     return None();
 }
 
-auto FilterExpressions::string(q::Expr column, ref<str> value, TextCondition op) -> Option<q::Expr> {
+auto FilterExpressions::string(q::Expr column, ref<str> value, TextCondition op)
+    -> Option<q::Expr> {
     if (op == TextCondition::Unspecified) return None();
     auto v = text(value, op == TextCondition::Contains || op == TextCondition::ContainsNot);
     switch (op) {

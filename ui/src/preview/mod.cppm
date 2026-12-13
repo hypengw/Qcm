@@ -36,9 +36,9 @@ struct Playback {
                a.current.position.seconds == b.current.position.seconds &&
                a.current.volume.ratio == b.current.volume.ratio &&
                a.current.mode == b.current.mode && a.current.shuffle == b.current.shuffle &&
-               a.current.playing == b.current.playing &&
-               a.expanded == b.expanded && a.lyrics_open == b.lyrics_open &&
-               a.queue_open == b.queue_open && a.radio.get() == b.radio.get();
+               a.current.playing == b.current.playing && a.expanded == b.expanded &&
+               a.lyrics_open == b.lyrics_open && a.queue_open == b.queue_open &&
+               a.radio.get() == b.radio.get();
     }
 
     auto entry(ref<str> title, ref<str> artist, i64 song_id) -> QueueEntry {
@@ -189,9 +189,11 @@ auto playback() -> Playback {
     value.queue.connected   = true;
     value.queue.can_jump    = true;
     auto rows               = make_store_rc<QueueRowList>(store_allocator());
-    rows.get()->push(value.entry("First Light"_str, "Glass Signal"_str, preview_song_id(i64(1), 1)));
+    rows.get()->push(
+        value.entry("First Light"_str, "Glass Signal"_str, preview_song_id(i64(1), 1)));
     rows.get()->push(value.entry("Northbound"_str, "Glass Signal"_str, preview_song_id(i64(1), 2)));
-    rows.get()->push(value.entry("First Light"_str, "Glass Signal"_str, preview_song_id(i64(1), 1)));
+    rows.get()->push(
+        value.entry("First Light"_str, "Glass Signal"_str, preview_song_id(i64(1), 1)));
     value.replace(rows.to_const(), store_text("Queue"_str), (*rows.get())[usize()].entry_id, false);
     value.current.position = { .seconds = 42 };
     return value;
@@ -260,7 +262,7 @@ auto detail(const AlbumSummary& album) -> AlbumDetailData {
         album.id.clone(), album.title.clone(), album.artist.clone(), album.track_count
     };
     result.get()->release_date  = store_text("2025"_str);
-    const auto album_id = rstd::from_str<i64>(album.id.as_str()).unwrap();
+    const auto         album_id = rstd::from_str<i64>(album.id.as_str()).unwrap();
     constexpr ref<str> titles[] { "First Light"_str,  "Northbound"_str,   "Distant Radio"_str,
                                   "By the Water"_str, "Looking Back"_str, "Last Stop"_str };
     for (unsigned disc = 1; disc <= 2; ++disc) {
@@ -280,14 +282,14 @@ auto detail(const AlbumSummary& album) -> AlbumDetailData {
 }
 
 struct SongLocation {
-    i64    id;
+    i64      id;
     SmallStr album;
 };
 
 struct Library {
-    AlbumLibraryData    albums;
-    BrowseRows          playlists, album_artists, artists, songs;
-    HomeData            home;
+    AlbumLibraryData            albums;
+    BrowseRows                  playlists, album_artists, artists, songs;
+    HomeData                    home;
     StoreVector<CollectionData> collections { store_allocator() };
     StoreVector<SongLocation>   song_locations { store_allocator() };
 
@@ -336,13 +338,12 @@ auto tracks_for(const Library& library, const MediaKey& item, const MediaKey* so
     const auto* summary = library.album(album->id.as_str());
     if (! summary) return {};
     const auto requested_song = item.kind == MediaKind::Song ? item.numeric_id() : None<i64>();
-    const auto album_detail = detail(*summary);
+    const auto album_detail   = detail(*summary);
     for (const auto& disc : album_detail->discs) {
         for (const auto& track : disc.tracks) {
             if (item.kind == MediaKind::Song && requested_song != Some(track.song_id)) continue;
-            rows.get()->push({ { MediaKind::Song, track.song_id },
-                               track.title.clone(),
-                               track.artist.clone() });
+            rows.get()->push(
+                { { MediaKind::Song, track.song_id }, track.title.clone(), track.artist.clone() });
         }
     }
     return rows->is_empty() ? BrowseRows {} : rows.to_const();
@@ -505,8 +506,8 @@ public:
             next.edits.set_favorite(request.subject, request.favorite);
         else
             next.error = MediaWriteError::Unavailable;
-        next.status = next.error == MediaWriteError::None ? MediaWriteStatus::Succeeded
-                                                          : MediaWriteStatus::Failed;
+        next.status      = next.error == MediaWriteError::None ? MediaWriteStatus::Succeeded
+                                                               : MediaWriteStatus::Failed;
         const auto error = next.error;
         if (state_.set(rstd::move(next)).is_err()) return false;
         auto completion = rstd::exchange(completion_, Completion {});
@@ -633,7 +634,7 @@ void play(Playback& value, const Library& library, const MediaKey& key,
         for (const auto& song : *library.songs.get()) {
             if (song.key != key) continue;
             auto       rows  = make_store_rc<QueueRowList>(store_allocator());
-            auto row = value.entry(song.title.as_str(), song.subtitle.as_str(), *song_id);
+            auto       row   = value.entry(song.title.as_str(), song.subtitle.as_str(), *song_id);
             const auto start = row.entry_id;
             rows.get()->push(rstd::move(row));
             value.replace(rows.to_const(), album->title.clone(), start, true);
@@ -659,7 +660,7 @@ void start_radio(Playback& value, const Library& library, RadioKind kind, i64 se
     auto rows = make_store_rc<QueueRowList>(store_allocator());
     for (usize i; i < songs.len() && rows->len() < usize(3); ++i) {
         const auto& song = songs[(first + i) % songs.len()];
-        const auto id = song.key.numeric_id();
+        const auto  id   = song.key.numeric_id();
         if (! id || *id == seed) continue;
         rows.get()->push(value.entry(song.title.as_str(), song.subtitle.as_str(), *id));
     }

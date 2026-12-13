@@ -127,50 +127,47 @@ auto query_search(Database& db, i32 request_id, const p_qcm::p_msg::M_SearchReq&
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
 
 // The SQL queries support only SQLito connections and transactions.
-extern template auto query_get_albums(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetAlbumsReq&)
+extern template auto query_get_albums(sqlito::Connection&, i32, const p_qcm::p_msg::M_GetAlbumsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_albums(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetAlbumsReq&)
+extern template auto query_get_albums(sqlito::Transaction&, i32,
+                                      const p_qcm::p_msg::M_GetAlbumsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_artists(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetArtistsReq&)
+extern template auto query_get_artists(sqlito::Connection&, i32,
+                                       const p_qcm::p_msg::M_GetArtistsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_artists(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetArtistsReq&)
+extern template auto query_get_artists(sqlito::Transaction&, i32,
+                                       const p_qcm::p_msg::M_GetArtistsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_album_artists(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetAlbumArtistsReq&)
+extern template auto query_get_album_artists(sqlito::Connection&, i32,
+                                             const p_qcm::p_msg::M_GetAlbumArtistsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_album_artists(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetAlbumArtistsReq&)
+extern template auto query_get_album_artists(sqlito::Transaction&, i32,
+                                             const p_qcm::p_msg::M_GetAlbumArtistsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_artist_album(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetArtistAlbumReq&)
+extern template auto query_get_artist_album(sqlito::Connection&, i32,
+                                            const p_qcm::p_msg::M_GetArtistAlbumReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_artist_album(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetArtistAlbumReq&)
+extern template auto query_get_artist_album(sqlito::Transaction&, i32,
+                                            const p_qcm::p_msg::M_GetArtistAlbumReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_song_ids_prepared(
-    sqlito::Connection&, i32, const SongIdsQuery&) -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_song_ids_prepared(
-    sqlito::Transaction&, i32, const SongIdsQuery&) -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_song_ids(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetSongIdsReq&)
+extern template auto query_get_song_ids_prepared(sqlito::Connection&, i32, const SongIdsQuery&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_song_ids(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetSongIdsReq&)
+extern template auto query_get_song_ids_prepared(sqlito::Transaction&, i32, const SongIdsQuery&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_remote_mixs(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_GetRemoteMixsReq&)
+extern template auto query_get_song_ids(sqlito::Connection&, i32,
+                                        const p_qcm::p_msg::M_GetSongIdsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_get_remote_mixs(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_GetRemoteMixsReq&)
+extern template auto query_get_song_ids(sqlito::Transaction&, i32,
+                                        const p_qcm::p_msg::M_GetSongIdsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_search(
-    sqlito::Connection&, i32, const p_qcm::p_msg::M_SearchReq&)
+extern template auto query_get_remote_mixs(sqlito::Connection&, i32,
+                                           const p_qcm::p_msg::M_GetRemoteMixsReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
-extern template auto query_search(
-    sqlito::Transaction&, i32, const p_qcm::p_msg::M_SearchReq&)
+extern template auto query_get_remote_mixs(sqlito::Transaction&, i32,
+                                           const p_qcm::p_msg::M_GetRemoteMixsReq&)
+    -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
+extern template auto query_search(sqlito::Connection&, i32, const p_qcm::p_msg::M_SearchReq&)
+    -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
+extern template auto query_search(sqlito::Transaction&, i32, const p_qcm::p_msg::M_SearchReq&)
     -> ProcessResult<p_qcm::p_msg::M_QcmMessage>;
 } // namespace qcm::backend

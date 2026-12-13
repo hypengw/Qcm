@@ -68,8 +68,7 @@ public:
         auto command = startup::ui_command(program_.as_path(), ready_, arguments_.as_slice());
         command.env_remove("XDG_ACTIVATION_TOKEN"_str).env_remove("DESKTOP_STARTUP_ID"_str);
         auto child = processes_.spawn(command);
-        if (child.is_err())
-            co_return Err(rstd::format("cannot start UI: {}", child.unwrap_err()));
+        if (child.is_err()) co_return Err(rstd::format("cannot start UI: {}", child.unwrap_err()));
         running_->store(true);
         jobs_.push(AbortOnDropHandle<empty> {
             rstd::async::spawn_local(report(rstd::move(*child), running_.clone())) });

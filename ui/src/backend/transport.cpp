@@ -82,9 +82,7 @@ auto handshake(const Socket& socket, String activation_token) -> coro<Admission>
         auto encoded =
             qcm::protocol::encode_bytes_in(request, ui_memory_allocator(UiMemoryKind::WebSocket));
         if (encoded.is_err()) co_return Err("Could not encode backend UI admission request"_Str);
-        auto pending = socket.send(
-            { liwebsocketo::Kind::Binary,
-              rstd::move(encoded).unwrap() });
+        auto pending = socket.send({ liwebsocketo::Kind::Binary, rstd::move(encoded).unwrap() });
         if (pending.is_err()) co_return Err(describe(socket, pending.unwrap_err().error));
         auto written = co_await pending->written();
         if (written.is_err()) co_return Err(describe(socket, written.unwrap_err()));
@@ -207,7 +205,8 @@ struct BackendTransport::State {
             if (message.is_err()) co_return Event::Error(rstd::move(message).unwrap_err());
             if (message->is_none()) co_return Event::Closed();
             const auto size = (**message).len();
-            if (size > receive_bytes) co_return Event::Error("Backend message exceeds the inbox byte limit"_Str);
+            if (size > receive_bytes)
+                co_return Event::Error("Backend message exceeds the inbox byte limit"_Str);
             for (;;) {
                 Option<lf::EventWait> space;
                 {
@@ -219,8 +218,9 @@ struct BackendTransport::State {
                         publish(*f, Event::Binary(rstd::move(**message)));
                         break;
                     }
-                    // Subscribe before the consumer can drain, without holding its lock while waiting.
-                    space = Some(inbox_drained.listen());
+                    // Subscribe before the consumer can drain, without holding its lock while
+                    // waiting.
+                    space              = Some(inbox_drained.listen());
                     f->receive_waiting = true;
                 }
                 co_await rstd::move(space).unwrap();
@@ -230,7 +230,8 @@ struct BackendTransport::State {
 };
 
 auto BackendTransport::State::run_socket(Arc<State> state, Arc<ncrequest::Session> session,
-                                  lihttpto::Url target, String activation_token) -> coro<Event> {
+                                         lihttpto::Url target, String activation_token)
+    -> coro<Event> {
     {
         auto f = state->fields.lock().unwrap();
         if (f->retired) co_return Event::Closed();
@@ -251,7 +252,7 @@ auto BackendTransport::State::run_socket(Arc<State> state, Arc<ncrequest::Sessio
         state->fields.lock().unwrap()->opening = None();
         co_return state->admission_error(describe(opened.unwrap_err()));
     }
-    auto socket = Arc<Socket>::make_in(websocket_allocator(), rstd::move(opened).unwrap());
+    auto       socket = Arc<Socket>::make_in(websocket_allocator(), rstd::move(opened).unwrap());
     const bool active = [&] {
         auto f     = state->fields.lock().unwrap();
         f->opening = None();
@@ -277,7 +278,8 @@ auto BackendTransport::State::run_socket(Arc<State> state, Arc<ncrequest::Sessio
     auto sends = [&] {
         auto f    = state->fields.lock().unwrap();
         f->socket = None();
-        return rstd::exchange(f->sends, WireVector<JoinHandle<void>>::make_in(websocket_allocator()));
+        return rstd::exchange(f->sends,
+                              WireVector<JoinHandle<void>>::make_in(websocket_allocator()));
     }();
     check_cleanup(terminal, co_await socket->shutdown());
     for (auto& send : sends) (void)co_await rstd::move(send);
@@ -285,7 +287,7 @@ auto BackendTransport::State::run_socket(Arc<State> state, Arc<ncrequest::Sessio
 }
 
 auto BackendTransport::State::run(Arc<State> state, RuntimeHandle runtime, lihttpto::Url target,
-                           String activation_token) -> coro<void> {
+                                  String activation_token) -> coro<void> {
     lf::EngineOptions limits;
     limits.limits.bytes     = engine_bytes;
     limits.limits.resources = send_messages + usize(32);
@@ -299,8 +301,8 @@ auto BackendTransport::State::run(Arc<State> state, RuntimeHandle runtime, lihtt
         transport.proxy = lf::http::ProxyOptions::disabled();
         ncrequest::SessionOptions options;
         options.buffer_allocator = ui_memory_allocator(UiMemoryKind::WebSocket);
-        auto backend = lf::http::NativeBackend::make(engine.resources(), rstd::move(transport),
-                                                     options.buffer_allocator.clone());
+        auto backend             = lf::http::NativeBackend::make(
+            engine.resources(), rstd::move(transport), options.buffer_allocator.clone());
         if (backend.is_err()) {
             terminal = state->admission_error(rstd::format("{}", backend.unwrap_err()));
         } else {
@@ -352,10 +354,12 @@ auto BackendTransport::open(RuntimeHandle runtime, u16 port, String activation_t
     auto parsed = lihttpto::Url::parse_http(url.as_str());
     if (parsed.is_err()) return Err("Invalid backend WebSocket URL"_Str);
     auto state = Arc<State>::make_in(websocket_allocator(), rstd::move(wake));
-    (void)runtime.spawn_with([state = state.clone(), handle = runtime.clone(),
+    (void)runtime.spawn_with([state  = state.clone(),
+                              handle = runtime.clone(),
                               target = rstd::move(parsed).unwrap(),
-                              token = rstd::move(activation_token)]() mutable {
-        return State::run(rstd::move(state), rstd::move(handle), rstd::move(target), rstd::move(token));
+                              token  = rstd::move(activation_token)]() mutable {
+        return State::run(
+            rstd::move(state), rstd::move(handle), rstd::move(target), rstd::move(token));
     });
     return Ok(BackendTransport(rstd::move(state), rstd::move(runtime)));
 }
@@ -394,7 +398,7 @@ auto BackendTransport::send(Bytes bytes) -> Result<empty, String> {
 auto BackendTransport::drain() -> WireVector<BackendTransportEvent> {
     if (! state_) return {};
     WireVector<Event> events;
-    bool waiting {};
+    bool              waiting {};
     {
         auto f      = state_->fields.lock().unwrap();
         f->messages = usize();

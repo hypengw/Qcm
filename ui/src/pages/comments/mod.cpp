@@ -134,8 +134,8 @@ using Viewport = Rc<CommentViewport>;
 
 struct CommentRowRef {
     Rc<const StoreVector<CommentEntry>> rows;
-    Rc<const CommentEntry>      parent;
-    Index                       index {};
+    Rc<const CommentEntry>              parent;
+    Index                               index {};
 
     auto entry() const -> const CommentEntry& {
         return parent ? *parent.get() : (*rows.get())[usize(index)];
@@ -189,12 +189,12 @@ auto avatar(const CommentRowRef& row, const mat::Theme& theme, bool interactive)
                         .align_x(Alignment::Center)
                         .align_y(Alignment::Center)
                         .hit_test_visible(false);
-    auto art = interactive ? avatar_art(String::make(row.entry().avatar.as_str()),
-                                        avatar_side,
-                                        rstd::move(fallback))
-                           : cached_avatar_art(String::make(row.entry().avatar.as_str()),
-                                               avatar_side,
-                                               rstd::move(fallback));
+    auto art      = interactive ? avatar_art(String::make(row.entry().avatar.as_str()),
+                                             avatar_side,
+                                             rstd::move(fallback))
+                                : cached_avatar_art(String::make(row.entry().avatar.as_str()),
+                                                    avatar_side,
+                                                    rstd::move(fallback));
     return cx::Stack { rstd::move(art) }
         .width(avatar_side)
         .height(avatar_side)
@@ -249,7 +249,7 @@ auto reply_button(const CommentRowRef& row, const mat::Theme& theme, const Viewp
         if (replies(viewport->page, String::make(id.as_str())))
             viewport.get()->record_reply_origin(id.as_str());
     };
-    auto        button = mat::button({
+    auto button = mat::button({
         .label        = l10n::browse::reply_count(rstd::format("{}", *entry.reply_count).as_str()),
         .on_click     = rstd::move(open),
         .size         = Some(mat::ButtonSize(reaction_size)),
@@ -424,13 +424,13 @@ auto comment_header(const Rc<const CommentDialogView>& model, Scalar width,
             if (page.total) {
                 const auto count =
                     l10n::browse::comment_count(rstd::format("{}", *page.total).as_str());
-                line             = comment_controls(rstd::move(line),
-                                                    text_label(count.as_str(),
-                                                               theme,
-                                                               mat::TypographyRole::LabelMedium,
-                                                               theme.colors.on_surface),
-                                                    inner,
-                                                    8);
+                line = comment_controls(rstd::move(line),
+                                        text_label(count.as_str(),
+                                                   theme,
+                                                   mat::TypographyRole::LabelMedium,
+                                                   theme.colors.on_surface),
+                                        inner,
+                                        8);
             }
             header.push(
                 cx::Column { rstd::move(line) }.width(width).padding(row_padding).hit_self(false));
@@ -623,9 +623,9 @@ auto comment_list(const Rc<const CommentDialogView>& model, Scalar width, const 
 
 [[vui::compose]]
 auto remember_comment_viewport(PageId id) -> Viewport {
-    const auto  scroll        = cx::remember_saveable_lazy_state(cx::Key { "comment-scroll"_str });
-    const auto  origin_memory = cx::saved_state(cx::Key { "comment-reply-origin"_str }, String {});
-    const auto  origin        = cx::snapshot(origin_memory.value());
+    const auto scroll        = cx::remember_saveable_lazy_state(cx::Key { "comment-scroll"_str });
+    const auto origin_memory = cx::saved_state(cx::Key { "comment-reply-origin"_str }, String {});
+    const auto origin        = cx::snapshot(origin_memory.value());
     return cx::remember({ id.value }, [=] {
         return make_store_rc<CommentViewport>(CommentViewport {
             scroll,
@@ -642,16 +642,16 @@ auto comment_destination(const Rc<const CommentDialogView>& model,
     -> cx::Element {
     const auto scope = cx::current_page();
     cx::require(bool(scope), "Comments destination requires a page scope"_str);
-    const auto& view          = *model.get();
-    const bool  replies       = view.depth != u32();
-    const bool  interactive   = scope->phase == cx::PagePhase::Current;
-    const auto  viewport      = remember_comment_viewport(model->id);
-    const auto  size          = page_popup_content(pane);
-    const auto availability =
+    const auto& view        = *model.get();
+    const bool  replies     = view.depth != u32();
+    const bool  interactive = scope->phase == cx::PagePhase::Current;
+    const auto  viewport    = remember_comment_viewport(model->id);
+    const auto  size        = page_popup_content(pane);
+    const auto  availability =
         cx::read(cx::require(viewport->scroll.scroll_availability_value(), cx::state_error));
-    auto        title         = replies ? l10n::browse::replies() : l10n::browse::comments();
-    auto        label         = replies ? l10n::browse::back() : l10n::browse::close_comments();
-    auto        back          = actions.dismiss;
+    auto title = replies ? l10n::browse::replies() : l10n::browse::comments();
+    auto label = replies ? l10n::browse::back() : l10n::browse::close_comments();
+    auto back  = actions.dismiss;
     if (replies)
         back = [request = scope->request_back] {
             (void)request(cx::BackSource::Action);

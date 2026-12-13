@@ -237,7 +237,7 @@ struct FrameAllocatorSummary {
 struct BackendPlayerHost {
     rstd::rc::Weak<QcmService> service;
     Rc<UiLauncher>             launcher;
-    liserveto::Shutdown shutdown;
+    liserveto::Shutdown        shutdown;
 
     auto control(p_qcm::p_msg::M_PlayerControlReq request) const -> coro<PlayerIntegrationResult> {
         auto owner = service.upgrade();
@@ -640,8 +640,7 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
     if (frame_allocator.is_err()) return fail("cannot create frame allocator\n"_str);
     // Report after the runtime and its erased allocator owner have been destroyed.
     FrameAllocatorSummary frame_summary { *frame_allocator };
-    auto                  shared_frames =
-        SharedAllocator::try_make_in(heap->allocator(), frame_allocator->clone());
+    auto shared_frames = SharedAllocator::try_make_in(heap->allocator(), frame_allocator->clone());
     if (shared_frames.is_err()) return fail("cannot create shared frame allocator\n"_str);
     auto runtime = trace.measure(StartupStage::Runtime, [&] {
         return RuntimeBuilder::current_thread()
@@ -709,8 +708,7 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
         });
         if (activated.is_err())
             return fail(
-                rstd::format("cannot activate UI: {}\n", activated.as_ref().unwrap_err())
-                    .as_str());
+                rstd::format("cannot activate UI: {}\n", activated.as_ref().unwrap_err()).as_str());
         return *activated;
 #endif
     }

@@ -7,7 +7,11 @@ using namespace rstd::prelude;
 
 export namespace qcm::vui_ui
 {
-enum class UiMemoryKind { Store, WebSocket };
+enum class UiMemoryKind
+{
+    Store,
+    WebSocket
+};
 
 struct UiMemoryStats {
     Option<rstd::alloc::PoolStatistics> store, websocket;
@@ -22,16 +26,14 @@ auto store_allocator() -> rstd::alloc::SharedAllocator {
 }
 
 using rstd::string::SmallStr;
-using StoreString = rstd::string::SmallString<SmallStr::inline_capacity,
-                                             rstd::alloc::SharedAllocator>;
+using StoreString =
+    rstd::string::SmallString<SmallStr::inline_capacity, rstd::alloc::SharedAllocator>;
 
 auto websocket_allocator() -> rstd::alloc::SharedAllocator {
     return ui_memory_allocator(UiMemoryKind::WebSocket);
 }
 
-auto wire_text(ref<str> text) -> SmallStr {
-    return SmallStr::make_in(text, websocket_allocator());
-}
+auto wire_text(ref<str> text) -> SmallStr { return SmallStr::make_in(text, websocket_allocator()); }
 
 using qcm::protocol::WireBox;
 using qcm::protocol::WireVector;
@@ -58,16 +60,13 @@ auto make_wire_box(T&& message) -> WireBox<T> {
     return WireBox<T>::make_in(websocket_allocator(), rstd::move(message));
 }
 
-auto store_text(ref<str> text) -> SmallStr {
-    return SmallStr::make_in(text, store_allocator());
-}
+auto store_text(ref<str> text) -> SmallStr { return SmallStr::make_in(text, store_allocator()); }
 
 template<class... Args>
 auto store_format(rstd::fmt::format_string<Args...> format, Args&&... args) -> SmallStr {
-    auto buffer = StoreString::make_in(store_allocator());
+    auto                 buffer = StoreString::make_in(store_allocator());
     rstd::fmt::Formatter formatter(buffer);
-    if (! formatter.write_fmt(
-            rstd::fmt::Arguments::make(format, rstd::forward<Args>(args)...)))
+    if (! formatter.write_fmt(rstd::fmt::Arguments::make(format, rstd::forward<Args>(args)...)))
         rstd::panic { "Store text formatting failed" };
     return buffer.to_small_str_in(buffer.allocator().clone());
 }
@@ -82,8 +81,8 @@ using StoreSet = rstd::collections::HashSet<K, rstd::hash::RandomState,
 
 template<class K, class V>
 using StoreMap = rstd::collections::HashMap<K, V, rstd::hash::RandomState,
-                                          ::alloc::collections::DefaultHashEqual<K>,
-                                          rstd::alloc::SharedAllocator>;
+                                            ::alloc::collections::DefaultHashEqual<K>,
+                                            rstd::alloc::SharedAllocator>;
 
 template<class T, class... Args>
 auto make_store_rc(Args&&... args) -> rstd::rc::Rc<T> {
@@ -110,7 +109,7 @@ auto pool_options(UiMemoryKind kind, usize page_size) -> PoolOptions {
                           .initial_blocks_per_slab = usize(2) };
     if (kind == UiMemoryKind::Store) {
         options.target_blocks_per_slab = usize(16);
-        options.min_slab_bytes = page_size;
+        options.min_slab_bytes         = page_size;
     }
     return options;
 }
@@ -126,10 +125,11 @@ auto cache_options(UiMemoryKind kind) -> ThreadCacheOptions {
 
 struct MemoryArea {
     SharedPoolAllocator pool;
-    SharedAllocator allocator = SharedAllocator::make(pool.clone());
+    SharedAllocator     allocator = SharedAllocator::make(pool.clone());
 
     MemoryArea(UiMemoryKind kind, const SharedHeap& heap)
-        : pool(heap.try_make_pool(pool_options(kind, heap.page_size()), cache_options(kind)).unwrap()) {}
+        : pool(heap.try_make_pool(pool_options(kind, heap.page_size()), cache_options(kind))
+                   .unwrap()) {}
 };
 
 auto memory_slot(UiMemoryKind kind) -> const rstd::sync::OnceLock<MemoryArea>& {
@@ -148,20 +148,26 @@ auto memory_slot(UiMemoryKind kind) -> const rstd::sync::OnceLock<MemoryArea>& {
 } // namespace
 
 auto ui_memory_allocator(UiMemoryKind kind) -> rstd::alloc::SharedAllocator {
-    return memory_slot(kind).get_or_init([kind] {
-        const auto heap = vui::try_memory_heap().unwrap();
-        return MemoryArea(kind, heap);
-    })->allocator.clone();
+    return memory_slot(kind)
+        .get_or_init([kind] {
+            const auto heap = vui::try_memory_heap().unwrap();
+            return MemoryArea(kind, heap);
+        })
+        ->allocator.clone();
 }
 
 auto ui_memory_pool_snapshot(UiMemoryKind kind) -> Option<PoolSnapshot> {
-    return memory_slot(kind).get().map([](auto area) { return area->pool.snapshot(); });
+    return memory_slot(kind).get().map([](auto area) {
+        return area->pool.snapshot();
+    });
 }
 
 auto ui_memory_stats() -> UiMemoryStats {
     auto read_pool = [](UiMemoryKind kind) -> Option<PoolStatistics> {
         auto area = memory_slot(kind).get();
-        return area.map([](auto value) { return value->pool.statistics(); });
+        return area.map([](auto value) {
+            return value->pool.statistics();
+        });
     };
     return { read_pool(UiMemoryKind::Store), read_pool(UiMemoryKind::WebSocket) };
 }

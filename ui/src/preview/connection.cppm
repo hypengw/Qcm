@@ -24,10 +24,10 @@ enum class ConnectionPhase
 auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction retry,
                      mat::ClickAction open_settings) -> cx::Element {
     using namespace vui;
-    const auto       theme   = mat::current_theme();
-    const bool       waiting = phase == ConnectionPhase::Connecting;
+    const auto theme   = mat::current_theme();
+    const bool waiting = phase == ConnectionPhase::Connecting;
     auto title = waiting ? l10n::window::connecting_to_qcm() : l10n::window::could_not_connect();
-    constexpr Scalar inset   = 16;
+    constexpr Scalar inset = 16;
     const auto       width =
         rstd::cmp::min(Scalar(380), rstd::cmp::max(Scalar(0), size.width - 2 * inset));
     auto label = cx::with_semantics(

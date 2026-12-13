@@ -252,8 +252,8 @@ auto play_button(const PlaybackState& snapshot, const PlaybackActions& actions,
 auto shuffle_button(const PlaybackState& snapshot, const PlaybackActions& actions,
                     const PlaybackIcons& icons) -> Element {
     const bool enabled = snapshot.connected && snapshot.can_change_order && actions.control;
-    auto label = snapshot.random_playback ? l10n::playback::random_playback()
-                                          : l10n::playback::shuffle();
+    auto       label =
+        snapshot.random_playback ? l10n::playback::random_playback() : l10n::playback::shuffle();
     auto button = mat::icon_toggle_button({
         .label   = label.clone(),
         .checked = snapshot.shuffle,
@@ -270,7 +270,7 @@ auto shuffle_button(const PlaybackState& snapshot, const PlaybackActions& action
 [[vui::compose]]
 auto mode_button(const PlaybackState& snapshot, const PlaybackActions& actions,
                  const PlaybackIcons& icons) -> Element {
-    auto icon = Icon { &PlaybackIcons::sequential, "\u2192"_str };
+    auto   icon = Icon { &PlaybackIcons::sequential, "\u2192"_str };
     String label;
     switch (snapshot.mode) {
     case PlaybackMode::Sequential: label = l10n::playback::playback_mode_sequential(); break;
@@ -471,13 +471,13 @@ auto remember_seek_state(PlaybackTimeline timeline, const PlaybackPositionSource
     const auto draft = scrub.get();
     const auto sample =
         timeline.matching(source.has_live_value() && draft ? cx::read(source.live) : source.sample);
-    const auto reference = node();
-    auto       send      = timeline.seek(actions);
-    const bool enabled   = timeline.duration > 0 && timeline.entry.value && send;
-    mat::ValueAction seek = [send = rstd::move(send), duration = timeline.duration, enabled](
-                                Scalar value) {
-        if (enabled) (*send)(unit_value(value) * duration);
-    };
+    const auto       reference = node();
+    auto             send      = timeline.seek(actions);
+    const bool       enabled   = timeline.duration > 0 && timeline.entry.value && send;
+    mat::ValueAction seek =
+        [send = rstd::move(send), duration = timeline.duration, enabled](Scalar value) {
+            if (enabled) (*send)(unit_value(value) * duration);
+        };
     observe_seek_drag(reference, scrub, seek);
 
     return {
@@ -546,13 +546,13 @@ auto seek_track(const SeekState& seek, const mat::Theme& theme, bool wavy, bool 
 [[vui::compose]]
 auto seek_slider_args(const SeekState& seek, const PlaybackPositionSource& source,
                       const SeekLayout& layout, bool playing) -> mat::SliderArgs {
-    const bool wavy         = layout.wavy;
-    const auto theme        = mat::current_theme();
-    const auto duration     = seek.update.timeline.duration;
-    const auto variant      = wavy ? mat::SliderVariant::Expressive : mat::SliderVariant::Legacy;
-    auto       style        = wavy ? mat::slider_style(theme, mat::SliderSize::ExtraSmall)
-                                   : mat::slider_style(theme, variant);
-    style.length            = layout.slider_width;
+    const bool wavy     = layout.wavy;
+    const auto theme    = mat::current_theme();
+    const auto duration = seek.update.timeline.duration;
+    const auto variant  = wavy ? mat::SliderVariant::Expressive : mat::SliderVariant::Legacy;
+    auto       style    = wavy ? mat::slider_style(theme, mat::SliderSize::ExtraSmall)
+                               : mat::slider_style(theme, variant);
+    style.length        = layout.slider_width;
     if (! wavy) {
         style.thickness   = 3;
         style.thumb_shape = theme.shapes.full;
@@ -596,10 +596,10 @@ auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& sourc
     const auto duration = timeline.duration;
     const auto layout   = seek_layout(width, wavy);
     auto       control  = mat::slider(seek_slider_args(seek, source, layout, snapshot.playing));
-    control     = observe_node(rstd::move(control),
-                               seek.live ? source.live : vui::state::Value<PlaybackPosition> {},
-                               seek.update,
-                               timeline.refresh_keys());
+    control = observe_node(rstd::move(control),
+                           seek.live ? source.live : vui::state::Value<PlaybackPosition> {},
+                           seek.update,
+                           timeline.refresh_keys());
     auto slider =
         (wavy ? bar_control(rstd::move(control), layout.slider_width)
               : cx::Stack { rstd::move(control) }.width(layout.slider_width).hit_self(false))
@@ -626,20 +626,20 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
     constexpr Scalar icon_width   = 24;
     constexpr Scalar gap          = 8;
     constexpr Scalar slider_width = bar_volume_width - icon_width - gap;
-    const auto theme    = mat::current_theme();
-    const auto reported = unit_value(snapshot.volume.ratio);
-    const auto drag     = cx::state(Option<Scalar> {});
-    const auto volume   = drag.get().unwrap_or(reported);
-    const bool enabled  = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
-    const auto color    = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
-    auto style         = mat::slider_style(theme, mat::SliderVariant::Expressive);
-    style.thumb_height = Some(Scalar(18));
-    style.thickness    = 9;
-    style.gap          = 2;
-    style.stop_size    = 2;
-    style.stop_inset   = 3;
-    style.length       = slider_width - style.thumb_size;
-    auto control = mat::slider({
+    const auto       theme        = mat::current_theme();
+    const auto       reported     = unit_value(snapshot.volume.ratio);
+    const auto       drag         = cx::state(Option<Scalar> {});
+    const auto       volume       = drag.get().unwrap_or(reported);
+    const bool       enabled = snapshot.connected && snapshot.can_set_volume && actions.set_volume;
+    const auto       color   = enabled ? theme.colors.on_surface : theme.colors.on_surface_variant;
+    auto             style   = mat::slider_style(theme, mat::SliderVariant::Expressive);
+    style.thumb_height       = Some(Scalar(18));
+    style.thickness          = 9;
+    style.gap                = 2;
+    style.stop_size          = 2;
+    style.stop_inset         = 3;
+    style.length             = slider_width - style.thumb_size;
+    auto       control       = mat::slider({
         .label = l10n::playback::volume(),
         .value = volume,
         .on_change =
@@ -650,18 +650,19 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
                     (void)drag.set(Some(Scalar(ratio)));
                 if (set) (*set)({ ratio });
             },
-        .input   = { .keyboard_step = .01 },
-        .style   = Some(style),
-        .variant = mat::SliderVariant::Expressive,
-        .enabled = enabled,
-        .interaction = { .drag_phase = [drag, volume](SliderDragPhase phase) {
-            if (phase == SliderDragPhase::Started)
-                (void)drag.set(Some(Scalar(volume)));
-            else
-                (void)drag.set({});
-        } },
+        .input       = { .keyboard_step = .01 },
+        .style       = Some(style),
+        .variant     = mat::SliderVariant::Expressive,
+        .enabled     = enabled,
+        .interaction = { .drag_phase =
+                             [drag, volume](SliderDragPhase phase) {
+                                 if (phase == SliderDragPhase::Started)
+                                     (void)drag.set(Some(Scalar(volume)));
+                                 else
+                                     (void)drag.set({});
+                             } },
     });
-    const auto level = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
+    const auto level         = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
     auto icon = cx::Stack { draw_icon({ icons.*level.source, level.fallback }, icon_width, color) }
                     .width(icon_width)
                     .height(icon_width)
@@ -749,7 +750,8 @@ auto bar_metadata(const PlaybackState& snapshot, const PlaybackViewOptions& opti
                                   media.open_artists));
         fields.push(
             column(rstd::move(labels))
-                .layout({ .width = Some<Scalar>(text_width), .gap = 2, .vertical = Alignment::Center })
+                .layout(
+                    { .width = Some<Scalar>(text_width), .gap = 2, .vertical = Alignment::Center })
                 .hit_self(false));
     }
     Vec<Element> metadata;
@@ -763,8 +765,7 @@ auto bar_metadata(const PlaybackState& snapshot, const PlaybackViewOptions& opti
         .hit_self(false);
 }
 
-auto queue_move(const QueueRowList& entries, Index source, Index before)
-    -> Option<MoveQueueEntry> {
+auto queue_move(const QueueRowList& entries, Index source, Index before) -> Option<MoveQueueEntry> {
     if (before == source || before == source + 1) return None();
     return Some(MoveQueueEntry {
         entries[usize(source)].entry_id,
@@ -816,7 +817,7 @@ auto primary_contact(const InputEvent& input) -> bool {
 
 struct QueueHandleInput {
     QueueDragPress               press;
-    Rc<const QueueRowList>    entries;
+    Rc<const QueueRowList>       entries;
     Action<void(MoveQueueEntry)> move;
     Index                        index;
 
@@ -859,7 +860,7 @@ struct QueueDragInput {
     };
 
     QueueDragPress                  press;
-    Rc<const QueueRowList>       entries;
+    Rc<const QueueRowList>          entries;
     LazyState                       scroll;
     NodeRef                         viewport;
     State<Option<QueueDragPreview>> preview;
@@ -1038,7 +1039,7 @@ struct QueueHandle {
 struct QueueDrag {
     using Node = QueueDragInput;
     QueueDragPress                                press;
-    Rc<const QueueRowList>                     entries;
+    Rc<const QueueRowList>                        entries;
     LazyState                                     scroll;
     NodeRef                                       viewport;
     vui::compose::State<Option<QueueDragPreview>> preview;
@@ -1108,7 +1109,9 @@ struct QueueRowActions {
 
     auto on_select(QueueEntryId id) const -> cx::OptionalAction<void()> {
         if (! select) return {};
-        return [jump = *select, id] { jump(id); };
+        return [jump = *select, id] {
+            jump(id);
+        };
     }
 };
 
@@ -1124,11 +1127,10 @@ auto remember_queue_list(const QueueSnapshot& snapshot, const PlaybackActions& a
                          const QueueViewOptions& options, Scalar font_size) -> QueueList {
     const auto count = snapshot.entries ? snapshot.entries->len() : usize();
     require(count <= usize(~Index {}), "Queue exceeds the lazy list item limit"_str);
-    const auto      digits = Scalar(rstd::format("{}", count.to_primitive()).len().to_primitive());
-    const auto      can_remove = snapshot.connected && snapshot.can_remove;
-    const auto      can_move   = can_remove && ! snapshot.radio && actions.move_entry &&
-                                 count > usize(1);
-    const auto      press      = remember([] {
+    const auto digits     = Scalar(rstd::format("{}", count.to_primitive()).len().to_primitive());
+    const auto can_remove = snapshot.connected && snapshot.can_remove;
+    const auto can_move = can_remove && ! snapshot.radio && actions.move_entry && count > usize(1);
+    const auto press    = remember([] {
         return rstd::rc::make_rc<Option<QueueDragStart>>();
     });
     QueueRowActions events;
@@ -1389,8 +1391,8 @@ auto playback_lyrics(const PlaybackState& snapshot, const PlaybackPositionSource
 struct PlayBarLayout {
     static constexpr Scalar leading_inset = 16;
     Size                    size;
-    Scalar inner_width, gap, metadata_width, transport_width, auxiliary_width;
-    bool   wide, show_favorite, show_more;
+    Scalar                  inner_width, gap, metadata_width, transport_width, auxiliary_width;
+    bool                    wide, show_favorite, show_more;
 };
 
 auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarActions& media)
@@ -1402,8 +1404,8 @@ auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarAction
     const bool       show_favorite  = width >= 820 && options.favorite;
     const bool       show_more      = wide && media.more;
     const auto inner_width = max(Scalar(0), width - PlayBarLayout::leading_inset - trailing_inset);
-    const auto auxiliary_width = wide ? target + bar_volume_width + (show_more ? target : 0)
-                                      : min(inner_width, 2 * target);
+    const auto auxiliary_width =
+        wide ? target + bar_volume_width + (show_more ? target : 0) : min(inner_width, 2 * target);
     const auto gap        = min(section_gap, inner_width - auxiliary_width);
     const auto main_width = inner_width - auxiliary_width - (wide ? 2 : 1) * gap;
     const auto metadata_width =
@@ -1424,7 +1426,7 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
                         const PlaybackActions& actions, const PlaybackViewOptions& options,
                         const PlaybackBarActions& media, const PlayBarLayout& layout) -> Element {
     Vec<Element> auxiliary;
-    const auto button_width = layout.wide ? target : layout.auxiliary_width / 2;
+    const auto   button_width = layout.wide ? target : layout.auxiliary_width / 2;
     if (! layout.wide) {
         auxiliary.push(
             bar_control(play_button(snapshot,
@@ -1439,8 +1441,9 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
     auxiliary.push(bar_control(queue_button(actions, options.icons), button_width)
                        .key(vui::compose::Key { "bar-queue"_str }));
     if (layout.wide) {
-        auxiliary.push(bar_control(volume_control(snapshot, actions, options.icons), bar_volume_width)
-                           .key(vui::compose::Key { "bar-volume"_str }));
+        auxiliary.push(
+            bar_control(volume_control(snapshot, actions, options.icons), bar_volume_width)
+                .key(vui::compose::Key { "bar-volume"_str }));
     }
     if (layout.show_more)
         auxiliary.push(bar_control(media.more->compose(vui::compose::Key { "more"_str }))
@@ -1514,8 +1517,8 @@ auto mini_play_bar(PlaybackState snapshot, PlaybackPositionSource position, Play
     return stack(rstd::move(layers)).style(bar_style.build());
 }
 
-auto mini_play_bar(PlaybackSnapshot snapshot, PlaybackActions actions,
-                   PlaybackViewOptions options, PlaybackBarActions media) -> Element {
+auto mini_play_bar(PlaybackSnapshot snapshot, PlaybackActions actions, PlaybackViewOptions options,
+                   PlaybackBarActions media) -> Element {
     return mini_play_bar(snapshot,
                          snapshot.position_source(),
                          rstd::move(actions),
@@ -1542,14 +1545,15 @@ auto playing_layout(const PlaybackState& snapshot, const PlaybackViewOptions& op
     const auto       header_height = min(height, target + header_inset);
     const auto       body_height   = height - header_height;
     const auto       pane_width    = wide ? width / 2 : width;
-    const auto       content_width = max(Scalar(0), pane_width - 2 * playback_detail::playback_pane_inset);
-    const auto       room         = unit_value((body_height - 360) / 180);
-    const auto       spacing      = 6 + 6 * room;
-    const auto       title_margin = 4 + 8 * room;
-    const auto       pane_padding = 4 + 8 * room;
-    const auto       album        = snapshot.track ? snapshot.track->album.as_str() : ""_str;
-    const auto       artist       = snapshot.track ? snapshot.track->artist.as_str() : ""_str;
-    const auto       title_height =
+    const auto       content_width =
+        max(Scalar(0), pane_width - 2 * playback_detail::playback_pane_inset);
+    const auto room         = unit_value((body_height - 360) / 180);
+    const auto spacing      = 6 + 6 * room;
+    const auto title_margin = 4 + 8 * room;
+    const auto pane_padding = 4 + 8 * room;
+    const auto album        = snapshot.track ? snapshot.track->album.as_str() : ""_str;
+    const auto artist       = snapshot.track ? snapshot.track->artist.as_str() : ""_str;
+    const auto title_height =
         theme.typography.get(mat::TypographyRole::TitleLarge).line_height + 2 * title_margin;
     const auto line_height   = theme.typography.get(mat::TypographyRole::BodyMedium).line_height;
     const auto other_lines   = Scalar(! album.is_empty()) + Scalar(! artist.is_empty());
@@ -1723,8 +1727,8 @@ auto now_playing_page(PlaybackSnapshot snapshot, PlaybackActions actions,
 }
 
 auto play_queue_actions(const QueueSnapshot& snapshot, const PlaybackActions& actions,
-                        const PlaybackIcons& icons, Option<String> restart_label,
-                        bool restart_busy) -> Element {
+                        const PlaybackIcons& icons, Option<String> restart_label, bool restart_busy)
+    -> Element {
     Vec<Element> items;
     if (restart_label || snapshot.can_restart_radio)
         items.push(icon_button(restart_icon.resolve(icons),

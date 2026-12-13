@@ -29,7 +29,7 @@ struct PreparedResourceCall {
 };
 struct PreparedResourceHandle {
     rstd::rc::Weak<BindingsContext> owner;
-    Option<PreparedResourceCall> call;
+    Option<PreparedResourceCall>    call;
 };
 inline auto take_resource_request(const BindingsContext&       context,
                                   const luato::UserDataHandle& input)

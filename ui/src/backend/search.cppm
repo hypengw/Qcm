@@ -34,10 +34,10 @@ constexpr i32 search_wire_type(SearchCategory category) {
 }
 
 struct BackendSearchSnapshot {
-    SearchCategory   category { SearchCategory::Song };
-    BrowseRows       rows;
+    SearchCategory     category { SearchCategory::Song };
+    BrowseRows         rows;
     Rc<const SmallStr> error;
-    bool             loading {}, has_more {}, submitted {};
+    bool               loading {}, has_more {}, submitted {};
 };
 
 struct SearchPageItem {

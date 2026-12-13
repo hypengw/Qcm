@@ -34,11 +34,11 @@ struct Transport {
 };
 class Body {
     struct State {
-        HttpResponseStream             stream;
-        CookieSession                  session;
-        Arc<LuaHttpBridge>             owner;
+        HttpResponseStream                                stream;
+        CookieSession                                     session;
+        Arc<LuaHttpBridge>                                owner;
         rstd::sync::Mutex<Arc<SessionStreamCancellation>> cancellation;
-        ProviderGenerationCheck        generation;
+        ProviderGenerationCheck                           generation;
         State(HttpResponseStream stream, CookieSession session, Arc<LuaHttpBridge> owner,
               ProviderGenerationCheck generation);
         ~State();

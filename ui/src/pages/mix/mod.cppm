@@ -239,7 +239,7 @@ auto mix_track(MixTracks rows, Index index, i64 song_id, Index count, bool show_
                ActivateAlbumTrack play_track, const MediaActionsHandle& actions,
                const MixDetailsData& profile, const Option<CurrentSong>& current_song)
     -> cx::Element {
-    const bool current = current_song && is_current_song(cx::read(*current_song), song_id);
+    const bool  current       = current_song && is_current_song(cx::read(*current_song), song_id);
     const auto  model         = song_row_model(song_id, actions);
     const auto& track         = (*rows.tracks)[usize(index)];
     const auto  theme         = mat::current_theme();
@@ -513,7 +513,7 @@ auto mix_detail(MixDetailArgs args) -> cx::Element {
                               .reference(viewport)
                               .width(size.width)
                               .height(size.height);
-    auto       layers = cx::elements({ page_scrollbar(rstd::move(page), viewport) });
+    auto       layers   = cx::elements({ page_scrollbar(rstd::move(page), viewport) });
     if (can_play_playlist) {
         layers.push(detail_play_button(
             l10n::browse::play_playlist().as_str(), *args.play_playlist, args.scroll));

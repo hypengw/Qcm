@@ -15,13 +15,13 @@ export namespace qcm::vui_ui
 {
 struct BackendCommentPage {
     StoreVector<CommentEntry> rows { store_allocator() };
-    Option<u64>       total;
-    CommentOrder      order { CommentOrder::Latest };
-    bool              supported {}, has_more {}, can_reply {}, can_like {}, latest {}, hot {};
-    SmallStr          scope;
-    Option<SmallStr>  next_token;
-    i64               provider_id {};
-    u64               epoch {};
+    Option<u64>               total;
+    CommentOrder              order { CommentOrder::Latest };
+    bool             supported {}, has_more {}, can_reply {}, can_like {}, latest {}, hot {};
+    SmallStr         scope;
+    Option<SmallStr> next_token;
+    i64              provider_id {};
+    u64              epoch {};
 };
 
 struct BackendCommentLike {

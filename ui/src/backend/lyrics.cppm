@@ -35,7 +35,7 @@ auto project_subtitle(const wire::M_QcmMessage& message) -> Result<LyricsData, L
 
     const auto& subtitle = payload->as_get_subtitle_rsp()->f_subtitle;
     if (! subtitle) return Err(LyricsError {});
-    const auto items = (*subtitle)->f_items.as_slice();
+    const auto         items = (*subtitle)->f_items.as_slice();
     StoreVector<usize> order { store_allocator() };
     order.reserve(items.len());
     for (usize i; i < items.len(); ++i) order.push(usize(i));

@@ -118,8 +118,8 @@ class RadioSessions {
         Provider,
         All
     };
-    Mutex<HashMap<String, RadioSessionHandle>>  sessions_ { HashMap<String, RadioSessionHandle>() };
-    Mutex<HashMap<String, Rc<RadioOperation>>>  operations_ {
+    Mutex<HashMap<String, RadioSessionHandle>> sessions_ { HashMap<String, RadioSessionHandle>() };
+    Mutex<HashMap<String, Rc<RadioOperation>>> operations_ {
         HashMap<String, Rc<RadioOperation>>()
     };
     Mutex<HashMap<i64, Rc<RadioPreparation>>> preparations_ {

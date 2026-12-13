@@ -15,7 +15,7 @@ export namespace qcm::vui_ui
 struct PlayingBackdrop {
     vui::ContentSource source;
     vui::Serial        bytes;
-    mat::ColorScheme colors;
+    mat::ColorScheme   colors;
 };
 
 enum class ArtworkLoad

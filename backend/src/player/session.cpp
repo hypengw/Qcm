@@ -18,10 +18,10 @@ import :protocol.provider;
 import :provider.runtime;
 import rstd.log;
 import qcm.protocol.wire;
-using qcm::protocol::make_wire_texts;
-using qcm::protocol::make_wire_text;
-using qcm::protocol::make_wire_box;
 using alloc::rc::Rc;
+using qcm::protocol::make_wire_box;
+using qcm::protocol::make_wire_text;
+using qcm::protocol::make_wire_texts;
 using rstd::async::AbortOnDropHandle;
 using rstd::async::coro;
 using rstd::async::mpsc::Receiver;
@@ -572,11 +572,11 @@ auto PlayerSession::queue_state() const -> wire::M_PlayerQueueMsg {
     message.f_exhausted        = radio_exhausted_;
     message.f_configuration    = protocol::encode_queue_configuration(radio_configuration_);
     if (radio_id_ > i64()) {
-        auto id                        = make_wire_box<p_qcm::p_msg::p_id::M_RadioQueueId>();
-        id->f_value                    = radio_id_;
-        message.f_radio_queue_id       = Some(rstd::move(id));
-        auto presentation              = make_wire_box<p_qcm::p_msg::p_model::M_QueuePresentation>();
-        presentation->f_description    = make_wire_text(radio_presentation_.description);
+        auto id                     = make_wire_box<p_qcm::p_msg::p_id::M_RadioQueueId>();
+        id->f_value                 = radio_id_;
+        message.f_radio_queue_id    = Some(rstd::move(id));
+        auto presentation           = make_wire_box<p_qcm::p_msg::p_model::M_QueuePresentation>();
+        presentation->f_description = make_wire_text(radio_presentation_.description);
         presentation->f_source_item_id = radio_presentation_.source_item_id.is_some()
                                              ? *radio_presentation_.source_item_id
                                              : i64();
@@ -741,7 +741,8 @@ auto PlayerSession::control(wire::M_PlayerControlReq request) -> coro<ProcessRes
         (void)rstd_co_try(queue_.clear(), ProcessError::internal(rstd::move(_e)));
         track_ = None();
         changed(true);
-        co_return co_await issue(ticket, ipc::Action::Source, 0, String::make(request.f_source.as_str()));
+        co_return co_await issue(
+            ticket, ipc::Action::Source, 0, String::make(request.f_source.as_str()));
     case Action::v_PLAYER_ACTION_SNAPSHOT: changed(true); co_return Ok(empty {});
     case Action::v_PLAYER_ACTION_UNSPECIFIED: break;
     }
@@ -783,8 +784,9 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
     case Action::v_PLAYER_QUEUE_ACTION_REPLACE:
         co_await close_radio();
         name_  = String::make(request.f_name.as_str());
-        change = rstd_co_try(queue_.replace(Vec<i64>::from(request.f_song_ids.as_slice()), request.f_index),
-                             ProcessError::internal(rstd::move(_e)));
+        change = rstd_co_try(
+            queue_.replace(Vec<i64>::from(request.f_song_ids.as_slice()), request.f_index),
+            ProcessError::internal(rstd::move(_e)));
         break;
     case Action::v_PLAYER_QUEUE_ACTION_APPEND: {
         auto first = i32(static_cast<int>(queue_.ids().len().to_primitive()));
@@ -847,8 +849,9 @@ auto PlayerSession::queue(wire::M_PlayerQueueReq request) -> coro<ProcessResult<
         if (request.f_radio_queue_id.is_none() || (*request.f_radio_queue_id)->f_value <= i64())
             co_return Err(ProcessError::internal("radio queue ID is required"_str));
         auto           queue_id = (*request.f_radio_queue_id)->f_value;
-        RadioOpenInput open { .queue_id      = queue_id,
-                              .configuration = protocol::decode_queue_configuration(request.f_configuration),
+        RadioOpenInput open { .queue_id = queue_id,
+                              .configuration =
+                                  protocol::decode_queue_configuration(request.f_configuration),
                               .reason = rstd_co_try(radio_open_reason(request.f_radio_reason)) };
         if (queue_id == radio_id_ && radio_session_.is_some())
             open.previous_session_id = String::make(radio_session_->id());

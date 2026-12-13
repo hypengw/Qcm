@@ -29,7 +29,7 @@ auto library_display_menu(LibraryDisplay display, ChangeLibraryDisplay change,
     using namespace vui;
     String     labels[] { l10n::browse::list(), l10n::browse::grid(), l10n::browse::card_grid() };
     const auto theme = mat::current_theme();
-    Vec<cx::Element>   modes;
+    Vec<cx::Element> modes;
     for (Index i {}; i < 3; ++i) {
         const auto mode = static_cast<LibraryLayout>(i);
         modes.push(

@@ -241,7 +241,7 @@ public:
 
     auto library_scope() const -> StoreVector<i64> {
         StoreVector<i64> scope { store_allocator() };
-        auto seen = StoreSet<i64>::make_in(store_allocator());
+        auto             seen = StoreSet<i64>::make_in(store_allocator());
         for (const auto& provider : providers_.as_slice())
             for (const auto& library : provider.row.libraries.as_slice())
                 if (library_active(library.id) && seen.insert(library.id))
@@ -265,9 +265,9 @@ public:
         if (serial.is_err()) {
             auto detail = rstd::move(serial).unwrap_err();
             provider->request_error =
-                detail.is_empty() ? ProviderSyncIssue {}
-                                  : ProviderSyncIssue { Issue::RequestFailed,
-                                                        store_text(detail.as_str()) };
+                detail.is_empty()
+                    ? ProviderSyncIssue {}
+                    : ProviderSyncIssue { Issue::RequestFailed, store_text(detail.as_str()) };
         } else if (*serial == i32() || pending_.contains_key(*serial)) {
             provider->request_error = { Issue::RequestFailed,
                                         store_text("Invalid sync request serial"_str) };

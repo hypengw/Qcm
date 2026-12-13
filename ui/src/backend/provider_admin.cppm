@@ -104,8 +104,8 @@ enum class ProviderAuthOutcome
 };
 
 struct ProviderAuthResult {
-    ProviderAuthOutcome                         outcome;
-    String                                      message, name, avatar_url;
+    ProviderAuthOutcome                           outcome;
+    String                                        message, name, avatar_url;
     rstd::collections::BTreeMap<String, SmallStr> field_errors;
 };
 

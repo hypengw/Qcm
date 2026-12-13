@@ -74,7 +74,7 @@ using Messages     = l10n::browse::Messages;
 using MessageLabel = String (Messages::*)() const;
 
 struct CategoryItem {
-    Category category;
+    Category     category;
     MessageLabel label;
 };
 constexpr CategoryItem categories[] {
@@ -85,7 +85,7 @@ constexpr CategoryItem categories[] {
 };
 
 struct OrderItem {
-    OrderField field;
+    OrderField   field;
     MessageLabel label;
 };
 constexpr OrderItem album_order[] {
@@ -121,7 +121,7 @@ auto order_label(Category category, OrderField field) -> MessageLabel {
 }
 
 struct LibraryTool {
-    ref<str> key;
+    ref<str>         key;
     MessageLabel     label;
     mat::VectorIcon  icon;
     mat::ClickAction click;
@@ -220,10 +220,10 @@ auto category_tab(ref<str> text, Index index, bool selected, mat::ClickAction ac
     style.content_padding          = { 4, 0, 4, 0 };
 
     const auto role = selected ? mat::TypographyRole::TitleMedium : mat::TypographyRole::LabelLarge;
-    auto       format = theme.typography.get(role).format();
-    format.max_lines  = 1;
-    format.overflow   = TextOverflow::Ellipsis;
-    auto tab          = mat::button({
+    auto       format             = theme.typography.get(role).format();
+    format.max_lines              = 1;
+    format.overflow               = TextOverflow::Ellipsis;
+    auto tab                      = mat::button({
         .label        = String::make(text),
         .on_click     = activate,
         .variant      = mat::ButtonVariant::Text,
@@ -341,10 +341,10 @@ auto remember_library_menus() -> LibraryMenus {
 [[vui::compose]]
 auto order_chip(Category category, LibraryOrder order, const LibraryMenus& menus, Scalar width)
     -> cx::Element {
-    const auto theme          = mat::current_theme();
-    const auto field          = order_label(category, order.field);
-    const auto arrow          = direction_icon(order.ascending);
-    auto       chip_colors    = mat::chip_colors(theme, mat::ChipVariant::Assist);
+    const auto theme         = mat::current_theme();
+    const auto field         = order_label(category, order.field);
+    const auto arrow         = direction_icon(order.ascending);
+    auto       chip_colors   = mat::chip_colors(theme, mat::ChipVariant::Assist);
     chip_colors.normal.label = chip_colors.normal.trailing = theme.colors.on_surface_variant;
     chip_colors.normal.outline                             = Color { 0, 0, 0, 0 };
     auto chip                                              = mat::assist_chip({
@@ -484,7 +484,7 @@ auto order_menu(Category category, LibraryOrder order, SetOrder change, PopupSta
     -> cx::Element {
     const auto       messages = l10n::browse::messages();
     const auto       fields   = order_items(category);
-    const auto       count  = Index(fields.len().to_primitive());
+    const auto       count    = Index(fields.len().to_primitive());
     Vec<cx::Element> items;
     for (Index index {}; index < count; ++index) {
         const auto& item      = fields[usize(index)];
@@ -662,48 +662,44 @@ auto library_rows(const LiveLibraryPageArgs& args, BrowseRows rows, AlbumLibrary
     const auto& actions  = args.actions;
     const auto& focus    = args.focus;
     const auto& retry    = args.retry;
-    const auto len = rows ? rows->len() : usize {};
+    const auto  len      = rows ? rows->len() : usize {};
     cx::require(len <= usize(~Index {}), "Too many library items"_str);
-    const auto      count = Index(len.to_primitive());
-    const bool      grid  = display.layout != LibraryLayout::List;
+    const auto count         = Index(len.to_primitive());
+    const bool grid          = display.layout != LibraryLayout::List;
     const auto viewport_node = cx::node();
-    auto            content =
-        cx::remember_lazy_content(
-            { cx::by_identity(rows),
-              activate,
-              display.layout,
-              cx::by_identity(actions),
-              cx::by_identity(focus),
-              status,
-              retry },
-            [&](cx::LazyListScope& list) {
-                if (count)
-                    list.items(
-                        rows,
-                        { .key = browse_row_key,
-                          .content_type =
-                              [grid](const BrowseEntry&) {
-                                  return cx::Key { grid ? "media-card"_str : "media-row"_str };
-                              } },
-                        [rows, count, activate, layout = display.layout, actions, focus, grid](
-                            Index index, const BrowseEntry& entry) {
-                            auto item = library_row(rows, index, count, activate, layout, actions);
-                            if (focus)
-                                return focus->attach(entry.key.kind,
-                                                     entry.key.id.as_str(),
-                                                     0,
-                                                     rstd::move(item),
-                                                     grid);
-                            return item;
-                        });
-                if (status != AlbumLibraryFooter::None)
-                    list.item({ .key          = Some(cx::Key { Serial(0) }),
-                                .content_type = Some(cx::Key { "library-append"_str }),
-                                .span         = 0 },
-                              [status, retry]() -> cx::Element {
-                                  return append_status(status, retry);
-                              });
-            });
+    auto       content       = cx::remember_lazy_content(
+        { cx::by_identity(rows),
+          activate,
+          display.layout,
+          cx::by_identity(actions),
+          cx::by_identity(focus),
+          status,
+          retry },
+        [&](cx::LazyListScope& list) {
+            if (count)
+                list.items(
+                    rows,
+                    { .key = browse_row_key,
+                      .content_type =
+                          [grid](const BrowseEntry&) {
+                              return cx::Key { grid ? "media-card"_str : "media-row"_str };
+                          } },
+                    [rows, count, activate, layout = display.layout, actions, focus, grid](
+                        Index index, const BrowseEntry& entry) {
+                        auto item = library_row(rows, index, count, activate, layout, actions);
+                        if (focus)
+                            return focus->attach(
+                                entry.key.kind, entry.key.id.as_str(), 0, rstd::move(item), grid);
+                        return item;
+                    });
+            if (status != AlbumLibraryFooter::None)
+                list.item({ .key          = Some(cx::Key { Serial(0) }),
+                            .content_type = Some(cx::Key { "library-append"_str }),
+                            .span         = 0 },
+                          [status, retry]() -> cx::Element {
+                              return append_status(status, retry);
+                          });
+        });
     auto viewport =
         cx::lazy_vertical_grid(grid ? cx::GridCells::adaptive(140) : cx::GridCells::fixed(1),
                                { .state           = args.scroll,

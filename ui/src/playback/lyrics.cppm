@@ -35,9 +35,9 @@ struct LyricsError {
 };
 
 struct LyricsFeedback {
-    bool                         loading {};
-    Rc<const LyricsError>        error;
-    cx::OptionalAction<void()>   retry;
+    bool                       loading {};
+    Rc<const LyricsError>      error;
+    cx::OptionalAction<void()> retry;
 };
 
 [[vui::compose]]

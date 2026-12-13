@@ -175,7 +175,7 @@ auto collect_resource_body(Option<Arc<ResourceBodyControl>> owner) -> coro<Resul
 
 struct ResourceBytesBody {
     Bytes bytes;
-    auto next() -> coro<Result<Option<Bytes>, Error>> {
+    auto  next() -> coro<Result<Option<Bytes>, Error>> {
         if (bytes.is_empty()) co_return Ok(None());
         co_return Ok(Some(rstd::exchange(bytes, Bytes {})));
     }
