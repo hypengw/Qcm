@@ -269,7 +269,7 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
                     }
                 },
             .options = { .show_default_icon = false },
-        });
+        }).align_x(Alignment::Stretch);
     }
 
     Vec<cx::Element> rows;
@@ -287,7 +287,7 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
                       })
                       .key(cx::Key { Serial(i) }));
     }
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap()).align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -362,9 +362,7 @@ auto qr_auth(AdminForm owner, AdminDispatch dispatch, bool enabled, bool editing
                                    StartQr,
                                    mat::ButtonVariant::Outlined,
                                    enabled);
-        if (editing)
-            button = rstd::move(button).style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-        rows.push(rstd::move(button));
+        rows.push(rstd::move(button).align_x(Alignment::Center));
         break;
     }
     case ProviderQrPhase::Loading:
@@ -403,8 +401,7 @@ auto qr_auth(AdminForm owner, AdminDispatch dispatch, bool enabled, bool editing
         break;
     }
     }
-    auto column = cx::column(rstd::move(rows));
-    return editing ? rstd::move(column).width(width).gap(12) : rstd::move(column).gap(8);
+    return cx::column(rstd::move(rows)).width(width).gap(editing ? 12 : 8);
 }
 
 auto field_label(const ProviderAdminFieldView& field) -> ref<str> {
@@ -732,9 +729,7 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                          enabled)
                 .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
     }
-    auto column = cx::column(rstd::move(rows));
-    return editing ? rstd::move(column).width(width).gap(12).align_x(Alignment::Center)
-                   : rstd::move(column).gap(12);
+    return cx::column(rstd::move(rows)).width(width).gap(12).align_x(Alignment::Center);
 }
 
 auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch dispatch)
