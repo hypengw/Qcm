@@ -35,7 +35,8 @@ struct Playback {
                a.queue.current_entry_id == b.queue.current_entry_id &&
                a.current.position.seconds == b.current.position.seconds &&
                a.current.volume.ratio == b.current.volume.ratio &&
-               a.current.order == b.current.order && a.current.playing == b.current.playing &&
+               a.current.mode == b.current.mode && a.current.shuffle == b.current.shuffle &&
+               a.current.playing == b.current.playing &&
                a.expanded == b.expanded && a.lyrics_open == b.lyrics_open &&
                a.queue_open == b.queue_open && a.radio.get() == b.radio.get();
     }

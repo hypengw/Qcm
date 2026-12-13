@@ -44,6 +44,7 @@ constexpr Icon play_icon { &PlaybackIcons::play, "\u25b6"_str },
     pause_icon { &PlaybackIcons::pause, "\u2161"_str },
     previous_icon { &PlaybackIcons::previous, "\u21e4"_str },
     next_icon { &PlaybackIcons::next, "\u21e5"_str },
+    shuffle_icon { &PlaybackIcons::shuffle, "\u2928"_str },
     queue_icon { &PlaybackIcons::queue, "\u2261"_str },
     collapse_icon { &PlaybackIcons::collapse, "\u2304"_str },
     note_icon { &PlaybackIcons::track, "\u266b"_str },
@@ -60,6 +61,8 @@ constexpr Scalar target               = 48;
 constexpr Scalar wide_play_width      = 64;
 constexpr Scalar bar_transport_height = 52;
 constexpr Scalar bar_transport_gap    = 4;
+constexpr Scalar control_gap          = 5;
+constexpr Scalar control_width        = 5 * target + 4 * control_gap;
 constexpr Scalar bar_volume_width     = 120;
 constexpr Scalar bar_seek_time_width  = 48;
 constexpr Scalar bar_seek_gap         = 6;
@@ -95,26 +98,15 @@ auto draw_icon(ButtonIcon icon, Scalar size, Color color) -> Element {
         .hit_self(false);
 }
 
+auto icon_slot(StableValue<ButtonIcon> icon) -> mat::ButtonSlot {
+    if (icon.value.source) return mat::button_icon_slot(icon.value.source());
+    return mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
+        return draw_icon(icon.value, scope.icon_size, scope.color);
+    } };
+}
+
 [[vui::compose]]
-auto icon_button(StableValue<ButtonIcon> icon, String label, bool enabled, mat::ClickAction click,
-                 bool filled = false, bool wide = false) -> Element {
-    const auto theme   = mat::current_theme();
-    const auto variant = filled ? mat::IconButtonVariant::Filled : mat::IconButtonVariant::Standard;
-    auto       style   = mat::icon_button_style(theme, variant);
-    if (wide) style.minimum_width = wide_play_width;
-    const auto source = icon.value.source;
-    auto       slot   = source ? mat::button_icon_slot(source())
-                               : mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
-                             return draw_icon(icon.value, scope.icon_size, scope.color);
-                         } };
-    auto       button = mat::icon_button({
-        .label    = label.clone(),
-        .on_click = rstd::move(click),
-        .enabled  = enabled,
-        .variant  = variant,
-        .style    = Some(style),
-        .content  = rstd::move(slot),
-    });
+auto icon_tooltip(Element button, String label, bool enabled) -> Element {
     return mat::tooltip_box({
         .anchor  = rstd::move(button),
         .options = { .enabled = enabled },
@@ -123,6 +115,24 @@ auto icon_button(StableValue<ButtonIcon> icon, String label, bool enabled, mat::
                 return mat::plain_tooltip({ .label = title.clone() });
             },
     });
+}
+
+[[vui::compose]]
+auto icon_button(StableValue<ButtonIcon> icon, String label, bool enabled, mat::ClickAction click,
+                 bool filled = false, bool wide = false) -> Element {
+    const auto theme   = mat::current_theme();
+    const auto variant = filled ? mat::IconButtonVariant::Filled : mat::IconButtonVariant::Standard;
+    auto       style   = mat::icon_button_style(theme, variant);
+    if (wide) style.minimum_width = wide_play_width;
+    auto button = mat::icon_button({
+        .label    = label.clone(),
+        .on_click = rstd::move(click),
+        .enabled  = enabled,
+        .variant  = variant,
+        .style    = Some(style),
+        .content  = icon_slot(icon),
+    });
+    return icon_tooltip(rstd::move(button), rstd::move(label), enabled);
 }
 
 [[vui::compose]]
@@ -239,30 +249,44 @@ auto play_button(const PlaybackState& snapshot, const PlaybackActions& actions,
 }
 
 [[vui::compose]]
-auto order_button(const PlaybackState& snapshot, const PlaybackActions& actions,
-                  const PlaybackIcons& icons) -> Element {
-    auto icon  = Icon { &PlaybackIcons::sequential, "\u2192"_str };
+auto shuffle_button(const PlaybackState& snapshot, const PlaybackActions& actions,
+                    const PlaybackIcons& icons) -> Element {
+    const bool enabled = snapshot.connected && snapshot.can_change_order && actions.control;
+    auto label = snapshot.random_playback ? l10n::playback::random_playback()
+                                          : l10n::playback::shuffle();
+    auto button = mat::icon_toggle_button({
+        .label   = label.clone(),
+        .checked = snapshot.shuffle,
+        .on_change =
+            [toggle = dispatch(actions, PlaybackControl::ToggleShuffle)](bool) {
+                toggle();
+            },
+        .enabled = enabled,
+        .content = icon_slot(shuffle_icon.resolve(icons)),
+    });
+    return icon_tooltip(rstd::move(button), rstd::move(label), enabled);
+}
+
+[[vui::compose]]
+auto mode_button(const PlaybackState& snapshot, const PlaybackActions& actions,
+                 const PlaybackIcons& icons) -> Element {
+    auto icon = Icon { &PlaybackIcons::sequential, "\u2192"_str };
     String label;
-    switch (snapshot.order) {
-    case PlaybackOrder::Sequential: label = l10n::playback::playback_order_sequential(); break;
-    case PlaybackOrder::RepeatQueue:
+    switch (snapshot.mode) {
+    case PlaybackMode::Sequential: label = l10n::playback::playback_mode_sequential(); break;
+    case PlaybackMode::RepeatQueue:
         icon  = { &PlaybackIcons::repeat_queue, "\u21bb"_str };
-        label = l10n::playback::playback_order_repeat_queue();
+        label = l10n::playback::playback_mode_repeat_queue();
         break;
-    case PlaybackOrder::RepeatTrack:
+    case PlaybackMode::RepeatTrack:
         icon  = { &PlaybackIcons::repeat_track, "1"_str };
-        label = l10n::playback::playback_order_repeat_track();
-        break;
-    case PlaybackOrder::Shuffle:
-        icon = { &PlaybackIcons::shuffle, "\u2928"_str };
-        label = snapshot.random_playback ? l10n::playback::playback_order_random()
-                                         : l10n::playback::playback_order_shuffle();
+        label = l10n::playback::playback_mode_repeat_track();
         break;
     }
     return icon_button(icon.resolve(icons),
                        rstd::move(label),
                        snapshot.connected && snapshot.can_change_order && actions.control,
-                       dispatch(actions, PlaybackControl::CycleOrder));
+                       dispatch(actions, PlaybackControl::CycleMode));
 }
 
 [[vui::compose]]
@@ -281,23 +305,22 @@ auto bar_control(Element content, Scalar width = target) -> Element {
 
 [[vui::compose]]
 auto transport(const PlaybackState& snapshot, const PlaybackActions& actions,
-               const PlaybackIcons& icons) -> Element {
+               const PlaybackIcons& icons, PlayButtonLayout layout) -> Element {
+    const bool wide = layout == PlayButtonLayout::Wide;
     return cx::Row {
-        bar_control(order_button(snapshot, actions, icons)),
+        bar_control(shuffle_button(snapshot, actions, icons)),
         bar_control(icon_button(previous_icon.resolve(icons),
                                 l10n::playback::previous(),
                                 snapshot.connected && snapshot.can_previous && actions.control,
                                 dispatch(actions, PlaybackControl::Previous))),
-        bar_control(play_button(snapshot, actions, icons, PlayButtonLayout::Wide), wide_play_width),
+        bar_control(play_button(snapshot, actions, icons, layout), wide ? wide_play_width : target),
         bar_control(icon_button(next_icon.resolve(icons),
                                 l10n::playback::next(),
                                 snapshot.connected && snapshot.can_next && actions.control,
                                 dispatch(actions, PlaybackControl::Next))),
-        bar_control(queue_button(actions, icons))
+        bar_control(mode_button(snapshot, actions, icons))
     }
-        .layout({ .height     = Some<Scalar>(bar_transport_height),
-                  .gap        = bar_transport_gap,
-                  .horizontal = Alignment::Stretch })
+        .gap(wide ? bar_transport_gap : control_gap)
         .linear_layout({ .arrangement = MainAxisArrangement::Center })
         .hit_self(false);
 }
@@ -1379,8 +1402,8 @@ auto play_bar_layout(const PlaybackViewOptions& options, const PlaybackBarAction
     const bool       show_favorite  = width >= 820 && options.favorite;
     const bool       show_more      = wide && media.more;
     const auto inner_width = max(Scalar(0), width - PlayBarLayout::leading_inset - trailing_inset);
-    const auto auxiliary_width =
-        wide ? bar_volume_width + (show_more ? target : 0) : min(inner_width, 2 * target);
+    const auto auxiliary_width = wide ? target + bar_volume_width + (show_more ? target : 0)
+                                      : min(inner_width, 2 * target);
     const auto gap        = min(section_gap, inner_width - auxiliary_width);
     const auto main_width = inner_width - auxiliary_width - (wide ? 2 : 1) * gap;
     const auto metadata_width =
@@ -1401,8 +1424,8 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
                         const PlaybackActions& actions, const PlaybackViewOptions& options,
                         const PlaybackBarActions& media, const PlayBarLayout& layout) -> Element {
     Vec<Element> auxiliary;
+    const auto button_width = layout.wide ? target : layout.auxiliary_width / 2;
     if (! layout.wide) {
-        const auto button_width = layout.auxiliary_width / 2;
         auxiliary.push(
             bar_control(play_button(snapshot,
                                     actions,
@@ -1412,9 +1435,10 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
                                     position),
                         button_width)
                 .key(vui::compose::Key { "bar-play"_str }));
-        auxiliary.push(bar_control(queue_button(actions, options.icons), button_width)
-                           .key(vui::compose::Key { "bar-queue"_str }));
-    } else {
+    }
+    auxiliary.push(bar_control(queue_button(actions, options.icons), button_width)
+                       .key(vui::compose::Key { "bar-queue"_str }));
+    if (layout.wide) {
         auxiliary.push(bar_control(volume_control(snapshot, actions, options.icons), bar_volume_width)
                            .key(vui::compose::Key { "bar-volume"_str }));
     }
@@ -1449,7 +1473,9 @@ auto mini_play_bar(PlaybackState snapshot, PlaybackPositionSource position, Play
                           .key(vui::compose::Key { "bar-metadata"_str }));
     if (layout.wide)
         sections.push(
-            cx::Column { transport(snapshot, actions, options.icons),
+            cx::Column { transport(snapshot, actions, options.icons, PlayButtonLayout::Wide)
+                             .height(bar_transport_height)
+                             .align_x(Alignment::Stretch),
                          seek_bar(snapshot, position, actions, layout.transport_width, true) }
                 .layout({ .width    = Some<Scalar>(layout.transport_width),
                           .height   = Some(bar_transport_height + target),
@@ -1577,31 +1603,6 @@ auto playing_header(const PlayingLayout& layout, const PlaybackActions& actions,
         .align_x(Alignment::Center);
 }
 
-constexpr Scalar control_gap   = 5;
-constexpr Scalar control_width = 5 * target + 4 * control_gap;
-
-[[vui::compose]]
-auto playback_buttons(const PlaybackState& snapshot, const PlaybackActions& actions,
-                      const PlaybackViewOptions& options) -> Element {
-    auto favorite = options.favorite
-                        ? options.favorite->compose(vui::compose::Key { "favorite"_str })
-                        : Element {};
-    return cx::Row { cx::Stack { rstd::move(favorite) }.width(target).height(target).hit_self(
-                         false),
-                     icon_button(previous_icon.resolve(options.icons),
-                                 l10n::playback::previous(),
-                                 snapshot.connected && snapshot.can_previous && actions.control,
-                                 dispatch(actions, PlaybackControl::Previous)),
-                     play_button(snapshot, actions, options.icons),
-                     icon_button(next_icon.resolve(options.icons),
-                                 l10n::playback::next(),
-                                 snapshot.connected && snapshot.can_next && actions.control,
-                                 dispatch(actions, PlaybackControl::Next)),
-                     order_button(snapshot, actions, options.icons) }
-        .gap(control_gap)
-        .align_x(Alignment::Center);
-}
-
 [[vui::compose]]
 auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot,
                       PlaybackPositionSource position, const PlaybackActions& actions,
@@ -1629,7 +1630,8 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
                             mat::TypographyRole::BodyMedium,
                             theme.colors.on_surface,
                             Alignment::Center));
-    detail.push(playback_buttons(snapshot, actions, options));
+    detail.push(transport(snapshot, actions, options.icons, PlayButtonLayout::Regular)
+                    .align_x(Alignment::Center));
     if (layout.content_width > 0) {
         const auto seek_width = min(layout.content_width, playback_detail::seek_row_width);
         detail.push(cx::Stack { seek_bar(snapshot, position, actions, seek_width) }
@@ -1638,7 +1640,10 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
                         .align_x(Alignment::Center)
                         .hit_self(false));
     }
-    auto detail_actions = elements({ queue_button(actions, options.icons) });
+    Vec<Element> detail_actions;
+    if (options.favorite)
+        detail_actions.push(options.favorite->compose(vui::compose::Key { "favorite"_str }));
+    detail_actions.push(queue_button(actions, options.icons));
     if (options.detail_actions)
         detail_actions.push(
             options.detail_actions->compose(vui::compose::Key { "track-actions"_str }));

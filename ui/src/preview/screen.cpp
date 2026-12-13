@@ -414,9 +414,11 @@ auto playback_actions(cx::State<preview::Playback> state, preview::LibraryData l
                     case PlaybackControl::Pause: value.current.playing = false; break;
                     case PlaybackControl::Previous: value.step(false); break;
                     case PlaybackControl::Next: value.step(true); break;
-                    case PlaybackControl::CycleOrder:
-                        value.current.order =
-                            PlaybackOrder((unsigned(value.current.order) + 1) % 4);
+                    case PlaybackControl::ToggleShuffle:
+                        value.current.shuffle = ! value.current.shuffle;
+                        break;
+                    case PlaybackControl::CycleMode:
+                        value.current.mode = next_playback_mode(value.current.mode);
                         break;
                     case PlaybackControl::ClearQueue: value.clear(); break;
                     case PlaybackControl::RestartRadio:

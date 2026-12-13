@@ -60,21 +60,29 @@ struct PlaybackTrack {
     i64               song_id {};
 };
 
-enum class PlaybackOrder
+enum class PlaybackMode
 {
     Sequential,
-    RepeatQueue,
     RepeatTrack,
-    Shuffle
+    RepeatQueue
 };
+
+constexpr auto next_playback_mode(PlaybackMode mode) -> PlaybackMode {
+    switch (mode) {
+    case PlaybackMode::Sequential: return PlaybackMode::RepeatTrack;
+    case PlaybackMode::RepeatTrack: return PlaybackMode::RepeatQueue;
+    case PlaybackMode::RepeatQueue: return PlaybackMode::Sequential;
+    }
+    rstd::unreachable();
+}
 
 struct PlaybackState {
     Rc<const PlaybackTrack> track;
     PlaybackTime            duration;
     VolumeLevel             volume;
     Serial                  source_epoch {};
-    PlaybackOrder           order { PlaybackOrder::Sequential };
-    bool                    random_playback {};
+    PlaybackMode            mode { PlaybackMode::Sequential };
+    bool                    shuffle {}, random_playback {};
     bool                    connected {}, playing {}, can_previous {}, can_next {}, seekable {};
     bool can_play_pause { true }, can_set_volume { true }, can_change_order { true };
     bool busy {};
@@ -84,7 +92,7 @@ struct PlaybackState {
 
     friend auto operator==(const PlaybackState& a, const PlaybackState& b) -> bool {
         return a.track.get() == b.track.get() && a.duration == b.duration && a.volume == b.volume &&
-               a.source_epoch == b.source_epoch && a.order == b.order &&
+               a.source_epoch == b.source_epoch && a.mode == b.mode && a.shuffle == b.shuffle &&
                a.random_playback == b.random_playback && a.connected == b.connected &&
                a.playing == b.playing && a.can_previous == b.can_previous &&
                a.can_next == b.can_next && a.seekable == b.seekable &&
@@ -173,7 +181,8 @@ enum class PlaybackControl
     Pause,
     Previous,
     Next,
-    CycleOrder,
+    ToggleShuffle,
+    CycleMode,
     ClearQueue,
     RestartRadio
 };

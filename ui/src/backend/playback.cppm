@@ -44,7 +44,8 @@ struct PlaybackQueueData {
     u64                                 revision, current_entry_id;
     StoreVector<PlaybackQueueEntryData> entries;
     SmallStr                            name;
-    PlaybackOrder                       order;
+    PlaybackMode                        mode;
+    bool                                shuffle;
     Option<usize>                       current_index;
     i64                                 radio_id;
     HomeRadioValues                     radio_values;
@@ -76,14 +77,22 @@ using LoopMode     = wire::E_PlayerLoopMode;
 
 constexpr i32 playing_state { 0 };
 
-auto playback_order(i32 loop_mode, bool shuffle) -> PlaybackOrder {
-    if (shuffle) return PlaybackOrder::Shuffle;
+auto playback_mode(i32 loop_mode) -> PlaybackMode {
     switch (static_cast<LoopMode>(loop_mode.to_primitive())) {
-    case LoopMode::v_PLAYER_LOOP_MODE_TRACK: return PlaybackOrder::RepeatTrack;
-    case LoopMode::v_PLAYER_LOOP_MODE_PLAYLIST: return PlaybackOrder::RepeatQueue;
+    case LoopMode::v_PLAYER_LOOP_MODE_TRACK: return PlaybackMode::RepeatTrack;
+    case LoopMode::v_PLAYER_LOOP_MODE_PLAYLIST: return PlaybackMode::RepeatQueue;
     case LoopMode::v_PLAYER_LOOP_MODE_NONE:
-    default: return PlaybackOrder::Sequential;
+    default: return PlaybackMode::Sequential;
     }
+}
+
+auto loop_mode(PlaybackMode mode) -> LoopMode {
+    switch (mode) {
+    case PlaybackMode::Sequential: return LoopMode::v_PLAYER_LOOP_MODE_NONE;
+    case PlaybackMode::RepeatTrack: return LoopMode::v_PLAYER_LOOP_MODE_TRACK;
+    case PlaybackMode::RepeatQueue: return LoopMode::v_PLAYER_LOOP_MODE_PLAYLIST;
+    }
+    rstd::unreachable();
 }
 
 auto artist_names(slice<SmallStr> artists) -> SmallStr {
@@ -224,7 +233,8 @@ auto accept_playback_queue(const wire::M_PlayerQueueMsg& queue)
         .current_entry_id = queue.f_current_entry_id,
         .entries          = rstd::move(entries),
         .name             = store_text(queue.f_name.as_str()),
-        .order            = playback_order(queue.f_loop_mode, queue.f_shuffle),
+        .mode             = playback_mode(queue.f_loop_mode),
+        .shuffle          = queue.f_shuffle,
         .current_index    = current,
         .radio_id         = radio_id,
         .radio_values     = radio_id > i64() ? project_home_radio_values(queue) : HomeRadioValues(),
@@ -265,7 +275,8 @@ auto project_playback(const PlaybackStateData* state, const PlaybackQueueData* q
     snapshot.can_set_volume     = snapshot.connected;
     snapshot.can_change_order   = online && has_queue_revision(queue);
     if (queue) {
-        snapshot.order           = queue->order;
+        snapshot.mode            = queue->mode;
+        snapshot.shuffle         = queue->shuffle;
         snapshot.random_playback = queue->random_mode;
         snapshot.can_previous    = snapshot.connected && queue->can_previous;
         snapshot.can_next        = snapshot.connected && queue->can_next;
@@ -448,23 +459,18 @@ auto queue_control(PlaybackControl control, const PlaybackQueueData* queue)
     if (control == PlaybackControl::ClearQueue && queue->can_remove && ! queue->is_radio() &&
         ! queue->entries.is_empty())
         return Some(queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_CLEAR, *queue));
-    if (control != PlaybackControl::CycleOrder) return None();
-
-    auto request = queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_LOOP, *queue);
-    auto mode    = LoopMode::v_PLAYER_LOOP_MODE_NONE;
-    bool shuffle {};
-    switch (queue->order) {
-    case PlaybackOrder::Sequential: mode = LoopMode::v_PLAYER_LOOP_MODE_TRACK; break;
-    case PlaybackOrder::RepeatTrack: mode = LoopMode::v_PLAYER_LOOP_MODE_PLAYLIST; break;
-    case PlaybackOrder::RepeatQueue:
-        mode    = LoopMode::v_PLAYER_LOOP_MODE_PLAYLIST;
-        shuffle = true;
-        break;
-    case PlaybackOrder::Shuffle: break;
+    if (control == PlaybackControl::ToggleShuffle) {
+        auto request      = queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_SHUFFLE, *queue);
+        request.f_shuffle = Some(! queue->shuffle);
+        return Some(rstd::move(request));
     }
-    request.f_loop_mode = i32(static_cast<int>(mode));
-    request.f_shuffle   = Some(shuffle);
-    return Some(rstd::move(request));
+    if (control == PlaybackControl::CycleMode) {
+        auto request        = queue_request(QueueAction::v_PLAYER_QUEUE_ACTION_LOOP, *queue);
+        const auto mode     = next_playback_mode(queue->mode);
+        request.f_loop_mode = i32(static_cast<int>(loop_mode(mode)));
+        return Some(rstd::move(request));
+    }
+    return None();
 }
 
 auto queue_select(QueueEntryId entry, const PlaybackQueueData* queue)

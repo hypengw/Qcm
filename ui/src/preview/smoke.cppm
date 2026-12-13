@@ -231,7 +231,7 @@ class Smoke {
     }
 
 public:
-    auto complete() const -> bool { return step_ == provider_focus_steps + album_scroll_steps + 246; }
+    auto complete() const -> bool { return step_ == provider_focus_steps + album_scroll_steps + 248; }
     auto current() const -> unsigned { return step_; }
 
     auto inspect(vui::host::Application& app, const vui::UiFrame& frame,
@@ -833,21 +833,34 @@ public:
             case 233: return activate("Back from settings"_str);
             case 234:
                 return has(snapshot, "Light theme"_str) &&
-                       activate("Playback order: Sequential"_str);
-            case 235: return activate("Playback order: Repeat queue"_str);
-            case 236: return activate("Playback order: Repeat track"_str);
-            case 237: return has(snapshot, "Playback order: Random"_str);
-            case 238: return escape();
-            case 239: return ! has_disc(1_i64) && app.resize(360, 420).is_ok();
-            case 240: return width < 400 && activate("Settings"_str);
-            case 241:
-                return dialog_at(snapshot, "Settings"_str, width, width) && activate("Audio"_str);
-            case 242: return activate("Streaming quality"_str);
+                       activate("Playback mode: Sequential"_str);
+            case 235:
+                return has(snapshot, "Playback mode: Repeat track"_str) &&
+                       activate("Random playback"_str);
+            case 236:
+                return marked(snapshot, "Random playback"_str, "checked"_str) &&
+                       activate("Playback mode: Repeat track"_str);
+            case 237:
+                return marked(snapshot, "Random playback"_str, "checked"_str) &&
+                       has(snapshot, "Playback mode: Repeat queue"_str) &&
+                       activate("Random playback"_str);
+            case 238:
+                return has(snapshot, "Random playback"_str) &&
+                       ! marked(snapshot, "Random playback"_str, "checked"_str) &&
+                       activate("Playback mode: Repeat queue"_str);
+            case 239:
+                return has(snapshot, "Playback mode: Sequential"_str) && has(snapshot, "Queue"_str);
+            case 240: return escape();
+            case 241: return ! has_disc(1_i64) && app.resize(360, 420).is_ok();
+            case 242: return width < 400 && activate("Settings"_str);
             case 243:
-                return marked(snapshot, "Lossless"_str, "selected"_str) && activate("Standard"_str);
-            case 244:
-                return has_value(snapshot, "Streaming quality"_str, "Standard"_str) && escape();
+                return dialog_at(snapshot, "Settings"_str, width, width) && activate("Audio"_str);
+            case 244: return activate("Streaming quality"_str);
             case 245:
+                return marked(snapshot, "Lossless"_str, "selected"_str) && activate("Standard"_str);
+            case 246:
+                return has_value(snapshot, "Streaming quality"_str, "Standard"_str) && escape();
+            case 247:
                 return has(snapshot, "Provider Manage"_str) && ! has(snapshot, "Lossless"_str);
             default: return true;
             }
