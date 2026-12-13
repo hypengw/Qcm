@@ -940,6 +940,6 @@ auto live_home_page(LiveHomePageArgs args) -> cx::Element {
                     .width(layout.width)
                     .height(viewport.height)
                     .reference(scroll);
-    return page_scrollbar(rstd::move(list), scroll, true);
+    return page_scrollbar(rstd::move(list), scroll);
 }
 } // namespace qcm::vui_ui
