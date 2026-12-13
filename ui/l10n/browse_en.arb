@@ -1,8 +1,5 @@
 {
   "@@locale": "en",
-  "play": "Play",
-  "play_title": "Play {title}",
-  "@play_title": { "placeholders": { "title": { "type": "String" } } },
   "previous_items": "Previous items",
   "next_items": "Next items",
   "no_home_media": "No recommendations or recent media",

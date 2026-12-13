@@ -28,8 +28,8 @@ struct HomeCard {
     SmallStr         key, title, detail, badge;
     Option<MediaKey> target, cover;
     i64              radio_id {};
-    HomeCardAction   primary {}, play {};
-    bool             radio_style {}, dynamic_cover {};
+    HomeCardAction   primary {};
+    bool             dynamic_cover {};
     BrowseCounts     counts {};
 };
 

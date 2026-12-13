@@ -313,7 +313,7 @@ public:
             };
             const auto open_home_album = [&] {
                 if (activate("Night Bus"_str)) return true;
-                if (has(snapshot, "Play Night Bus"_str)) (void)scroll_to(session, snapshot, 1);
+                (void)scroll_to(session, snapshot, 1);
                 return false;
             };
             const auto flow_step = step_ - provider_focus_steps;
@@ -451,9 +451,10 @@ public:
             case 47: return activate("Back"_str);
             case 48:
                 return focused(snapshot, "Late Night Drive"_str) &&
-                       activate("Play Late Night Drive"_str);
-            case 49: return activate("Open now playing"_str);
-            case 50: return has(snapshot, "First Light"_str) && escape();
+                       ! has(snapshot, "Play Late Night Drive"_str) &&
+                       activate("Late Night Drive"_str);
+            case 49: return activate("First Light"_str);
+            case 50: return has(snapshot, "Pause"_str) && activate("Back"_str);
             case 51: return open_home_album();
             case 52: return has_disc(1_i64) && escape();
             case 53: return focused(snapshot, "Night Bus"_str) && activate("Library"_str);
@@ -565,12 +566,14 @@ public:
                        activate("Restart radio"_str);
             case 103: return marked(snapshot, "Northbound"_str, "Current track"_str) && escape();
             case 104: return has(snapshot, "Radio"_str) && scroll_to(session, snapshot, 0);
-            case 105: return activate("Play Late Night Drive"_str);
-            case 106: return activate("Queue"_str);
-            case 107:
-                return has(snapshot, "Clear queue"_str) && ! has(snapshot, "Restart radio"_str);
-            case 108: return has(snapshot, "Remove First Light from queue"_str);
-            case 109: return activate("Distant Radio"_str);
+            case 105: return activate("Late Night Drive"_str);
+            case 106: return activate("First Light"_str);
+            case 107: return activate("Back"_str);
+            case 108: return activate("Queue"_str);
+            case 109:
+                return has(snapshot, "Clear queue"_str) && ! has(snapshot, "Restart radio"_str) &&
+                       has(snapshot, "Remove First Light from queue"_str) &&
+                       activate("Distant Radio"_str);
             case 110: return marked(snapshot, "Distant Radio"_str, "Current track"_str) && escape();
             case 111: return activate("Open now playing"_str);
             case 112: return has(snapshot, "No lyrics available"_str);

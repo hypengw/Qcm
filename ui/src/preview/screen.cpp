@@ -1082,13 +1082,9 @@ auto preview_playback_options(PreviewLayout area, const preview::Playback& playb
     return play_options;
 }
 
-struct BrowseActions {
-    ActivateMedia play, activate;
-};
-
 [[vui::compose]]
-auto remember_browse_actions(const PreviewState& state, const PreviewSnapshot& snapshot)
-    -> BrowseActions {
+auto remember_browse_action(const PreviewState& state, const PreviewSnapshot& snapshot)
+    -> ActivateMedia {
     const auto& library = state.library;
     const auto& player  = state.player;
     const auto& route   = snapshot.route;
@@ -1127,20 +1123,20 @@ auto remember_browse_actions(const PreviewState& state, const PreviewSnapshot& s
                         return value;
                     });
                 };
-            return BrowseActions { play, activate };
+            return activate;
         });
 }
 
 [[vui::compose]]
 auto browse_page(const PreviewState& state, const PreviewSnapshot& snapshot, vui::Size viewport,
                  CollectionData collection, MediaActionsHandle media) -> cx::Element {
-    const auto& route           = snapshot.route;
-    const auto* active          = route.active();
-    const auto& playback        = snapshot.playback;
-    const auto& library         = state.library;
-    const auto& player          = state.player;
-    const auto [play, activate] = remember_browse_actions(state, snapshot);
-    const auto media_focus      = cx::remember({ cx::by_identity(route.returned) }, [&] {
+    const auto& route       = snapshot.route;
+    const auto* active      = route.active();
+    const auto& playback    = snapshot.playback;
+    const auto& library     = state.library;
+    const auto& player      = state.player;
+    const auto  activate    = remember_browse_action(state, snapshot);
+    const auto  media_focus = cx::remember({ cx::by_identity(route.returned) }, [&] {
         if (! route.returned) return MediaFocusTarget {};
         return rstd::rc::make_rc<MediaFocus>(MediaFocus { *route.returned, state.focus->media })
             .to_const();
@@ -1178,7 +1174,6 @@ auto browse_page(const PreviewState& state, const PreviewSnapshot& snapshot, vui
     return home_page({
         .home     = library->home,
         .open     = activate,
-        .play     = play,
         .viewport = viewport,
         .scroll   = state.home_scroll,
         .focus    = media_focus,

@@ -12,7 +12,6 @@ export namespace qcm::vui_ui
 struct HomePageArgs {
     HomeData         home;
     ActivateMedia    open;
-    ActivateMedia    play;
     vui::Size        viewport;
     cx::LazyState    scroll;
     MediaFocusTarget focus;
@@ -34,7 +33,6 @@ struct LiveHomePageArgs {
     HomeData                                home;
     rstd::rc::Rc<const HomeRecommendations> feed;
     ActivateMedia                           open;
-    ActivateMedia                           play;
     ActivateHomeCard                        activate;
     vui::Size                               viewport;
     HomeViewport*                           scrolling;

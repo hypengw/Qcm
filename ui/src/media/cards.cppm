@@ -87,7 +87,8 @@ struct PlayScrim {
     }
 };
 
-auto bind_hover(cx::CommittedContext& context, const cx::NodeRef& node, cx::State<bool> hover)
+template<class F>
+auto bind_hover(cx::CommittedContext& context, const cx::NodeRef& node, F changed)
     -> cx::ComposeResult<cx::EffectLease> {
     auto id = context.resolve(node);
     if (! id) return Err(id.unwrap_err());
@@ -95,9 +96,9 @@ auto bind_hover(cx::CommittedContext& context, const cx::NodeRef& node, cx::Stat
     auto  binding = session.document().bindings().make();
     for (const auto type : { EventType::PointerEnter, EventType::PointerLeave }) {
         auto result = session.input().on(
-            *id, type, binding.guard(), [hover](EventContext&, const RoutedEvent& event) {
+            *id, type, binding.guard(), [changed](EventContext& input, const RoutedEvent& event) {
                 if (event.input.pointer_kind != PointerKind::Touch)
-                    (void)hover.set(event.input.type == EventType::PointerEnter);
+                    changed(input, event.input.type == EventType::PointerEnter);
             });
         if (! result) {
             auto error  = cx::ComposeError(cx::ComposeStage::Effect);
@@ -213,6 +214,35 @@ auto play_overlay(cx::Element content, cx::Element idle, Scalar side, bool alway
 }
 } // namespace
 
+export [[vui::compose]]
+auto card_hover_artwork(cx::Element artwork, cx::NodeRef card, Scalar side, Scalar radius)
+    -> cx::Element {
+    const auto image = cx::node();
+    cx::effect({ card, side }, [card, image, side](cx::CommittedContext& context) {
+        return bind_hover(context, card, [image, side](EventContext& input, bool hovered) {
+            const auto id = image.id();
+            if (! id) return;
+            Transform transform {};
+            if (hovered) {
+                constexpr Scalar scale = 1.04;
+                const auto       inset = side * (scale - 1) / 2;
+                transform = { .a = scale, .d = scale, .tx = -inset, .ty = -1.5 * inset };
+            }
+            (void)input.document().animate_transform(
+                *id,
+                transform,
+                { 180'000'000, AnimationEasing::EaseInOut, AnimationEndPolicy::CommitFinal });
+        });
+    });
+    return cx::Stack { cx::Stack { rstd::move(artwork) }.reference(image) }.style(
+        NodeStyleBuilder {}
+            .width(side)
+            .height(side)
+            .clip({ true, { 0, 0, side, side }, radius })
+            .hit_test_visible(false)
+            .build());
+}
+
 export auto media_grid_caption(ref<str> title, ref<str> subtitle, Scalar side,
                                const mat::Theme& theme) -> cx::Element {
     constexpr Scalar inset  = 12;
@@ -259,7 +289,9 @@ auto card_play_overlay(cx::Element card, Scalar side, ref<str> title,
     const bool watch    = can_play && ! always;
     if (watch) {
         cx::effect({}, [target, hover](cx::CommittedContext& context) {
-            return bind_hover(context, target, hover);
+            return bind_hover(context, target, [hover](EventContext&, bool hovered) {
+                (void)hover.set(hovered);
+            });
         });
     }
     auto layers = cx::elements({});

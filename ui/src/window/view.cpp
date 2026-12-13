@@ -749,9 +749,6 @@ auto home_tab(const PageTarget& page, WindowHomeViewport* home, ActivateMedia op
         .home      = page.snapshot->home,
         .feed      = feed,
         .open      = rstd::move(open),
-        .play      = cx::remember_action([store](MediaActivation item) {
-            store->play_home_media(item.key);
-        }),
         .activate  = cx::remember_action([store](HomeCardActivation choice) {
             if (choice.action == HomeCardAction::Radio)
                 store->play_home_radio(choice.radio_id);

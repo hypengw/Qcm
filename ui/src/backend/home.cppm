@@ -106,14 +106,11 @@ void project_card_media(HomeCard& card, MediaKind kind, const auto& item) {
 }
 
 auto project_card(const model::M_ForYouCard& source, BackendHomeProvider& provider) -> HomeCard {
-    using Style     = model::E_CardStyle;
     using CoverKind = model::E_CardCoverKind;
     HomeCard card { .key           = store_format("{}:{}", provider.id, source.f_entry_key.as_str()),
                     .title         = store_text(source.f_title.as_str()),
                     .badge         = store_text(source.f_badge.as_str()),
                     .primary       = card_action(source.f_primary_action),
-                    .play          = card_action(source.f_play_action),
-                    .radio_style   = source.f_style == i32(int(Style::v_CARD_STYLE_RADIO)),
                     .dynamic_cover = source.f_cover_kind ==
                                      i32(int(CoverKind::v_CARD_COVER_KIND_RADIO_CURRENT)) };
     if (source.f_cover) card.cover = cover_key(**source.f_cover);

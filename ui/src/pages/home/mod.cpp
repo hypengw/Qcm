@@ -26,6 +26,7 @@ namespace
 {
 using namespace vui;
 
+constexpr Scalar cover_radius   = 8;
 constexpr Scalar heading_height = 48;
 constexpr Scalar heading_gap    = 8;
 constexpr Scalar caption_height = 100;
@@ -58,7 +59,7 @@ auto cover_placeholder(MediaKind kind, Scalar side, const mat::Theme& theme) -> 
         .style(NodeStyleBuilder {}
                    .width(side)
                    .height(side)
-                   .radius(8)
+                   .radius(cover_radius)
                    .background(theme.colors.surface_container_highest)
                    .hit_test_visible(false)
                    .build());
@@ -72,72 +73,51 @@ auto media_click(const MediaActivation& target, ActivateMedia activate) -> mat::
 
 [[vui::compose]]
 auto home_card(BrowseRows rows, Index index, unsigned section, Scalar side, ActivateMedia open,
-               ActivateMedia play, MediaFocusTarget focus) -> cx::Element {
-    const auto& entry = (*rows.get())[usize(index)];
+               MediaFocusTarget focus) -> cx::Element {
+    const auto&           entry = (*rows.get())[usize(index)];
     const MediaActivation origin { .key = entry.key, .section = section };
-    const auto  theme = mat::current_theme();
-    auto        title = cx::with_semantics(
+    const auto            theme = mat::current_theme();
+    auto                  title = cx::with_semantics(
         media_label(
             entry.title.as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
         { .role = SemanticsRole::Text, .label = String::make(entry.title.as_str()) });
-    const auto subtitle               = browse_subtitle(entry);
-    auto       caption                = cx::Column { rstd::move(title),
-                                                     media_label(subtitle.as_str(),
-                                                                 theme,
-                                                                 mat::TypographyRole::BodySmall,
-                                                                 theme.colors.on_surface_variant) }
-                                            .align_x(Alignment::Stretch)
-                                            .height(caption_height)
-                                            .padding(12)
-                                            .gap(4)
-                                            .hit_self(false);
-    auto appearance             = mat::card_style(theme);
-    appearance.shape            = mat::ShapeSpec::rounded(8);
+    const auto subtitle         = browse_subtitle(entry);
+    auto       caption          = cx::Column { rstd::move(title),
+                                               media_label(subtitle.as_str(),
+                                                           theme,
+                                                           mat::TypographyRole::BodySmall,
+                                                           theme.colors.on_surface_variant) }
+                                      .align_x(Alignment::Stretch)
+                                      .height(caption_height)
+                                      .padding(12)
+                                      .gap(4)
+                                      .hit_self(false);
+    const auto target           = cx::node();
+    auto       appearance       = mat::card_style(theme);
+    appearance.shape            = mat::ShapeSpec::rounded(cover_radius);
     appearance.colors.container = Color { 0, 0, 0, 0 };
-    auto card                   = mat::card({
-        .on_click = media_click(origin, open),
-        .style    = Some(appearance),
-        .content =
-            [key = entry.key, side, theme, caption = rstd::move(caption)] {
-                return cx::Column { cover_art(key, side, cover_placeholder(key.kind, side, theme)),
-                                    caption }
-                    .align_x(Alignment::Stretch)
-                    .hit_self(false);
-            },
-    });
+    auto card =
+        mat::card(
+            {
+                .on_click = media_click(origin, open),
+                .style    = Some(appearance),
+                .content =
+                    [key = entry.key, side, theme, target, caption = rstd::move(caption)] {
+                        auto artwork =
+                            cover_art(key, side, cover_placeholder(key.kind, side, theme), 0);
+                        return cx::Column { card_hover_artwork(
+                                                rstd::move(artwork), target, side, cover_radius),
+                                            caption }
+                            .width(side)
+                            .hit_self(false);
+                    },
+            })
+            .reference(target);
     if (focus)
         card =
             focus->attach(entry.key.kind, entry.key.id.as_str(), section, rstd::move(card), true);
 
-    // Play is a sibling of the clickable card, not part of its hit or focus target.
-    auto play_button = mat::icon_button({
-        .label    = l10n::browse::play_title(entry.title.as_str()),
-        .on_click = media_click(origin, play),
-        .variant  = mat::IconButtonVariant::FilledTonal,
-        .content  = mat::button_icon_slot(icons::play_arrow()),
-    });
-    auto play_overlay =
-        cx::Stack {
-            mat::tooltip_box({
-                                 .anchor = rstd::move(play_button),
-                                 .content =
-                                     [] {
-                                         return mat::plain_tooltip(
-                                             { .label = l10n::browse::play() });
-                                     },
-                             })
-                .style(
-                    NodeStyleBuilder {}.horizontal(Alignment::End).vertical(Alignment::End).build())
-        }
-            .width(side)
-            .height(side)
-            .padding(4)
-            .hit_self(false);
-
-    return cx::Stack { rstd::move(card), rstd::move(play_overlay) }
-        .width(side)
-        .height(side + caption_height)
-        .hit_self(false);
+    return card;
 }
 
 auto row_count(const BrowseRows& rows) -> Index {
@@ -212,13 +192,13 @@ auto shelf_heading(const String& title, Scalar inner, cx::LazyState scroll, Inde
 
 [[vui::compose]]
 auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx::LazyState scroll,
-                ActivateMedia open, ActivateMedia play, MediaFocusTarget focus) -> cx::Element {
+                ActivateMedia open, MediaFocusTarget focus) -> cx::Element {
     const auto& shelf   = (*home.get())[shelf_index];
     const auto  count   = row_count(shelf.rows);
     auto        title   = home_shelf_title(shelf);
     auto        heading = shelf_heading(title, width - 16, scroll, count, true, 4);
     auto        content = cx::remember_lazy_content(
-        { cx::by_identity(shelf.rows), shelf.id, side, open, play, cx::by_identity(focus) },
+        { cx::by_identity(shelf.rows), shelf.id, side, open, cx::by_identity(focus) },
         [&](cx::LazyListScope& list) {
             if (! count) return;
             list.items(shelf.rows,
@@ -227,9 +207,9 @@ auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx:
                              [](const BrowseEntry&) {
                                  return cx::Key { "home-card"_str };
                              } },
-                       [rows = shelf.rows, section = shelf.id, side, open, play, focus](
+                       [rows = shelf.rows, section = shelf.id, side, open, focus](
                            Index index, const BrowseEntry&) {
-                           return home_card(rows, index, section, side, open, play, focus);
+                           return home_card(rows, index, section, side, open, focus);
                        });
         });
     auto row = cx::lazy_row({ .state            = scroll,
@@ -275,7 +255,7 @@ auto remember_home_shelves(const HomeData& home, const MediaFocusTarget& focus) 
 
 [[vui::compose]]
 auto home_page(HomePageArgs args) -> cx::Element {
-    auto& [home, open, play, viewport, scroll, focus, radio, activate_radio, show_radio] = args;
+    auto& [home, open, viewport, scroll, focus, radio, activate_radio, show_radio] = args;
     if (viewport.width <= 0 || viewport.height <= 0) return {};
 
     const auto width     = viewport.width;
@@ -290,7 +270,6 @@ auto home_page(HomePageArgs args) -> cx::Element {
         { cx::by_identity(home),
           width,
           open,
-          play,
           cx::by_identity(focus),
           show_radio,
           radio.active,
@@ -303,9 +282,9 @@ auto home_page(HomePageArgs args) -> cx::Element {
                         .key          = Some(cx::Key { Serial((*home)[shelf.index].id) }),
                         .content_type = Some(cx::Key { "home-shelf"_str }),
                     },
-                    [home, shelf, width, side, open, play, focus] {
+                    [home, shelf, width, side, open, focus] {
                         return home_shelf(
-                            home, shelf.index, width, side, shelf.scroll, open, play, focus);
+                            home, shelf.index, width, side, shelf.scroll, open, focus);
                     });
             }
             if (! show_radio) return;
@@ -341,7 +320,6 @@ auto home_page(HomePageArgs args) -> cx::Element {
 
 namespace
 {
-constexpr Scalar   cover_radius              = 8;
 constexpr unsigned recently_added_section    = 1;
 constexpr unsigned last_played_section       = 2;
 constexpr unsigned recommended_mixes_section = 3;
@@ -351,10 +329,10 @@ constexpr unsigned home_radio_section        = 5;
 struct LiveHomeCard {
     SmallStr                   title, detail, badge;
     Option<MediaKey>           cover;
-    cx::OptionalAction<void()> primary, play;
+    cx::OptionalAction<void()> primary;
     Option<MediaActivation>    origin;
     MediaKind                  placeholder_kind { MediaKind::Song };
-    bool                       small_play {}, radio_artwork {}, pending {};
+    bool                       radio_artwork {}, pending {};
 
     auto clone() const -> LiveHomeCard {
         return { .title            = title.clone(),
@@ -362,10 +340,8 @@ struct LiveHomeCard {
                  .badge            = badge.clone(),
                  .cover            = cover.clone(),
                  .primary          = primary,
-                 .play             = play,
                  .origin           = origin.clone(),
                  .placeholder_kind = placeholder_kind,
-                 .small_play       = small_play,
                  .radio_artwork    = radio_artwork,
                  .pending          = pending };
     }
@@ -512,29 +488,24 @@ auto card_caption(const LiveHomeCard& entry, Scalar side, const mat::Theme& them
         .hit_self(false);
 }
 
-struct HomeCardOverlays {
-    Vec<cx::Element> layers;
-    cx::Element      loading;
-};
-
 [[vui::compose]]
-auto home_card_overlays(const LiveHomeCard& entry, Scalar side) -> HomeCardOverlays {
+auto home_card_overlays(const LiveHomeCard& entry, Scalar side) -> cx::Element {
+    if (! entry.pending && entry.badge.is_empty()) return cx::fragment();
     const auto       theme = mat::current_theme();
     Vec<cx::Element> layers;
-    cx::Element      loading;
     if (entry.pending) {
-        loading = cx::Stack { mat::circular_progress_indicator(
-                                  { .extent = Some(Scalar(24)),
-                                    .label  = l10n::browse::loading_radio() }) }
-                      .style(NodeStyleBuilder {}
-                                 .horizontal(Alignment::Center)
-                                 .vertical(Alignment::Center)
-                                 .padding(8)
-                                 .radius(20)
-                                 .background(theme.colors.surface)
-                                 .hit_test_visible(false)
-                                 .build())
-                      .key(cx::Key { "home-radio-loading"_str });
+        layers.push(cx::Stack {
+            mat::circular_progress_indicator(
+                { .extent = Some(Scalar(24)), .label = l10n::browse::loading_radio() }) }
+                        .style(NodeStyleBuilder {}
+                                   .horizontal(Alignment::Center)
+                                   .vertical(Alignment::Center)
+                                   .padding(8)
+                                   .radius(20)
+                                   .background(theme.colors.surface)
+                                   .hit_test_visible(false)
+                                   .build())
+                        .key(cx::Key { "home-radio-loading"_str }));
     }
     if (! entry.badge.is_empty()) {
         layers.push(cx::Stack { media_label(entry.badge.as_str(),
@@ -553,7 +524,7 @@ auto home_card_overlays(const LiveHomeCard& entry, Scalar side) -> HomeCardOverl
                                    .build())
                         .key(cx::Key { "home-badge"_str }));
     }
-    return { rstd::move(layers), rstd::move(loading) };
+    return cx::stack(rstd::move(layers)).width(side).height(side).hit_test_visible(false);
 }
 
 [[vui::compose]]
@@ -562,44 +533,46 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, const MediaFocusTarg
     const auto theme       = mat::current_theme();
     auto       placeholder = card_placeholder(entry, side, theme);
     auto       caption     = card_caption(entry, side, theme);
+    const auto target      = cx::node();
     auto       appearance  = mat::card_style(theme, mat::CardVariant::Elevated);
     appearance.shape       = mat::ShapeSpec::rounded(cover_radius);
     auto card              = mat::card({
-        .on_click = entry.primary,
-        .variant  = mat::CardVariant::Elevated,
-        .style    = Some(appearance),
-        .content =
-            [cover       = entry.cover.clone(),
-             placeholder = rstd::move(placeholder),
-             caption     = rstd::move(caption),
-             side] {
-                auto artwork =
-                    cover ? cover_art(*cover, side, placeholder, cover_radius) : placeholder;
-                return cx::Column { rstd::move(artwork), caption }.width(side).hit_self(false);
-            },
-    });
+                                           .on_click = entry.primary,
+                                           .variant  = mat::CardVariant::Elevated,
+                                           .style    = Some(appearance),
+                                           .content =
+                                               [cover       = entry.cover.clone(),
+                                                placeholder = rstd::move(placeholder),
+                                                caption     = rstd::move(caption),
+                                                target,
+                                                side] {
+                                      auto artwork = cover ? cover_art(*cover, side, placeholder, 0)
+                                                           : placeholder;
+                                      return cx::Column { card_hover_artwork(rstd::move(artwork),
+                                                                             target,
+                                                                             side,
+                                                                             cover_radius),
+                                                          caption }
+                                          .width(side)
+                                          .hit_self(false);
+                                               },
+                                       })
+                                 .reference(target);
     if (focus && entry.origin) {
-        const auto& target = *entry.origin;
-        card               = focus->attach(target.key.kind,
-                                           target.key.id.as_str(),
-                                           target.section,
+        const auto& origin = *entry.origin;
+        card               = focus->attach(origin.key.kind,
+                                           origin.key.id.as_str(),
+                                           origin.section,
                                            rstd::move(card),
                                            true,
-                                           target.item_key);
+                                           origin.item_key);
     }
-    auto [layers, loading] = home_card_overlays(entry, side);
-    return card_play_overlay(rstd::move(card),
-                             side,
-                             entry.title.as_str(),
-                             entry.play,
-                             entry.small_play,
-                             ! entry.primary,
-                             rstd::move(layers),
-                             rstd::move(loading));
+    return cx::Stack { rstd::move(card), home_card_overlays(entry, side) }.width(side).hit_self(
+        false);
 }
 
 struct LiveHomeActions {
-    ActivateMedia    open, play;
+    ActivateMedia    open;
     ActivateHomeCard activate;
 
     auto operator==(const LiveHomeActions&) const -> bool = default;
@@ -608,20 +581,17 @@ struct LiveHomeActions {
 [[vui::compose]]
 auto recommendation_card(const LiveShelfRows& source, Index index, unsigned section,
                          const LiveHomeActions& actions) -> LiveHomeCard {
-    const auto& open     = actions.open;
-    const auto& activate = actions.activate;
-    const auto& item     = (*source.cards.get())[usize(index)];
-    const auto* radio    = home_radio(source.radios, item.radio_id);
-    const auto  blocked  = [radio](HomeCardAction action) {
-        return action == HomeCardAction::Radio && radio && radio->busy;
-    };
+    const auto&                open     = actions.open;
+    const auto&                activate = actions.activate;
+    const auto&                item     = (*source.cards.get())[usize(index)];
+    const auto*                radio    = home_radio(source.radios, item.radio_id);
     Option<MediaActivation>    origin;
     cx::OptionalAction<void()> primary;
     if (item.primary == HomeCardAction::Open && item.target) {
         origin  = Some(MediaActivation {
             .key = *item.target, .section = section, .item_key = cx::Key { item.key.as_str() } });
         primary = media_click(*origin, open);
-    } else if (! blocked(item.primary)) {
+    } else if (item.primary != HomeCardAction::Radio || ! radio || ! radio->busy) {
         primary = recommendation_click(item.primary, item.target, item.radio_id, activate);
     }
     return { .title  = item.title.clone(),
@@ -631,14 +601,10 @@ auto recommendation_card(const LiveShelfRows& source, Index index, unsigned sect
              .cover   = item.dynamic_cover ? (radio ? radio->cover.clone() : None<MediaKey>())
                                            : item.cover.clone(),
              .primary = rstd::move(primary),
-             .play    = blocked(item.play)
-                            ? cx::OptionalAction<void()> {}
-                            : recommendation_click(item.play, item.target, item.radio_id, activate),
-             .origin           = rstd::move(origin),
+             .origin  = rstd::move(origin),
              .placeholder_kind = item.cover    ? item.cover->kind
                                  : item.target ? item.target->kind
                                                : MediaKind::Song,
-             .small_play       = ! item.radio_style,
              .radio_artwork    = item.dynamic_cover,
              .pending          = item.dynamic_cover && radio && (radio->loading || radio->busy) };
 }
@@ -653,10 +619,8 @@ auto shelf_card_model(const LiveShelfRows& source, Index index, unsigned section
                  .detail           = store_text(browse_subtitle(item).as_str()),
                  .cover            = Some(MediaKey(item.key)),
                  .primary          = media_click(origin, actions.open),
-                 .play             = media_click(origin, actions.play),
                  .origin           = Some(rstd::move(origin)),
-                 .placeholder_kind = item.key.kind,
-                 .small_play       = item.key.kind == MediaKind::Album };
+                 .placeholder_kind = item.key.kind };
     }
     if (source.listed_radios) {
         const auto& radio      = source.radio_at(index);
@@ -668,8 +632,7 @@ auto shelf_card_model(const LiveShelfRows& source, Index index, unsigned section
         return { .title         = definition->name.clone(),
                  .detail        = radio_detail(&radio, definition->description.clone()),
                  .cover         = radio.cover.clone(),
-                 .primary       = action,
-                 .play          = rstd::move(action),
+                 .primary       = rstd::move(action),
                  .radio_artwork = true,
                  .pending       = radio.loading || radio.busy };
     }
@@ -884,7 +847,7 @@ auto remember_home_shelves(const LiveHomePageArgs& args, const ShelfLayout& layo
     const auto&           feed      = args.feed;
     const auto&           focus     = args.focus;
     auto*                 scrolling = args.scrolling;
-    const LiveHomeActions actions { args.open, args.play, args.activate };
+    const LiveHomeActions actions { args.open, args.activate };
     const auto [sections, status] = live_shelves(home, *feed, scrolling);
     return cx::remember_lazy_content(
         { cx::by_identity(home),

@@ -1,7 +1,5 @@
 {
   "@@locale": "zh-Hans",
-  "play": "播放",
-  "play_title": "播放《{title}》",
   "previous_items": "上一组",
   "next_items": "下一组",
   "no_home_media": "暂无推荐或近期媒体",
