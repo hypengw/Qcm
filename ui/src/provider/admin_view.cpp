@@ -494,6 +494,7 @@ auto field_menu(AdminForm form, Index index, AdminDispatch dispatch, SettingsMen
         .expanded           = menu.enabled && menu.open.get(),
         .anchor             = menu.anchor,
         .on_dismiss_request = menu.dismiss(),
+        .options            = { .presentation = cx::PopupPresentation::Overlay },
         .content =
             [form, index, dispatch, open = menu.open] {
                 return choice_options(form, index, dispatch, open);
@@ -515,7 +516,7 @@ auto field_choice(AdminForm form, Index index, AdminDispatch dispatch, mat::List
             return choice_trigger(
                 scope.headline(), selected.clone(), menu.anchor, show, menu.enabled, width);
         };
-    return cx::Column { mat::list_item(rstd::move(row)), field_menu(form, index, dispatch, menu) };
+    return cx::fragment({ mat::list_item(rstd::move(row)), field_menu(form, index, dispatch, menu) });
 }
 
 struct FieldStyle {

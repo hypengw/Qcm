@@ -867,6 +867,7 @@ auto cache_limit_menu(u64 limit, PreferencesActions send, SettingsMenu menu) -> 
         .expanded           = menu.enabled && menu.open.get(),
         .anchor             = menu.anchor,
         .on_dismiss_request = menu.dismiss(),
+        .options            = { .presentation = cx::PopupPresentation::Overlay },
         .content =
             [limit, send, open = menu.open] {
                 Vec<cx::Element> items;
@@ -925,10 +926,10 @@ auto cache_pane(Option<u64> bytes, u64 limit, bool loading, PreferencesActions s
                      mat::ListItemSegment::Last,
                      theme)
                      .reference(menu.anchor);
-    return cx::Column {
+    return cx::fragment({
         cx::Column { rstd::move(usage), rstd::move(row) }.gap(mat::list_item_segment_gap()),
         cache_limit_menu<options>(limit, send, menu),
-    };
+    });
 }
 
 [[vui::compose]]
