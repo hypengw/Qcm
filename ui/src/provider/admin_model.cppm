@@ -22,7 +22,6 @@ enum class ProviderAdminRoute
 
 enum class ProviderAdminAction
 {
-    Manage,
     Add,
     BeginAdd,
     BeginEdit,
@@ -122,6 +121,11 @@ struct ProviderAdminSnapshot {
     u64                               route_visit {};
     Rc<const Vec<ProviderAdminVisit>> path;
     bool                              can_navigate {};
+
+    auto settings_root() const -> Option<vui::PageId> {
+        if (onboarding || ! path || path->is_empty()) return None();
+        return Some(vui::PageId((*path)[usize()].id));
+    }
 
     auto ancestor(ProviderAdminVisit visit) const -> Rc<const ProviderAdminSnapshot> {
         return rstd::rc::make_rc<ProviderAdminSnapshot>(

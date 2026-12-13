@@ -59,6 +59,7 @@ import vui.host;
 import :memory;
 import vui.host.chrome;
 import vui.material3;
+import vui.material3.adaptive;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -73,7 +74,6 @@ namespace
 {
 using Connect                              = cx::Action<void()>;
 constexpr vui::Index  album_prefetch_lines = 2;
-constexpr vui::Scalar compact_width        = 600;
 constexpr vui::Scalar embedded_rail_width  = 1200;
 constexpr vui::Scalar collapsed_rail_width = 96;
 constexpr vui::Scalar expanded_rail_width  = 220;
@@ -314,6 +314,7 @@ struct WindowContent {
     LibraryViewport*             library;
     SearchViewport*              search;
     DetailViewports*             details;
+    SettingsOpenOptions          settings;
 };
 
 struct CommentActions {
@@ -327,10 +328,23 @@ struct WindowMedia {
     MediaRelationActions relations;
 };
 
+struct SettingsCategoryVisit {
+    SettingsRoute route { SettingsRoute::Main };
+    vui::PageId   id, parent;
+    auto          operator==(const SettingsCategoryVisit&) const -> bool = default;
+};
+
+struct SettingsState {
+    cx::State<Option<vui::PageId>>   entry;
+    cx::State<SettingsCategoryVisit> category;
+
+    void open(BackendStore* store, SettingsOpenOptions options) const;
+};
+
 struct MainNavigationState {
     cx::State<MainTab>             tab;
     cx::State<bool>                drawer, providers_popup;
-    cx::State<Option<vui::PageId>> entry_settings;
+    SettingsState                  settings;
     cx::State<bool>                about, filter_open;
     cx::State<DescriptionRequest>  description_text;
 };
@@ -1013,7 +1027,8 @@ auto window_layout(const WindowContent& window, const BackendSnapshot& snapshot)
     using rstd::cmp::max;
     const auto size    = cx::read(window.viewport);
     const bool caption = cx::read(window.title_bar->value()).visible;
-    const bool compact = size.width < compact_width;
+    const bool compact = mat::adaptive::window_width_size_class(size.width) ==
+                         mat::adaptive::WindowWidthSizeClass::Compact;
     const bool root    = snapshot.phase == BackendPhase::Ready && snapshot.route == PageRoute::Root;
     const auto navigation = root && compact ? mat::navigation_bar_height() : Scalar(0);
     const auto width      = max(Scalar(0), size.width - 2 * play_bar_margin);
@@ -1129,7 +1144,7 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
     const bool has_fields      = radio && home_radio_has_options(*radio);
     const auto controls_height = has_fields ? home_radio_controls_height : vui::Scalar(0);
     auto       pane            = page_popup_size(size, 400, size.height);
-    if (radius > 0)
+    if (page_popup_centered(size))
         pane.height = rstd::cmp::min(pane.height,
                                      mat::top_app_bar_collapsed_height() + controls_height +
                                          queue_content_height(*queue) + radius);
@@ -1172,12 +1187,6 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
         .scrolled = scrolled,
     });
 }
-
-struct SettingsCategoryVisit {
-    SettingsRoute route { SettingsRoute::Main };
-    vui::PageId   id, parent;
-    auto          operator==(const SettingsCategoryVisit&) const -> bool = default;
-};
 
 [[vui::compose]]
 auto category_preferences(BackendStore* store, SettingsRoute route, SettingsPanelViewport viewport)
@@ -1262,28 +1271,27 @@ enum class RailPresentation
 };
 
 [[vui::compose]]
-auto remember_main_navigation(BackendStore* store, DetailViewports* details, bool entry_page)
-    -> MainNavigation {
+auto remember_main_navigation(BackendStore* store, DetailViewports* details,
+                              SettingsOpenOptions options) -> MainNavigation {
     const MainNavigationState state {
         .tab              = cx::state(MainTab::Home),
         .drawer           = cx::state(false),
         .providers_popup  = cx::state(false),
-        .entry_settings   = cx::state(Option<vui::PageId> {}),
+        .settings         = { cx::state(Option<vui::PageId> {}), cx::state(SettingsCategoryVisit {}) },
         .about            = cx::state(false),
         .filter_open      = cx::state(false),
         .description_text = cx::state(DescriptionRequest {}),
     };
-    const auto& [tab, drawer, providers, entry_settings, about, filter, radio, description] = state;
-    return cx::remember({ entry_page }, [&] {
+    const auto& [tab, drawer, providers, settings, about, filter, description] = state;
+    return cx::remember([&] {
         return MainNavigation {
             state,
-            [store, details, tab, drawer, filter, radio, description](MainTab next) {
+            [store, details, tab, drawer, filter, description](MainTab next) {
                 details->returning = {};
                 store->show_root();
                 (void)tab.set(next);
                 (void)drawer.set(false);
                 (void)filter.set(false);
-                (void)radio.set({});
                 (void)description.set({});
                 store->close_mix_management();
                 if (next == MainTab::Home) store->reload_home();
@@ -1292,15 +1300,10 @@ auto remember_main_navigation(BackendStore* store, DetailViewports* details, boo
                 (void)drawer.set(false);
                 (void)providers.set(true);
             },
-            [store, drawer, providers, entry_settings, entry_page] {
+            [store, drawer, providers, settings, options] {
                 (void)drawer.set(false);
                 (void)providers.set(false);
-                if (entry_page)
-                    (void)entry_settings.update([](const Option<vui::PageId>& current) {
-                        return current ? current : Some(vui::new_page_id());
-                    });
-                else
-                    store->open_provider_admin();
+                settings.open(store, options);
             },
             [drawer, about] {
                 (void)drawer.set(false);
@@ -1516,15 +1519,14 @@ auto window_navigation_effect(BackendStore* store, DetailViewports* details,
 [[vui::compose]]
 auto backend_phase_effect(BackendStore* store, DetailViewports* details, BackendPhase phase,
                           const MainNavigation& nav, PlayingPageState playing,
-                          cx::State<PlayerPopup>           popup,
-                          cx::State<SettingsCategoryVisit> settings_visit) -> void {
+                          cx::State<PlayerPopup> popup) -> void {
     const auto ready = phase == BackendPhase::Ready;
-    cx::on_change({ phase }, [store, details, ready, nav, popup, playing, settings_visit] {
-        const auto visit = vui::state::read(settings_visit.value());
+    cx::on_change({ phase }, [store, details, ready, nav, popup, playing] {
+        const auto visit = vui::state::read(nav.settings.category.value());
         if (visit && visit->value().route == SettingsRoute::Network)
             store->close_network_settings();
-        (void)settings_visit.set({});
-        (void)nav.entry_settings.set(None());
+        (void)nav.settings.category.set({});
+        (void)nav.settings.entry.set(None());
         if (! ready) {
             details->returning = {};
             (void)nav.drawer.set(false);
@@ -1654,61 +1656,98 @@ auto comments_dialog(BackendStore* store, Rc<const CommentNavigationView> commen
                              });
 }
 
-struct SettingsNavigation {
-    BackendStore*                    store;
-    cx::State<Option<vui::PageId>>   entry;
-    cx::State<SettingsCategoryVisit> category;
-    vui::PageId                      root;
-    bool                             startup;
+struct SettingsNavigation : SettingsState {
+    BackendStore* store;
+    vui::PageId   root;
+    bool          startup;
 
-    auto owns_root(bool at_root) const -> bool {
+    auto owns_root() const -> bool {
         if (startup) {
+            const auto phase  = store->phase();
             const auto opened = vui::state::read(entry.value());
-            return opened && opened->value() == Some(vui::PageId(root));
+            return (phase == BackendPhase::Welcome || phase == BackendPhase::Offline) && opened &&
+                   opened->value() == Some(vui::PageId(root));
         }
         const auto live = vui::state::read(store->provider_admin_value());
-        if (! live) return false;
+        if (! live || store->phase() != BackendPhase::Ready) return false;
         const auto& state = *live->value();
-        return ! state.onboarding && state.can_navigate && state.path && ! state.path->is_empty() &&
-               (*state.path)[usize()].id == root && (! at_root || state.path->len() == usize(1));
+        return state.can_navigate && state.settings_root() == Some(vui::PageId(root));
     }
 
     auto leave(const SettingsCategoryVisit& visit) const -> bool {
+        if (visit.id.value && visit.parent != root) return false;
+        if (visit.route == SettingsRoute::Network) {
+            const auto network = vui::state::read(store->network_settings_value());
+            if (! network || network->value()->list_id != visit.id || network->value()->saving)
+                return false;
+        }
         if (category.set({}).is_err()) return false;
         if (visit.route == SettingsRoute::Network) store->close_network_settings();
         store->flush_ui_preferences();
         return true;
     }
 
-    void dismiss() const {
+    auto dismiss() const -> bool {
         const auto visit = vui::state::read(category.value());
-        if (! visit || ! owns_root(false)) return;
-        if (visit->value().route == SettingsRoute::Network) {
-            const auto network = vui::state::read(store->network_settings_value());
-            if (! network || network->value()->saving) return;
-        }
-        if (! leave(visit->value())) return;
-        if (startup)
-            (void)entry.set(None());
-        else
-            store->dismiss_provider_admin();
+        if (! visit || ! owns_root() || ! leave(visit->value())) return false;
+        if (startup) return entry.set(None()).is_ok();
+        store->dismiss_provider_admin();
+        return true;
     }
 
-    void open(SettingsRoute route) const {
-        const auto current = vui::state::read(category.value());
-        if (! current || current->value().id.value || ! owns_root(true) ||
-            ! is_settings_category(route))
+    void select(SettingsRoute route) const {
+        if (! owns_root() ||
+            ! settings_category_available(route, store->phase() != BackendPhase::Offline))
             return;
+        if (startup && route == SettingsRoute::ProviderManage) {
+            if (dismiss()) store->provider_admin_command({ ProviderAdminAction::Back });
+            return;
+        }
+        const auto current = vui::state::read(category.value());
+        if (! current) return;
+        const auto visit = current->value();
+        if (visit.id.value && (visit.route == route || ! leave(visit))) return;
+        if (route == SettingsRoute::ProviderManage) {
+            (void)store->select_provider_settings(ProviderAdminRoute::Manage, root);
+            return;
+        }
+        if (! startup && ! visit.id.value) {
+            const auto admin = vui::state::read(store->provider_admin_value());
+            if (! admin || (admin->value()->route != ProviderAdminRoute::Main &&
+                            ! store->select_provider_settings(ProviderAdminRoute::Main, root)))
+                return;
+        }
+        vui::PageId id;
         if (route == SettingsRoute::Network) {
             store->open_network_settings();
             const auto network = vui::state::read(store->network_settings_value());
             if (! network || ! network->value()->list_id.value) return;
-        } else if (route == SettingsRoute::Storage) {
-            store->load_storage_settings();
+            id = network->value()->list_id;
+        } else {
+            if (route == SettingsRoute::Storage) store->load_storage_settings();
+            id = vui::new_page_id();
         }
-        (void)category.set({ route, vui::new_page_id(), root });
+        (void)category.set({ route, id, root });
     }
 };
+
+void SettingsState::open(BackendStore* store, SettingsOpenOptions options) const {
+    const auto          phase   = store->phase();
+    const bool          startup = phase == BackendPhase::Welcome || phase == BackendPhase::Offline;
+    Option<vui::PageId> root;
+    if (startup) {
+        const auto opened = vui::state::read(entry.value());
+        if (! opened || opened->value()) return;
+        root = Some(vui::new_page_id());
+        if (entry.set(root).is_err()) return;
+    } else {
+        root = store->open_provider_admin();
+    }
+    if (! root || ! options.initial_category ||
+        (startup && *options.initial_category == SettingsRoute::ProviderManage))
+        return;
+    SettingsNavigation { *this, store, *root, startup }.select(*options.initial_category);
+}
 
 struct SettingsBack {
     SettingsNavigation              nav;
@@ -1722,7 +1761,7 @@ struct SettingsBack {
     auto pop(const cx::PopRequest& request) const -> cx::PopDecision {
         using enum cx::PopDecision;
         if (policy != cx::BackDisposition::Pop || request.from != from || request.to != to ||
-            ! nav.owns_root(false))
+            ! nav.owns_root())
             return Rejected;
         const auto live = vui::state::read(nav.category.value());
         if (! live || live->value() != category) return Rejected;
@@ -1747,56 +1786,36 @@ struct SettingsBack {
 };
 
 struct SettingsPages {
-    vui::Size              window, pane;
-    Connect                dismiss;
-    Rc<Vec<cx::PageEntry>> entries { make_rc<Vec<cx::PageEntry>>() };
+    SettingsPanelLayout         layout;
+    Connect                     dismiss;
+    Rc<Vec<SettingsPanelEntry>> entries { make_rc<Vec<SettingsPanelEntry>>() };
 
     void add(vui::PageId id, SettingsPanelPage page) {
-        entries.get()->push(settings_panel_entry(
-            id, window, pane, rstd::move(page), ! entries->is_empty(), dismiss));
+        entries.get()->push({ id, make_rc<SettingsPanelPage>(rstd::move(page)).to_const() });
     }
 };
 
 [[vui::compose]]
 auto settings_root_pages(const SettingsNavigation&              nav,
                          const Rc<const ProviderAdminSnapshot>& admin,
-                         ProviderStatusSnapshot providers, bool welcome, vui::Size size)
-    -> SettingsPages {
-    using namespace vui;
-    const auto    store   = nav.store;
-    const auto    root    = nav.root;
+                         ProviderStatusSnapshot providers, vui::Size size) -> SettingsPages {
     const Connect dismiss = [nav] {
-        nav.dismiss();
+        (void)nav.dismiss();
     };
-    const cx::Action<void(SettingsRoute)> open_category = [nav](SettingsRoute route) {
-        nav.open(route);
-    };
-    SettingsPages pages { size, page_popup_size(size, settings_panel_width, size.height), dismiss };
-    if (nav.startup) {
-        cx::OptionalAction<void()> manage;
-        if (welcome)
-            manage = [store, dismiss, nav] {
-                if (! nav.owns_root(true)) return;
-                store->provider_admin_command({ ProviderAdminAction::Back });
-                dismiss();
-            };
-        pages.add(root, startup_settings_page(open_category, manage, welcome));
-    } else {
-        const cx::Action<void(ProviderAdminCommand)> dispatch =
-            [store](ProviderAdminCommand command) {
-                store->provider_admin_command(command);
-            };
-        auto path = admin->path->as_slice();
-        for (usize i {}; i < path.len(); ++i) {
-            const auto visit = path[i];
-            auto       scope = cx::group(cx::Key { visit.id.value });
-            pages.add(
-                visit.id,
-                provider_admin_page(i + usize(1) == path.len() ? admin : admin->ancestor(visit),
-                                    providers,
-                                    dispatch,
-                                    open_category));
-        }
+    SettingsPages pages { settings_panel_layout(size), dismiss };
+    if (nav.startup) return pages;
+    const cx::Action<void(ProviderAdminCommand)> dispatch =
+        [store = nav.store](ProviderAdminCommand command) {
+            store->provider_admin_command(command);
+        };
+    auto path = admin->path->as_slice();
+    for (usize i(1); i < path.len(); ++i) {
+        const auto visit = path[i];
+        auto       scope = cx::group(cx::Key { visit.id.value });
+        pages.add(visit.id,
+                  provider_admin_page(i + usize(1) == path.len() ? admin : admin->ancestor(visit),
+                                      providers,
+                                      dispatch));
     }
     return pages;
 }
@@ -1819,58 +1838,75 @@ auto network_settings_pages(SettingsPages pages, const Rc<const LiveNetworkSnaps
 auto settings_back(const SettingsPages& pages, const SettingsNavigation& nav,
                    const Rc<const ProviderAdminSnapshot>& admin,
                    const Rc<const LiveNetworkSnapshot>&   network,
-                   const SettingsCategoryVisit& category, bool category_open) -> SettingsBack {
+                   const SettingsCategoryVisit& category, bool category_open, bool locked)
+    -> SettingsBack {
     using namespace vui;
-    const auto count  = pages.entries->len();
-    const auto from   = (*pages.entries)[count - usize(1)].id;
-    const auto to     = count > usize(1) ? (*pages.entries)[count - usize(2)].id : PageId {};
-    const bool locked = (! nav.startup && ! admin->can_navigate) || (network && network->saving);
-    const auto policy = locked     ? cx::BackDisposition::Block
-                        : to.value ? cx::BackDisposition::Pop
+    const auto depth = pages.entries->len();
+    const auto at    = [&](usize index) {
+        return index == usize() ? nav.root : (*pages.entries)[index - usize(1)].id;
+    };
+    const auto from    = at(depth);
+    const auto to      = depth > usize() ? at(depth - usize(1)) : PageId {};
+    const bool can_pop = pages.layout.can_pop(depth);
+    const auto policy  = locked    ? cx::BackDisposition::Block
+                         : can_pop ? cx::BackDisposition::Pop
                                    : cx::BackDisposition::Bubble;
     return { nav, admin, network, category, category_open, from, to, policy };
 }
 
 [[vui::compose]]
 auto settings_stack(const SettingsNavigation& nav, Rc<const ProviderAdminSnapshot> admin,
-                    bool welcome, vui::Size size, bool compact) -> SettingsPanelArgs {
+                    bool welcome, vui::Size size) -> SettingsPanelArgs {
     using namespace vui;
-    const auto                    store     = nav.store;
-    const auto                    providers = cx::read(store->providers_value());
-    auto                          pages = settings_root_pages(nav, admin, providers, welcome, size);
-    const auto                    category = nav.category.get();
+    const auto store         = nav.store;
+    const auto providers     = cx::read(store->providers_value());
+    const auto category      = nav.category.get();
+    const bool managing      = ! nav.startup && admin->route != ProviderAdminRoute::Main;
+    const bool category_open = ! managing && category.parent == nav.root && category.id.value;
     Rc<const LiveNetworkSnapshot> network;
-    const bool                    category_open =
-        pages.entries->len() == usize(1) && category.parent == nav.root && category.id.value;
-    if (category_open && category.route == SettingsRoute::Network) {
+    if (category_open && category.route == SettingsRoute::Network)
         network = cx::read(store->network_settings_value());
+    const bool locked   = (! nav.startup && ! admin->can_navigate) || (network && network->saving);
+    const auto selected = managing        ? SettingsRoute::ProviderManage
+                          : category_open ? category.route
+                                          : SettingsRoute::Main;
+    SettingsDirectory directory {
+        .selected          = selected,
+        .backend_available = ! nav.startup || welcome,
+        .locked            = locked,
+        .select =
+            [nav](SettingsRoute route) {
+                nav.select(route);
+            },
+    };
+    auto pages = settings_root_pages(nav, admin, providers, size);
+    if (network)
         pages = network_settings_pages(rstd::move(pages), network, store, providers, admin->kinds);
-    } else if (category_open) {
+    else if (category_open)
         pages.add(category.id, settings_category_page(store, category.route));
-    }
-    const auto back = settings_back(pages, nav, admin, network, category, category_open);
+    const auto back = settings_back(pages, nav, admin, network, category, category_open, locked);
     return {
-        .window   = pages.window,
-        .pane     = pages.pane,
-        .snapshot = { pages.entries.to_const(), Some(cx::BackDisposition(back.policy)) },
+        .layout    = pages.layout,
+        .root      = nav.root,
+        .directory = rstd::move(directory),
+        .details   = pages.entries.to_const(),
+        .back      = back.policy,
         .on_pop =
             [back](const cx::PopRequest& request) {
                 return back.pop(request);
             },
         .dismiss = pages.dismiss,
         .settle  = mat::current_theme().motion.default_spatial,
-        .compact = compact,
     };
 }
 
 [[vui::compose]]
 auto window_settings(const SettingsNavigation& nav, Rc<const ProviderAdminSnapshot> admin,
-                     bool welcome, vui::Size size, bool compact) -> cx::Element {
-    return settings_panel(settings_stack(nav, rstd::move(admin), welcome, size, compact));
+                     bool welcome, vui::Size size) -> cx::Element {
+    return settings_panel(settings_stack(nav, rstd::move(admin), welcome, size));
 }
 
 struct WindowDialogs {
-    cx::State<SettingsCategoryVisit> settings_visit;
     cx::State<PlayerPopup>           player;
     PlaybackActions                  playback;
     Connect                          close_comments;
@@ -1920,15 +1956,15 @@ auto window_library_filter(const WindowContent& window, const LiveLibraryPage& p
 
 [[vui::compose]]
 auto settings_navigation(BackendStore* store, BackendPhase phase,
-                         const ProviderAdminSnapshot& admin, cx::State<Option<vui::PageId>> entry,
-                         cx::State<SettingsCategoryVisit> category) -> Option<SettingsNavigation> {
-    const auto id = entry.get();
+                         const ProviderAdminSnapshot& admin, SettingsState state)
+    -> Option<SettingsNavigation> {
+    const auto id = state.entry.get();
     if ((phase == BackendPhase::Welcome || phase == BackendPhase::Offline) && id)
-        return Some(SettingsNavigation { store, entry, category, *id, true });
-    if (phase == BackendPhase::Ready && ! admin.onboarding && admin.path &&
-        ! admin.path->is_empty())
-        return Some(
-            SettingsNavigation { store, entry, category, (*admin.path)[usize()].id, false });
+        return Some(SettingsNavigation { state, store, *id, true });
+    if (phase == BackendPhase::Ready) {
+        if (const auto root = admin.settings_root())
+            return Some(SettingsNavigation { state, store, *root, false });
+    }
     return None();
 }
 
@@ -1968,9 +2004,8 @@ auto window_dialogs(const WindowContent& window, const Rc<const BackendSnapshot>
                           version.as_str())
                           .key(cx::Key { "about"_str }));
     }
-    if (const auto settings = settings_navigation(
-            store, snapshot->phase, *admin, nav.entry_settings, dialogs.settings_visit)) {
-        overlays.push(window_settings(*settings, admin, welcome, size, compact)
+    if (const auto settings = settings_navigation(store, snapshot->phase, *admin, nav.settings)) {
+        overlays.push(window_settings(*settings, admin, welcome, size)
                           .key(cx::Key { "settings-panel"_str }));
     }
     if (ready && dialogs.player.get() == PlayerPopup::Queue) {
@@ -2258,26 +2293,22 @@ auto main_page(const WindowContent& window, const MainNavigation& nav,
                PlayingPageState playing, const WindowMedia& media) -> cx::Element {
     const bool ready          = snapshot->phase == BackendPhase::Ready;
     const auto popup          = cx::state(PlayerPopup::Closed);
-    const auto settings_visit = cx::state(SettingsCategoryVisit {});
     const auto playback = remember_window_playback(window, playing, popup, ready, layout.size);
     window_navigation_effect(
         window.store, window.details, playing.open, playback.back, window.quit);
-    backend_phase_effect(
-        window.store, window.details, snapshot->phase, nav, playing, popup, settings_visit);
+    backend_phase_effect(window.store, window.details, snapshot->phase, nav, playing, popup);
 
     auto scene = window_scene(window, nav, snapshot, layout, media, playback);
     auto frame = window_frame(window.title_bar,
                               layout.size,
                               cx::window_popup_host(rstd::move(scene)),
                               caption_actions(nav, snapshot->phase, layout.has_caption));
-    auto dialogs = window_dialogs(window,
-                                  snapshot,
-                                  nav,
-                                  layout,
-                                  { .settings_visit = settings_visit,
-                                    .player         = popup,
-                                    .playback       = playback.actions,
-                                    .close_comments = media.comments.close });
+    auto dialogs = window_dialogs(
+        window,
+        snapshot,
+        nav,
+        layout,
+        { .player = popup, .playback = playback.actions, .close_comments = media.comments.close });
     return cx::window_popup_host(rstd::move(frame), rstd::move(dialogs));
 }
 
@@ -2470,9 +2501,7 @@ auto window_content(const WindowContent& window) -> cx::Element {
     const auto has_caption = layout.has_caption;
     const auto top_inset   = has_caption ? mat::window_title_bar_height : 0;
     const bool ready       = snapshot->phase == BackendPhase::Ready;
-    const bool entry =
-        snapshot->phase == BackendPhase::Welcome || snapshot->phase == BackendPhase::Offline;
-    const auto nav     = remember_main_navigation(store, window.details, entry);
+    const auto             nav = remember_main_navigation(store, window.details, window.settings);
     const auto chooser = cx::state(cx::Key { snapshot->detail_page }, AlbumArtistChoices {});
     const PlayingPageState playing { cx::state(false), cx::state(false) };
     const auto relations = cx::remember({ snapshot->detail_page }, [store, playing, chooser] {
@@ -2539,7 +2568,8 @@ auto publish_daemon_version(u16 port, VersionMailbox mailbox, vui::FrameWaker wa
 namespace qcm::vui_ui
 {
 auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, String activation_token,
-                    bool diagnostics, Option<u16> debug_port) -> int {
+                    bool diagnostics, Option<u16> debug_port, SettingsOpenOptions settings_options)
+    -> int {
     using namespace vui;
     auto heap = vui::try_memory_heap();
     if (heap.is_err()) {
@@ -2759,6 +2789,7 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
                 .library        = &library,
                 .search         = &search,
                 .details        = &details,
+                .settings       = settings_options,
             },
             &covers,
             system_appearance.value()))

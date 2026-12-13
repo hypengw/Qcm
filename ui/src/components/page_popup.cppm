@@ -3,13 +3,10 @@ import :icons;
 import rstd;
 import vui.controls;
 import vui.material3;
+import vui.material3.adaptive;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
-using rstd::cmp::max;
-using rstd::cmp::min;
-using rstd::rc::make_rc;
-using rstd::rc::Rc;
 
 namespace cx  = vui::compose;
 namespace mat = vui::material3;
@@ -22,12 +19,7 @@ constexpr vui::Scalar page_shrunk              = .92;
 constexpr vui::Serial page_transition_duration = 450'000'000;
 
 auto page_transition_ease(vui::Scalar progress) -> vui::Scalar {
-    using namespace vui;
-    constexpr CubicBezierSegment emphasis[] {
-        { { 0, 0 }, { .05, 0 }, { .133333, .06 }, { .166666, .4 } },
-        { { .166666, .4 }, { .208333, .82 }, { .25, 1 }, { 1, 1 } },
-    };
-    return CubicBezierPath { slice<CubicBezierSegment>::from_array(emphasis) }.sample(progress);
+    return mat::motion_easing(mat::MotionEasing::Emphasized, progress);
 }
 
 auto page_scale(vui::Size size, vui::Scalar scale) -> vui::Transform {
@@ -38,153 +30,23 @@ auto page_scale(vui::Size size, vui::Scalar scale) -> vui::Transform {
 }
 } // namespace
 
-struct PopupHeightMotion {
-    vui::UiSession*     session {};
-    vui::UiId           node;
-    vui::MotionId       driver;
-    vui::Size           window, target;
-    vui::Scalar         height {}, from {};
-    Option<vui::Serial> started;
-
-    auto measure(vui::Size viewport, vui::Size destination) -> vui::Scalar {
-        if (! session || window != viewport || target.width != destination.width) {
-            window  = viewport;
-            target  = destination;
-            height  = target.height;
-            started = None();
-        } else if (target != destination) {
-            target  = destination;
-            from    = height;
-            started = session->document().animation_sample_time();
-            if (from == target.height || ! started || session->motion().request(driver).is_err()) {
-                height  = target.height;
-                started = None();
-            }
-        }
-        return height;
-    }
-
-    auto sample(vui::MotionContext& clock) -> Result<vui::MotionStatus, vui::MotionError> {
-        using namespace vui;
-        if (! session || ! started) return Ok(MotionStatus::Idle);
-        const auto now = clock.now_ns();
-        const auto elapsed =
-            min(now >= *started ? now - *started : Serial(0), page_transition_duration);
-        const bool done  = elapsed == page_transition_duration;
-        const auto value = done ? target.height
-                                : from + (target.height - from) *
-                                             page_transition_ease(Scalar(elapsed) /
-                                                                  Scalar(page_transition_duration));
-        if (height != value) {
-            height = value;
-            if (session->document().invalidate_layout(node).is_err())
-                return Err(MotionError::Unavailable);
-        }
-        if (done) {
-            started = None();
-            return Ok(MotionStatus::Idle);
-        }
-        const auto interval = min(Serial(8'333'333), page_transition_duration - elapsed);
-        auto       tick     = clock.request_tick(now + min(interval, ~Serial {} - now));
-        if (tick.is_err()) return Err(tick.unwrap_err());
-        return Ok(MotionStatus::Running);
-    }
-};
-} // namespace qcm::vui_ui
-
-namespace rstd
-{
-template<>
-struct Impl<vui::MotionDriver, qcm::vui_ui::PopupHeightMotion>
-    : ImplBase<qcm::vui_ui::PopupHeightMotion> {
-    auto sample(vui::MotionContext& clock, vui::FrameTiming)
-        -> Result<vui::MotionStatus, vui::MotionError> {
-        return self().sample(clock);
-    }
-};
-} // namespace rstd
-
-namespace qcm::vui_ui
-{
-namespace
-{
-using namespace vui;
-
-struct PopupHeightLayout {
-    Size                  window;
-    Scalar                radius;
-    Rc<PopupHeightMotion> motion;
-
-    auto measure(LayoutMeasureContext& context, LayoutConstraints constraints)
-        -> Result<Size, UiError> {
-        const auto maximum =
-            max(constraints.min_height,
-                min(window.height * .8, constraints.max_height.unwrap_or(window.height)));
-        constraints.max_height = Some(Scalar(maximum));
-        auto destination       = context.measure_child(usize(), constraints);
-        if (! destination || context.measuring_intrinsics()) return destination;
-        const auto height = motion.get()->measure(window, *destination);
-        return Ok(Size { destination->width, min(max(height, constraints.min_height), maximum) });
-    }
-
-    auto arrange(LayoutArrangeContext& context, Size size) -> Result<empty, UiError> {
-        auto destination = context.desired_child(usize());
-        if (! destination) return Err(destination.unwrap_err());
-        auto clip = context.set_clip({ true, { 0, 0, size.width, size.height }, radius });
-        if (! clip) return clip;
-        return context.arrange_child(usize(), { 0, 0, size.width, destination->height });
-    }
-};
-
-struct PopupHeight {
-    Size   window;
-    Scalar radius;
-
-    auto prepare(cx::PrepareContext& context, Option<UiId> previous, NodeStyle style)
-        -> cx::ComposeResult<UiNodeRef> {
-        const auto node = previous ? context.edit().existing(*previous)
-                                   : context.edit().create(LayoutKind::Custom, style);
-        auto       runtime =
-            context.runtime<PopupHeightMotion>([] -> cx::ComposeResult<Rc<PopupHeightMotion>> {
-                return Ok(make_rc<PopupHeightMotion>());
-            });
-        if (! runtime) return Err(runtime.unwrap_err());
-        auto state = runtime.unwrap();
-        context.style(node, style);
-        if (! previous || state->window != window)
-            context.edit().layout(node, PopupHeightLayout { window, radius, state });
-        context.on_mount([state, target = context.target()](cx::CommittedContext& committed) mutable
-                             -> cx::ComposeResult<cx::EffectLease> {
-            auto node = committed.resolve(target);
-            if (! node) return Err(node.unwrap_err());
-            auto driver = committed.session().motion().bind(state.downgrade());
-            if (! driver)
-                return Err(cx::ComposeError(cx::ComposeStage::Effect, Some(UiError::Limit)));
-            state.get()->session = &committed.session();
-            state.get()->node    = node.unwrap();
-            state.get()->driver  = driver->id;
-            return Ok(cx::EffectLease([state, binding = driver.unwrap().binding]() mutable {
-                binding.disconnect();
-                state.get()->session = nullptr;
-                state.get()->started = None();
-            }));
-        });
-        return Ok(node);
-    }
-};
-} // namespace
 } // namespace qcm::vui_ui
 
 export namespace qcm::vui_ui
 {
 inline const cx::CompositionLocal<vui::Scalar> page_popup_top_inset { vui::Scalar(0) };
 
+constexpr auto page_popup_centered(vui::Size window) -> bool {
+    return mat::adaptive::window_width_size_class(window.width) !=
+           mat::adaptive::WindowWidthSizeClass::Compact;
+}
+
 constexpr auto page_popup_corner_radius(vui::Size window) -> vui::Scalar {
-    return window.width < 600 ? 0 : 16;
+    return page_popup_centered(window) ? 16 : 0;
 }
 
 auto page_popup_size(vui::Size window, vui::Scalar width, vui::Scalar height) -> vui::Size {
-    if (! page_popup_corner_radius(window)) return window;
+    if (! page_popup_centered(window)) return window;
     return { rstd::cmp::min(window.width, width), rstd::cmp::min(window.height * .8, height) };
 }
 
@@ -194,9 +56,9 @@ auto page_popup_content(vui::Size pane) -> vui::Size {
 }
 
 auto page_stack_motion(vui::SpringSpec settle, bool predictive) -> cx::NavTransitions {
-    const auto poses = [](vui::Scalar t, const cx::TransitionSample& sample) -> cx::TransitionFrame {
-        return { { page_scale(sample.incoming_size, page_shrunk + (1 - page_shrunk) * t),
-                   t },
+    const auto poses = [](vui::Scalar                 t,
+                          const cx::TransitionSample& sample) -> cx::TransitionFrame {
+        return { { page_scale(sample.incoming_size, page_shrunk + (1 - page_shrunk) * t), t },
                  { page_scale(sample.outgoing_size, 1 - (1 - page_shrunk) * t), 1 - t } };
     };
     const auto timed = [poses](bool back) -> cx::TimedTransition {
@@ -225,29 +87,36 @@ auto page_replacement_motion() -> cx::TimedTransition {
     return transition;
 }
 
+struct PageStackStyle {
+    cx::OptionalContent app_bar;
+    Option<vui::Color>  container_color;
+    vui::Insets         content_insets;
+};
+
 [[vui::compose]]
 auto page_stack_dialog(vui::Size window, vui::Size pane, String label, cx::Element body,
-                       cx::Action<void(vui::PopupCloseReason)> close, bool fit_content = false)
-    -> cx::Element {
+                       cx::Action<void(vui::PopupCloseReason)> close, bool fit_content = false,
+                       PageStackStyle appearance = {}) -> cx::Element {
     using namespace vui;
-    const auto radius  = page_popup_corner_radius(window);
-    const auto inset   = cx::read(page_popup_top_inset);
-    auto       options = mat::PageDialogOptions {
-        .presentation  = radius > 0 ? mat::PageDialogPresentation::Centered
+    const bool centered = page_popup_centered(window);
+    const auto inset    = cx::read(page_popup_top_inset);
+    auto       options  = mat::PageDialogOptions {
+        .presentation    = centered ? mat::PageDialogPresentation::Centered
                                     : mat::PageDialogPresentation::FillContent,
-        .modal         = radius > 0,
-        .window_insets = { .top = inset },
-        .width         = Some(Scalar(pane.width)),
-        .height        = fit_content ? None<Scalar>() : Some(Scalar(pane.height)),
-        .max_height    = Some(Scalar(pane.height)),
-        .shape         = Some(mat::ShapeSpec::rounded(radius)),
-        .label         = Some(rstd::move(label)),
+        .modal           = centered,
+        .window_insets   = { .top = inset },
+        .content_insets  = appearance.content_insets,
+        .width           = Some(Scalar(pane.width)),
+        .height          = fit_content ? None<Scalar>() : Some(Scalar(pane.height)),
+        .max_height      = Some(Scalar(pane.height)),
+        .container_color = rstd::move(appearance.container_color),
+        .shape           = Some(mat::ShapeSpec::rounded(page_popup_corner_radius(window))),
+        .label           = Some(rstd::move(label)),
     };
-    if (fit_content && radius > 0)
-        body = cx::element(PopupHeight { window, radius }, cx::elements({ rstd::move(body) }));
     return mat::page_dialog({
         .on_dismiss_request = rstd::move(close),
         .options            = rstd::move(options),
+        .app_bar            = rstd::move(appearance.app_bar),
         .content =
             [body = rstd::move(body)] {
                 return body;
@@ -262,6 +131,7 @@ struct [[pmacro::derive("rstd::Clone")]] PagePopupFaceArgs {
     cx::Element             content;
     mat::OptionalButtonSlot actions;
     bool                    scrolled {}, fit_content {};
+    bool                    animate_content_height {};
 };
 
 [[vui::compose]]
@@ -269,33 +139,38 @@ auto page_popup_face(PagePopupFaceArgs args) -> cx::Element {
     using namespace vui;
     const auto   theme  = mat::current_theme();
     const Scalar radius = page_popup_corner_radius(args.window);
+    const bool   fit    = args.fit_content && page_popup_centered(args.window);
     auto style = NodeStyleBuilder {}
                      .width(args.pane.width)
                      .radius(radius)
                      .background(theme.colors.surface)
                      .clip(Clip { true, Rect { 0, 0, args.pane.width, args.pane.height }, radius });
-    if (args.fit_content && radius > 0)
+    if (fit)
         style.max_height(args.pane.height);
     else
         style.height(args.pane.height);
-    return cx::Column {
-        mat::top_app_bar({
-            .title   = rstd::move(args.title),
-            .options = { .overlap_fraction         = args.scrolled ? Scalar(1) : Scalar(0),
-                         .container_color          = Some(Color(theme.colors.surface)),
-                         .scrolled_container_color = Some(Color(theme.colors.surface_container)) },
-            .navigation =
-                [back = args.back, label = rstd::move(args.back_label)] {
-                    return mat::icon_button(
-                        { .label    = label.clone(),
-                          .on_click = back,
-                          .content  = mat::button_icon_slot(icons::arrow_back()) });
-                },
-            .actions = rstd::move(args.actions),
-        }),
-        rstd::move(args.content)
-    }
-        .style(style.build());
+    auto bar = mat::top_app_bar({
+        .title   = rstd::move(args.title),
+        .options = { .overlap_fraction         = args.scrolled ? Scalar(1) : Scalar(0),
+                     .container_color          = Some(Color(theme.colors.surface)),
+                     .scrolled_container_color = Some(Color(theme.colors.surface_container)) },
+        .navigation =
+            [back = args.back, label = rstd::move(args.back_label)] {
+                return mat::icon_button({
+                    .label    = label.clone(),
+                    .on_click = back,
+                    .content  = mat::button_icon_slot(icons::arrow_back()),
+                });
+            },
+        .actions = rstd::move(args.actions),
+    });
+    auto face =
+        cx::Column { rstd::move(bar), rstd::move(args.content).key(cx::Key { "body"_str }) }.style(
+            style.build());
+    if (args.animate_content_height && fit)
+        face = rstd::move(face).modifier(
+            cx::Modifier {}.animate_content_size(mat::page_dialog_height_animation()));
+    return face;
 }
 
 struct [[pmacro::derive("rstd::Clone")]] PagePopupArgs {
@@ -338,9 +213,9 @@ auto popup_scrolled(cx::NodeRef scroll) -> bool {
 export [[vui::compose]]
 auto page_popup(PagePopupArgs args) -> cx::Element {
     using namespace vui;
-    const auto radius = page_popup_corner_radius(args.window);
-    const auto theme  = mat::current_theme();
-    auto       body   = page_popup_face({
+    const bool centered = page_popup_centered(args.window);
+    const auto theme    = mat::current_theme();
+    auto       body     = page_popup_face({
         .window      = args.window,
         .pane        = args.pane,
         .title       = args.title.clone(),
@@ -351,15 +226,19 @@ auto page_popup(PagePopupArgs args) -> cx::Element {
         .scrolled    = args.scroll ? popup_scrolled(*args.scroll) : args.scrolled,
         .fit_content = args.fit_content,
     });
-    if (radius > 0)
+    if (centered) {
+        const auto radius = page_popup_corner_radius(args.window);
         body =
-            cx::element(PopupHeight { args.window, radius }, cx::elements({ rstd::move(body) }))
+            cx::Stack { rstd::move(body) }
+                .modifier(cx::Modifier {}.clip(radius).animate_content_size(
+                    mat::page_dialog_height_animation()))
                 .style(NodeStyleBuilder {}.background(theme.colors.surface).radius(radius).build())
                 .key(cx::Key { "page-popup-height"_str });
+    }
     body = cx::with_semantics(cx::focus_group(rstd::move(body)),
                               { .role = SemanticsRole::Dialog, .label = rstd::move(args.title) });
     cx::PopupOptions options;
-    options.modal = radius > 0;
+    options.modal = centered;
     if (! options.modal) {
         options.backdrop    = Color { 0, 0, 0, 0 };
         options.input.focus = Some(FocusBoundary::Contained);

@@ -287,7 +287,7 @@ auto provider_list(ProviderStatusSnapshot providers, ProviderKinds kinds, Size s
 
 auto provider_pane(Size viewport, usize count, const cx::LazyLayoutInfo& layout) -> Size {
     auto pane = page_popup_size(viewport, 400, viewport.height);
-    if (! page_popup_corner_radius(viewport)) return pane;
+    if (! page_popup_centered(viewport)) return pane;
     auto       body_height = Scalar(72);
     const auto items       = layout.visible_items();
     if (count != usize() &&

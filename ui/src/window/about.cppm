@@ -184,7 +184,7 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
     const auto pane       = page_popup_size(size, 400, size.height);
     const auto body       = page_popup_content(pane);
     const auto bottom     = rstd::cmp::min(page_popup_corner_radius(size), body.height);
-    const bool fit_height = page_popup_corner_radius(size) > 0;
+    const bool fit_height = page_popup_centered(size);
     const auto theme      = mat::current_theme();
     const auto scroll     = cx::node();
 

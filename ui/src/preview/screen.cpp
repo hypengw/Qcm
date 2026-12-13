@@ -30,6 +30,7 @@ import :window.title_bar;
 import rstd;
 import vui.host.chrome;
 import vui.material3;
+import vui.material3.adaptive;
 
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -757,7 +758,7 @@ auto preview_settings_popup(vui::Size size, const UtilityPages& utilities, mat::
             return value;
         });
     } };
-    const auto    pane = page_popup_size(size, 420, 580);
+    const auto    pane = page_popup_size(size, settings_panel_width, 580);
     const auto    area = page_popup_content(pane);
     PagePopupArgs popup {
         .window     = size,
@@ -1147,9 +1148,11 @@ auto browse_page(const PreviewState& state, const PreviewSnapshot& snapshot, vui
     if (collection)
         return collection_detail(
             collection, activate, viewport, active->scroll, media_focus, media);
-    if (active)
-        return album_pane(
-            library, active->origin.key, active->scroll, player, media, viewport.width < 600);
+    if (active) {
+        const bool compact = mat::adaptive::window_width_size_class(viewport.width) ==
+                             mat::adaptive::WindowWidthSizeClass::Compact;
+        return album_pane(library, active->origin.key, active->scroll, player, media, compact);
+    }
     if (route.page == Page::Library)
         return library_pane(library, viewport, state.library_page, activate, media_focus);
     if (route.page == Page::Search) {

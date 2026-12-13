@@ -528,8 +528,25 @@ public:
         kinds_ = kinds.to_const();
     }
 
-    void open() {
-        if (route_ == Route::Closed) set_route(Route::Main);
+    auto open() -> Option<vui::PageId> {
+        if (route_ != Route::Closed) return None();
+        set_route(Route::Main);
+        return Some(vui::PageId((*path_)[usize()].id));
+    }
+
+    auto select_settings_route(Route target, vui::PageId root, auto&& send) -> bool {
+        if (onboarding_ || ! path_ || (*path_)[usize()].id != root || ! can_navigate())
+            return false;
+        if (target == Route::Manage) {
+            if (route_ != Route::Main) return false;
+        } else if (target == Route::Main) {
+            if (route_ == Route::Main) return false;
+            leave_form(send);
+        } else {
+            return false;
+        }
+        set_route(target);
+        return true;
     }
 
     auto begin_welcome(auto&& send) -> bool {
@@ -581,10 +598,6 @@ public:
         -> bool {
         if (awaiting_provider_) return false;
         switch (command.action) {
-        case Action::Manage:
-            if (route_ != Route::Main) return false;
-            set_route(Route::Manage);
-            return true;
         case Action::Add:
             if (route_ != Route::Manage || busy()) return false;
             enter_add(send);

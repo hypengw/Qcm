@@ -832,10 +832,19 @@ public:
     auto provider_admin_value() const { return provider_admin_view_.value(); }
     auto provider_auth_deadline() const { return provider_admin_.deadline(); }
 
-    void open_provider_admin() {
-        if (! admitted_ || phase() != BackendPhase::Ready) return;
-        provider_admin_.open();
+    auto open_provider_admin() -> Option<vui::PageId> {
+        if (! admitted_ || phase() != BackendPhase::Ready) return None();
+        const auto root = provider_admin_.open();
+        if (root) publish_provider_admin();
+        return root;
+    }
+
+    auto select_provider_settings(ProviderAdminRoute route, vui::PageId root) -> bool {
+        if (! admitted_ || phase() != BackendPhase::Ready ||
+            ! provider_admin_.select_settings_route(route, root, comment_sender()))
+            return false;
         publish_provider_admin();
+        return true;
     }
 
     void dismiss_provider_admin() {

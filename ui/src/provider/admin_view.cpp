@@ -154,46 +154,6 @@ auto admin_button(String label, AdminDispatch dispatch, ProviderAdminAction acti
 }
 
 [[vui::compose]]
-auto settings_main(cx::Action<void(SettingsRoute)> open_category, cx::OptionalAction<void()> manage,
-                   bool backend_available) -> cx::Element {
-    const auto colors = settings_item_colors(mat::current_theme());
-    Vec<cx::Element> rows;
-    if (manage) {
-        rows.push(mat::list_item({
-            .headline = settings_title(SettingsRoute::ProviderManage),
-            .on_click = *manage,
-            .segment  = mat::ListItemSegment::Single,
-            .colors   = Some(mat::ListItemColors(colors)),
-            .leading  = row_icon(icons::hard_drive()),
-        }));
-        rows.push(mat::list_item_divider());
-    }
-    constexpr Index count = sizeof(settings_categories) / sizeof(settings_categories[0]);
-    constexpr mat::VectorIcon (*symbols[count])() { &icons::palette, &icons::title,
-                                                    &icons::media_output, &icons::queue_music,
-                                                    &icons::router, &icons::speed, &icons::storage };
-    for (Index i {}; i < count; ++i) {
-        const auto route   = settings_categories[i];
-        const bool enabled = backend_available || route == SettingsRoute::Language ||
-                             route == SettingsRoute::Theme ||
-                             route == SettingsRoute::Performance;
-        rows.push(mat::list_item({
-                                     .headline = settings_title(route),
-                                     .on_click =
-                                         [open_category, route] {
-                                             open_category(route);
-                                         },
-                                     .enabled = enabled,
-                                     .segment = mat::list_item_segment(i, count),
-                                     .colors  = Some(mat::ListItemColors(colors)),
-                                     .leading = row_icon(symbols[i]()),
-                                 })
-                      .key(cx::Key { Serial(route) }));
-    }
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
-}
-
-[[vui::compose]]
 auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminDispatch dispatch,
                    bool busy, const mat::Theme& theme) -> cx::Element {
     if (! providers || providers->is_empty()) {
@@ -807,11 +767,10 @@ auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch
 }
 [[vui::compose]]
 auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatusSnapshot providers,
-                         SettingsPanelViewport viewport, AdminDispatch dispatch,
-                         cx::Action<void(SettingsRoute)> open_category) -> cx::Element {
+                         SettingsPanelViewport viewport, AdminDispatch dispatch) -> cx::Element {
     const auto       route      = snapshot->route;
     const auto       size       = viewport.size;
-    const auto       inset      = min(Scalar(16), size.width / 8);
+    const auto       inset      = min(settings_inset, size.width / 8);
     const auto       width      = size.width - 2 * inset;
     const auto       theme      = mat::current_theme();
     const bool       fit_height = viewport.fit_height;
@@ -821,10 +780,8 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
             issue_label(snapshot->error).as_str(), theme, mat::TypographyRole::BodyMedium, true));
 
     switch (route) {
-    case ProviderAdminRoute::Closed: break;
-    case ProviderAdminRoute::Main:
-        rows.push(settings_main(open_category, admin_click(dispatch, { Manage }), true));
-        break;
+    case ProviderAdminRoute::Closed:
+    case ProviderAdminRoute::Main: break;
     case ProviderAdminRoute::Manage:
         rows.push(provider_rows(providers, snapshot->kinds, dispatch, snapshot->busy, theme));
         break;
@@ -836,7 +793,8 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
                                     route == ProviderAdminRoute::Edit,
                                     snapshot->busy,
                                     dispatch,
-                                    route == ProviderAdminRoute::Edit ? min(Scalar(600), width) : width,
+                                    route == ProviderAdminRoute::Edit ? min(settings_max_width, width)
+                                                                      : width,
                                     theme));
         break;
     }
@@ -1023,11 +981,10 @@ auto welcome_body(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch
 
 [[vui::compose]]
 auto provider_admin_page(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatusSnapshot providers,
-                         AdminDispatch dispatch, cx::Action<void(SettingsRoute)> open_category)
-    -> SettingsPanelPage {
+                         AdminDispatch dispatch) -> SettingsPanelPage {
     return { admin_title(snapshot->route),
-             [snapshot, providers, dispatch, open_category](SettingsPanelViewport viewport) {
-                 return provider_admin_body(snapshot, providers, viewport, dispatch, open_category);
+             [snapshot, providers, dispatch](SettingsPanelViewport viewport) {
+                 return provider_admin_body(snapshot, providers, viewport, dispatch);
              },
              provider_admin_actions(*snapshot, dispatch) };
 }
@@ -1076,17 +1033,4 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
         .background(theme.colors.surface);
 }
 
-[[vui::compose]]
-auto startup_settings_page(cx::Action<void(SettingsRoute)> open_category,
-                           cx::OptionalAction<void()> manage, bool backend_available)
-    -> SettingsPanelPage {
-    return { settings_title(SettingsRoute::Main),
-             [open_category, manage, backend_available](SettingsPanelViewport viewport) {
-                 return settings_scroll(SettingsRoute::Main,
-                                        settings_main(open_category, manage, backend_available),
-                                        viewport.size,
-                                        viewport.fit_height)
-                     .reference(viewport.scroll);
-             } };
-}
 } // namespace qcm::vui_ui

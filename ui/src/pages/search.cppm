@@ -260,10 +260,9 @@ auto search_results(SearchSource source, ref<str> query, SearchCategory category
         .height(size.height);
 }
 
-constexpr Scalar search_bar_height = 56;
-constexpr Scalar filter_height     = 32;
-constexpr Scalar header_gap        = 16;
-constexpr Scalar results_gap       = 8;
+constexpr Scalar filter_height = 32;
+constexpr Scalar header_gap    = 16;
+constexpr Scalar results_gap   = 8;
 
 constexpr PathCommand selected_mark[] {
     { PathVerb::Move, { 9, 16.17 } },
@@ -476,7 +475,7 @@ auto search_layout(Size size, Insets page_margins) -> SearchLayout {
     const auto right         = rstd::cmp::min(page_margins.right + 12, size.width / 4);
     const auto width         = size.width - left - right;
     const auto top           = page_margins.top;
-    const auto header_height = search_bar_height + header_gap + filter_height;
+    const auto header_height = mat::search_bar_metrics().height + header_gap + filter_height;
     const auto body_height =
         rstd::cmp::max(Scalar(0), size.height - top - header_height - results_gap);
     return { .top     = top,

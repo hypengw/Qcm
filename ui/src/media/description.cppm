@@ -41,7 +41,7 @@ auto description_popup(ref<str> text, vui::Size size, mat::ClickAction close) ->
     const auto pane        = page_popup_size(size, 400, size.height);
     const auto body        = page_popup_content(pane);
     const auto scroll_node = cx::node();
-    const bool fit         = page_popup_corner_radius(size) > 0;
+    const bool fit         = page_popup_centered(size);
     const auto inset       = rstd::cmp::min(Scalar(24), body.width / 4);
     auto       format      = theme.typography.get(mat::TypographyRole::BodyMedium).format();
     format.wrap            = TextWrap::WordOrCharacter;

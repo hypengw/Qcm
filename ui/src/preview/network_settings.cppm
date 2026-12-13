@@ -466,9 +466,9 @@ auto network_settings_view(const preview::NetworkPreview& state, SettingsSnapsho
     auto       body  = draft ? proxy_form(state.snapshot(), draft, settings, send, theme)
                              : proxy_list(state.snapshot(), settings, send, theme);
     return cx::scroll_view(cx::Column { rstd::move(body) }
-                               .width(rstd::cmp::min(Scalar(600), viewport.width))
+                               .width(rstd::cmp::min(settings_max_width, viewport.width))
                                .align_x(Alignment::Center)
-                               .padding(16),
+                               .padding(settings_inset),
                            { .motion = { .enabled = true } })
         .key(cx::Key { ! draft        ? "proxy-list"_str
                        : draft->proxy ? "proxy-edit"_str
