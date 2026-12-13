@@ -2332,11 +2332,11 @@ auto window_notices(const mat::SnackbarHostState& notices, vui::Scalar width, vu
     -> cx::Element {
     using namespace vui;
     const auto extent = rstd::cmp::min(Scalar(480), rstd::cmp::max(Scalar(0), width - 32));
-    return cx::Stack { cx::Column { cx::native(LayoutKind::Leaf).height(32 + top_inset),
-                                    mat::snackbar_host({ .state = notices }) }
-                           .width(extent)
-                           .align_x(Alignment::Center)
-                           .align_y(Alignment::Start) }
+    return cx::Column { cx::native(LayoutKind::Leaf).height(32 + top_inset),
+                        mat::snackbar_host({ .state = notices }) }
+        .width(extent)
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Start)
         .hit_test_visible(false);
 }
 
