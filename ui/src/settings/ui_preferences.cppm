@@ -37,6 +37,7 @@ struct LiveUiPreferences {
     PlaybarBackground       playbar_background { Preferences {}.playbar_background };
     unsigned                decode_cache_mib { Preferences {}.decode_cache_mib };
     unsigned                gpu_cache_mib { Preferences {}.gpu_cache_mib };
+    unsigned                image_disk_cache_mib { Preferences {}.image_disk_cache_mib };
     bool                    diagnostics_enabled {};
 
     static auto path() -> Option<PathBuf>;
@@ -67,8 +68,10 @@ SavedLiveUiPreferences {
     SavedLinearRgb accent_color;
     String         palette, playbar_background;
     u32            decode_cache_mib, gpu_cache_mib;
+
     [[pmacro::helper("serde::derive", default)]] Option<String> language;
-    [[pmacro::helper("serde::derive", default)]] Option<bool> diagnostics_enabled;
+    [[pmacro::helper("serde::derive", default)]] Option<bool>   diagnostics_enabled;
+    [[pmacro::helper("serde::derive", default)]] Option<u32>    image_disk_cache_mib;
 };
 
 struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", ignore_unknown)]]
@@ -131,15 +134,16 @@ auto encode_choice(const SavedChoice<T> (&choices)[N], T value) -> Option<ref<st
 }
 
 void copy_local_preferences(auto& to, const auto& from) {
-    to.language           = from.language;
-    to.theme_mode         = from.theme_mode;
-    to.accent_mode        = from.accent_mode;
-    to.accent_color       = from.accent_color;
-    to.palette            = from.palette;
-    to.playbar_background = from.playbar_background;
-    to.decode_cache_mib   = from.decode_cache_mib;
-    to.gpu_cache_mib      = from.gpu_cache_mib;
-    to.diagnostics_enabled = from.diagnostics_enabled;
+    to.language             = from.language;
+    to.theme_mode           = from.theme_mode;
+    to.accent_mode          = from.accent_mode;
+    to.accent_color         = from.accent_color;
+    to.palette              = from.palette;
+    to.playbar_background   = from.playbar_background;
+    to.decode_cache_mib     = from.decode_cache_mib;
+    to.gpu_cache_mib        = from.gpu_cache_mib;
+    to.image_disk_cache_mib = from.image_disk_cache_mib;
+    to.diagnostics_enabled  = from.diagnostics_enabled;
 }
 
 auto valid_seed(vui::Color color) -> bool { return color.a == 1 && color.valid(); }
@@ -254,23 +258,27 @@ auto LiveUiPreferences::load(ref<FsPath> path) -> Result<LiveUiPreferences, Stri
         return Err("Invalid UI accent color"_Str);
     const auto decode = saved.decode_cache_mib.to_primitive();
     const auto gpu    = saved.gpu_cache_mib.to_primitive();
-    if (decode > image_cache_maximum_mib || gpu > image_cache_maximum_mib)
+    const auto disk   = saved.image_disk_cache_mib ? saved.image_disk_cache_mib->to_primitive()
+                                                   : Preferences {}.image_disk_cache_mib;
+    if (decode > image_cache_maximum_mib || gpu > image_cache_maximum_mib ||
+        ! valid_image_disk_cache_mib(disk))
         return Err("Invalid UI image cache capacity"_Str);
 
     return Ok(LiveUiPreferences {
-        .language           = saved.language ? ui_language_from_id(saved.language->as_str())
-                                             : UiLanguage::System,
-        .theme_mode         = *theme_mode,
-        .accent_mode        = *accent_mode,
-        .accent_color       = { float(r.to_primitive()),
-                                float(g.to_primitive()),
-                                float(b.to_primitive()),
-                                1 },
-        .palette            = *palette,
-        .playbar_background = *playbar,
-        .decode_cache_mib   = normalize_image_cache_mib(decode),
-        .gpu_cache_mib      = normalize_image_cache_mib(gpu),
-        .diagnostics_enabled = saved.diagnostics_enabled.unwrap_or(false),
+        .language =
+            saved.language ? ui_language_from_id(saved.language->as_str()) : UiLanguage::System,
+        .theme_mode           = *theme_mode,
+        .accent_mode          = *accent_mode,
+        .accent_color         = { float(r.to_primitive()),
+                                  float(g.to_primitive()),
+                                  float(b.to_primitive()),
+                                  1 },
+        .palette              = *palette,
+        .playbar_background   = *playbar,
+        .decode_cache_mib     = normalize_image_cache_mib(decode),
+        .gpu_cache_mib        = normalize_image_cache_mib(gpu),
+        .image_disk_cache_mib = disk,
+        .diagnostics_enabled  = saved.diagnostics_enabled.unwrap_or(false),
     });
 }
 
@@ -283,20 +291,22 @@ auto LiveUiPreferences::save(ref<FsPath> path) const -> Result<empty, String> {
         return Err("Invalid UI preference choice"_Str);
     if (! valid_seed(accent_color)) return Err("Invalid UI accent color"_Str);
     if (decode_cache_mib != normalize_image_cache_mib(decode_cache_mib) ||
-        gpu_cache_mib != normalize_image_cache_mib(gpu_cache_mib))
+        gpu_cache_mib != normalize_image_cache_mib(gpu_cache_mib) ||
+        ! valid_image_disk_cache_mib(image_disk_cache_mib))
         return Err("Invalid UI image cache capacity"_Str);
 
     const SavedLiveUiPreferences saved {
-        .version            = schema_version,
-        .theme_mode         = String::make(*theme),
-        .accent_mode        = String::make(*accent),
-        .accent_color       = { f64(accent_color.r), f64(accent_color.g), f64(accent_color.b) },
-        .palette            = String::make(*variant),
-        .playbar_background = String::make(*playbar),
-        .decode_cache_mib   = u32(decode_cache_mib),
-        .gpu_cache_mib      = u32(gpu_cache_mib),
-        .language          = Some(String::make(ui_language_id(language))),
-        .diagnostics_enabled = Some(bool(diagnostics_enabled)),
+        .version              = schema_version,
+        .theme_mode           = String::make(*theme),
+        .accent_mode          = String::make(*accent),
+        .accent_color         = { f64(accent_color.r), f64(accent_color.g), f64(accent_color.b) },
+        .palette              = String::make(*variant),
+        .playbar_background   = String::make(*playbar),
+        .decode_cache_mib     = u32(decode_cache_mib),
+        .gpu_cache_mib        = u32(gpu_cache_mib),
+        .language             = Some(String::make(ui_language_id(language))),
+        .diagnostics_enabled  = Some(bool(diagnostics_enabled)),
+        .image_disk_cache_mib = Some(u32(image_disk_cache_mib)),
     };
     const auto output = rstd_try(rstd::json::encode(saved),
                                  rstd::format("Could not encode UI preferences: {}", _e));
@@ -310,7 +320,7 @@ auto LiveUiPreferences::save(ref<FsPath> path) const -> Result<empty, String> {
 
 auto LiveUiPreferences::apply(SettingsRoute route, PreferencesCommand command) -> bool {
     if (route != SettingsRoute::Language && route != SettingsRoute::Theme &&
-        route != SettingsRoute::Performance)
+        route != SettingsRoute::Performance && route != SettingsRoute::Storage)
         return false;
     auto prefs = ui_projection();
     if (! apply_preferences(prefs, route, command)) return false;

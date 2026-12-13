@@ -17,6 +17,7 @@ import :provider.runtime;
 import :resource.file_delivery;
 import :resource.object_fetch;
 import :resource.service;
+import :settings;
 import :sync_events;
 import :task;
 import qcm.backend.player.integration;
@@ -63,6 +64,8 @@ class QcmService {
     u64                                        image_cache_revision_ {};
     unsigned                                   image_cache_mutations_ {};
     Option<Arc<resource_cache::ResourceCache>> resource_store_;
+    Option<PathBuf>                            storage_preferences_file_;
+    AsyncMutex<settings::StoragePreferences>   storage_preferences_ {};
     ResourceObjectFetch                        object_fetch_;
     Rc<ProviderRuntime>                        provider_runtime_;
     rstd::rc::Weak<QcmService>                 self_;
@@ -74,6 +77,9 @@ class QcmService {
     SyncEvents                                 sync_events_;
     Rc<TaskOwner>                              tasks_ { TaskOwner::make() };
     HashMap<i64, Weak<AsyncMutex<empty>>>      provider_change_locks_;
+
+    static auto set_media_cache_limit(Rc<QcmService> service, u64 bytes)
+        -> coro<ProcessResult<empty>>;
 
 public:
     QcmService(sqlito::ExecutorHandle db, ProviderRegistry providers, ProviderRuntime runtime,

@@ -3,6 +3,7 @@ module;
 
 export module qcm.vui_ui:backend.store;
 import :memory;
+import :images.disk_cache;
 import :pages.artist;
 import :backend.albums;
 import :backend.artist;
@@ -115,9 +116,9 @@ struct PlayingMedia {
 };
 
 struct StorageSettingsView {
-    Option<StorageUsage>    usage;
-    Rc<const ClientMessage> error;
-    bool                    loading {};
+    StorageUsage            usage;
+    Rc<const ClientMessage> error, image_error;
+    bool                    loading {}, image_loading {};
 };
 
 struct BackendSnapshot {
@@ -241,13 +242,15 @@ class BackendStore {
     vui::state::Cell<SongFavoriteActivity> song_favorite_activity_;
     vui::state::Cell<PlaybackSettingsView> playback_settings_;
     Cell<StorageSettingsView>              storage_settings_;
+    StorageSettingsView                    storage_;
+    CoverDiskCache&                        disk_cache_;
     Cell<LiveNetworkSnapshot>              network_settings_view_;
     LiveNetworkSession                     network_settings_;
     i32                                    storage_request_ {};
     vui::state::Cell<LiveUiPreferences>    ui_preferences_;
     LiveUiPreferences                      ui_settings_;
     Option<rstd::path::PathBuf>            ui_preferences_path_;
-    bool                                   ui_settings_dirty_ {};
+    bool                                   ui_settings_dirty_ {}, image_limit_dirty_ {};
     bool                                   launch_diagnostics_;
     Cell<BackendLyrics>                    lyrics_view_;
     BackendLyrics                          lyrics_;
@@ -726,6 +729,12 @@ class BackendStore {
         network_settings_view_.set(network_settings_.snapshot()).unwrap();
     }
 
+    void publish_storage() {
+        storage_settings_.set(make_store_rc<StorageSettingsView>(storage_).to_const()).unwrap();
+    }
+    void request_storage(PreferencesCommand command);
+    void advance_image_cache();
+
     void publish_ui_preferences() {
         auto effective = ui_settings_;
         effective.diagnostics_enabled = diagnostics_enabled();
@@ -733,7 +742,9 @@ class BackendStore {
     }
 
 public:
-    BackendStore(vui::state::Graph& graph, cx::Action<void(String)> notify, bool launch_diagnostics);
+    BackendStore(vui::state::Graph& graph, cx::Action<void(String)> notify, bool launch_diagnostics,
+                 CoverDiskCache& disk_cache, LiveUiPreferences settings,
+                 Option<rstd::path::PathBuf> settings_path);
 
     auto value() const { return state_.value(); }
     auto phase() const -> BackendPhase { return snapshot_->phase; }
@@ -799,7 +810,7 @@ public:
         if (auto result = ui_settings_.save(ui_preferences_path_->as_path()); result.is_err())
             rstd::io::eprintln("Qcm settings: {}", result.unwrap_err().as_str());
         else
-            ui_settings_dirty_ = false;
+            ui_settings_dirty_ = image_limit_dirty_ = false;
     }
     auto current_song_id() const -> i64 { return playing_song_id(); }
     auto lyrics_value() const { return lyrics_view_.value(); }
@@ -1175,6 +1186,8 @@ public:
     }
 
     void close(rstd::async::Runtime& runtime) {
+        disk_cache_.finish(runtime);
+        advance_image_cache();
         flush_library_preferences();
         flush_ui_preferences();
         if (transport_) runtime.block_on_with([&] { return transport_->close(); });

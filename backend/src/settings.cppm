@@ -55,6 +55,45 @@ auto Setting::save(ref<Path> data_dir) const -> Result<empty, Error> {
              Error::from("write"_str, path.as_path(), rstd::move(_e)));
     return Ok(empty {});
 }
+
+struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", ignore_unknown)]]
+StoragePreferences {
+    [[pmacro::helper("serde::derive", default)]] Option<u64> media_limit_bytes;
+
+    static auto load(ref<Path> file) -> Result<StoragePreferences, String>;
+    auto        save(ref<Path> file) const -> Result<empty, String>;
+
+private:
+    auto validate() const -> Result<empty, String> {
+        if (media_limit_bytes.is_none()) return Ok(empty {});
+        auto bytes = media_limit_bytes->to_primitive();
+        if (bytes < (1ULL << 30) || bytes > (128ULL << 30) || (bytes & (bytes - 1)) != 0)
+            return Err("media cache limit must be a power of two between 1 and 128 GiB"_Str);
+        return Ok(empty {});
+    }
+};
+
+auto StoragePreferences::load(ref<Path> file) -> Result<StoragePreferences, String> {
+    auto input = rstd::fs::read_to_string(file);
+    if (input.is_err()) {
+        auto error = rstd::move(input).unwrap_err();
+        if (error.kind().code == rstd::io::ErrorKind::NotFound) return Ok(StoragePreferences {});
+        return Err(rstd::format("cannot read storage preferences '{}': {}", file, error));
+    }
+    auto result = rstd_try(rstd::json::decode_direct<StoragePreferences>(input->as_str()),
+                           rstd::format("cannot decode storage preferences '{}': {}", file, _e));
+    rstd_try(result.validate());
+    return Ok(rstd::move(result));
+}
+
+auto StoragePreferences::save(ref<Path> file) const -> Result<empty, String> {
+    rstd_try(validate());
+    auto output = rstd_try(rstd::json::encode(*this),
+                           rstd::format("cannot encode storage preferences '{}': {}", file, _e));
+    rstd_try(rstd::fs::write_atomic(file, output.as_str().as_bytes()),
+             rstd::format("cannot save storage preferences '{}': {}", file, _e));
+    return Ok(empty {});
+}
 } // namespace qcm::backend::settings
 
 export namespace rstd

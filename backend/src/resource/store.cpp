@@ -115,8 +115,9 @@ auto open_files(PathBuf root) -> DbResult<Opened> {
     auto connection = rstd_try(sqlito::Connection::open(*name));
     return Ok(Opened { rstd::move(root), rstd::move(locked), rstd::move(connection) });
 }
-auto storage_worker(PathBuf root, JobReceiver receiver, Arc<Control> control,
-                    rstd::async::oneshot::Sender<DbResult<empty>> ready) -> empty {
+auto storage_worker(PathBuf root, Option<u64> maximum_bytes, JobReceiver receiver,
+                    Arc<Control> control, rstd::async::oneshot::Sender<DbResult<empty>> ready)
+    -> empty {
     ActorExit    exit { control.clone() };
     StartupTrace trace(STARTUP_LABELS);
     auto         result = [&]() -> DbResult<empty> {
@@ -124,8 +125,11 @@ auto storage_worker(PathBuf root, JobReceiver receiver, Arc<Control> control,
             return open_files(rstd::move(root));
         }));
         auto storage = rstd_try(trace.measure(StartupStage::Storage, [&] {
-            return Storage::open(
-                files.connection, rstd::move(files.root), rstd::move(files.owner), trace);
+            return Storage::open(files.connection,
+                                 rstd::move(files.root),
+                                 rstd::move(files.owner),
+                                 trace,
+                                 maximum_bytes);
         }));
         storage.db.attach(files.connection);
         trace.finish("ready"_str);
@@ -426,17 +430,19 @@ auto Store::shutdown_owned(Arc<store_detail::Owner> owner) -> StorageFuture<empt
 
 auto Store::clone() const -> Store { return Store(owner_.clone()); }
 
-auto Store::open(PathBuf root) -> StorageFuture<Store> {
+auto Store::open(PathBuf root, Option<u64> maximum_bytes) -> StorageFuture<Store> {
     auto notification = rstd_co_try(rstd::async::Notify::make(), Error::io);
     auto control      = Arc<store_detail::Control>::make(rstd::move(notification));
     auto channel      = rstd::sync::mpmc::sync_channel<store_detail::Job>(usize(8));
     auto owner = Arc<store_detail::Owner>::make(rstd::move(channel.get<0>()), control.clone());
     auto ready = rstd::async::oneshot::channel<DbResult<empty>>();
-    auto actor = rstd_co_try(rstd::thread::spawn([root     = rstd::move(root),
+    auto actor = rstd_co_try(rstd::thread::spawn([maximum_bytes,
+                                                  root     = rstd::move(root),
                                                   receiver = rstd::move(channel.get<1>()),
                                                   control  = control.clone(),
                                                   ready    = rstd::move(ready.get<0>())]() mutable {
                                  return store_detail::storage_worker(rstd::move(root),
+                                                                     maximum_bytes,
                                                                      rstd::move(receiver),
                                                                      rstd::move(control),
                                                                      rstd::move(ready));
@@ -547,6 +553,18 @@ auto Store::invalidate(i64 provider) const -> StorageFuture<empty> {
 auto Store::usage() const -> StorageFuture<Usage> {
     return call([](Storage& s) {
         return s.usage();
+    });
+}
+
+auto Store::set_maximum(u64 bytes) const -> StorageFuture<empty> {
+    return call([bytes](Storage& s) {
+        return s.set_maximum(bytes);
+    });
+}
+
+auto Store::clear_audio() const -> StorageFuture<empty> {
+    return call([](Storage& s) {
+        return s.clear_audio();
     });
 }
 

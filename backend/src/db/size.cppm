@@ -8,17 +8,17 @@ using namespace rstd::literals;
 
 export namespace qcm::backend
 {
-auto pragma_integer(sqlito::Connection& db, ref<str> sql) -> i64 {
-    auto stmt = db.prepare(sql);
-    if (stmt.is_err()) return i64();
-    auto prepared = rstd::move(stmt).unwrap();
-    auto step     = prepared.step();
-    if (step.is_err() || *step != sqlito::Step::Row) return i64();
-    auto value = prepared.integer(usize());
-    if (value.is_err()) return i64();
-    return value->unwrap_or(i64());
+auto pragma_integer(sqlito::Connection& db, ref<str> sql) -> Result<i64, sqlito::Error> {
+    auto statement = rstd_try(db.prepare(sql));
+    if (rstd_try(statement.step()) == sqlito::Step::Row) {
+        auto value = rstd_try(statement.integer(usize()));
+        if (value.is_some() && *value >= i64()) return Ok(*value);
+    }
+    return Err(sqlito::Error::from(sqlito::ErrorKind::Range, 0, rstd::format("invalid {}", sql)));
 }
-auto sqlite_disk_bytes(sqlito::Connection& db) -> i64 {
-    return pragma_integer(db, "PRAGMA page_count"_str) * pragma_integer(db, "PRAGMA page_size"_str);
+auto sqlite_disk_bytes(sqlito::Connection& db) -> Result<i64, sqlito::Error> {
+    auto pages = rstd_try(pragma_integer(db, "PRAGMA page_count"_str));
+    auto size  = rstd_try(pragma_integer(db, "PRAGMA page_size"_str));
+    return Ok(pages * size);
 }
 } // namespace qcm::backend

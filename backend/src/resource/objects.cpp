@@ -363,23 +363,26 @@ auto Storage::retain_packs(HashMap<String, ResourceKind>& retained) -> DbResult<
     }
     return Ok(empty {});
 }
+auto Storage::clear_packs() -> DbResult<empty> {
+    Vec<objects_detail::PackCandidateRow> packs;
+    {
+        auto rows = rstd_try(db.query(objects_detail::eviction_candidates<true>));
+        packs = rstd_try(liorm::sqlito::all_rows(rows, objects_detail::pack_candidate_projection));
+    }
+    for (const auto& pack : packs) rstd_try(delete_pack(pack.token.as_str()));
+    return Ok(empty {});
+}
 auto Storage::evict_packs(u64 required) -> DbResult<empty> {
     Vec<objects_detail::PackCandidateRow> packs;
     {
         auto       used = rstd_try(usage());
-        const bool over = used.audio.saturating_add(used.image)
-                              .saturating_add(used.metadata)
-                              .saturating_add(required) > capacity;
+        const bool over = ! used.fits(required);
         auto       rows = rstd_try(db.query(over ? objects_detail::eviction_candidates<true>
                                                  : objects_detail::eviction_candidates<false>));
         packs = rstd_try(liorm::sqlito::all_rows(rows, objects_detail::pack_candidate_projection));
     }
     for (const auto& descriptor : packs) {
-        auto used = rstd_try(usage());
-        if (descriptor.deleting == i64() && used.audio.saturating_add(used.image)
-                                                    .saturating_add(used.metadata)
-                                                    .saturating_add(required) <= capacity)
-            break;
+        if (descriptor.deleting == i64() && rstd_try(usage()).fits(required)) break;
         if (auto cleanup = delete_pack(descriptor.token.as_str()); cleanup.is_err())
             rstd::log::warn("pack deletion deferred: {}", rstd::move(cleanup).unwrap_err());
     }

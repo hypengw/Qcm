@@ -13,6 +13,7 @@ import :l10n.window;
 import :media.browse;
 import :pages.comments;
 import :images.covers;
+import :images.disk_cache;
 import :window.daemon_bus;
 import :media.description;
 import :media.detail_play;
@@ -1202,10 +1203,12 @@ auto category_preferences(BackendStore* store, SettingsRoute route, vui::Size vi
             },
         .viewport     = viewport,
         .usage        = storage->usage,
-        .presentation = { .fade_enabled    = player.fade_enabled,
-                          .random_enabled  = player.random_enabled,
-                          .storage_loading = storage->loading,
-                          .storage_error   = present_optional_message(storage->error) },
+        .presentation = { .fade_enabled          = player.fade_enabled,
+                          .random_enabled        = player.random_enabled,
+                          .storage_loading       = storage->loading,
+                          .storage_error         = present_optional_message(storage->error),
+                          .image_storage_loading = storage->image_loading,
+                          .image_storage_error   = present_optional_message(storage->image_error) },
     };
 }
 
@@ -2628,9 +2631,20 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         return 1;
     }
 
+    LiveUiPreferences preferences;
+    auto              preferences_path = LiveUiPreferences::path();
+    if (preferences_path) {
+        auto saved = LiveUiPreferences::load(preferences_path->as_path());
+        if (saved.is_ok())
+            preferences = rstd::move(saved).unwrap();
+        else
+            rstd::io::eprintln("Qcm settings: {}", saved.unwrap_err().as_str());
+    }
     auto cover_cache_task = rstd::async::AbortOnDropHandle(
-        runtime->spawn_with([handle = runtime->handle(), cache_root = rstd::move(cache_root)]() mutable {
-            return open_cover_cache(rstd::move(handle), rstd::move(cache_root));
+        runtime->spawn_with([handle     = runtime->handle(),
+                             cache_root = rstd::move(cache_root),
+                             maximum    = preferences.image_disk_cache_mib]() mutable {
+            return open_cover_cache(rstd::move(handle), rstd::move(cache_root), maximum);
         }));
     auto       transport    = rstd::move(connection).unwrap();
     const auto stop_startup = [&](int status) {
@@ -2709,10 +2723,17 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     const Notify                 notify { [notices](String message) {
         if (! message.is_empty()) (void)notices.show({ .message = rstd::move(message) });
     } };
-    auto store_owner = Box<BackendStore, rstd::alloc::SharedAllocator>::make_in(
-        store_allocator(), graph, notify, diagnostics);
-    auto& store = *store_owner;
-    auto ram_source = host::DiagnosticRamSource::make([frames = rstd::move(frames).unwrap()] {
+    CoverDiskCache               disk_cache(runtime->handle(), *waker, rstd::move(cover_cache));
+    auto                         store_owner =
+        Box<BackendStore, rstd::alloc::SharedAllocator>::make_in(store_allocator(),
+                                                                 graph,
+                                                                 notify,
+                                                                 diagnostics,
+                                                                 disk_cache,
+                                                                 preferences,
+                                                                 rstd::move(preferences_path));
+    auto& store      = *store_owner;
+    auto  ram_source = host::DiagnosticRamSource::make([frames = rstd::move(frames).unwrap()] {
         const auto frame_memory = frames.snapshot();
         const auto ui_stats     = ui_memory_stats();
         auto       areas        = Vec<host::DiagnosticRamArea>::with_capacity(usize(3));
@@ -2745,7 +2766,7 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     CoverStore       covers(runtime->handle(), graph, port,
                             device.is_ok() ? Some(device.unwrap()) : None(), [wake = *waker] {
         (void)wake.request();
-    }, rstd::move(cover_cache));
+    }, disk_cache.store());
     constexpr Serial mib = 1024 * 1024;
     covers.set_retained_limit(Serial(store.ui_preferences().decode_cache_mib) * mib);
     auto gpu_cache_mib = store.ui_preferences().gpu_cache_mib;

@@ -239,7 +239,8 @@ auto Storage::restore_segment_clock() -> DbResult<empty> {
     };
     auto segments = rstd_try(maximum.template operator()<cache_db::SegmentRecord>());
     auto packs    = rstd_try(maximum.template operator()<cache_db::PackRecord>());
-    auto clock    = rstd::cmp::max(segments, packs);
+    auto versions = rstd_try(maximum.template operator()<cache_db::VersionRecord>());
+    auto clock    = rstd::cmp::max(rstd::cmp::max(segments, packs), versions);
     segment_clock = clock < i64() ? u64() : u64(clock.to_primitive());
     return Ok(empty {});
 }
@@ -529,22 +530,19 @@ auto Storage::evict_segments(u64 required) -> DbResult<empty> {
     Vec<segments_detail::EvictionCandidateRow> candidates;
     {
         auto       used = rstd_try(usage());
-        const bool over = used.image.saturating_add(used.audio)
-                              .saturating_add(used.metadata)
-                              .saturating_add(required) > capacity;
+        const bool over = ! used.fits(required);
         auto       rows = rstd_try(db.query(over ? segments_detail::eviction_candidates<true>
                                                  : segments_detail::eviction_candidates<false>));
         candidates =
             rstd_try(liorm::sqlito::all_rows(rows, segments_detail::eviction_candidate_projection));
     }
     for (const auto& candidate : candidates) {
-        auto used = rstd_try(usage());
         if (candidate.deleting == i64() && candidate.obsolete == i64() &&
-            used.image.saturating_add(used.audio)
-                    .saturating_add(used.metadata)
-                    .saturating_add(required) <= capacity)
-            continue;
-        auto id     = candidate.version_id;
+            rstd_try(usage()).fits(required))
+            break;
+        auto id = candidate.version_id;
+        if (auto value = versions.get(id))
+            if ((*value)->lease.strong_count() > usize()) continue;
         auto number = u64(candidate.number.to_primitive());
         auto pin    = pins.get(SegmentKey { id, number });
         if (pin.is_some() && (*pin)->upgrade()) continue;

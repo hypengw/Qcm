@@ -55,6 +55,13 @@ struct EvictionRow {
 inline constexpr liorm::RecordProjection<EvictionRow, &EvictionRow::id, &EvictionRow::obsolete>
     eviction_projection;
 
+inline constexpr liorm::TupleProjection<i64> version_id_projection;
+inline constexpr auto                        versions_by_kind = q::compile([](q::QueryBuilder& b) {
+    auto v = b.use(schema).table<VersionRecord>();
+    return version_id_projection.select(b, v.col<&VersionRecord::id>())
+        .from(v.source())
+        .where(v.col<&VersionRecord::kind>() == b.param<i64>("kind"_str));
+});
 inline constexpr auto recovery           = q::compile([](q::QueryBuilder& b) {
     auto tables = b.use(schema);
     auto v      = tables.table<VersionRecord>();
@@ -218,17 +225,13 @@ auto open_owner(ref<Path> root) -> DbResult<File> {
 }
 Storage::Storage(PathBuf path, File lock): root(rstd::move(path)), owner(rstd::move(lock)) {}
 
-auto Storage::open(sqlito::Connection& connection, PathBuf root, File owner, StartupTrace& trace)
-    -> DbResult<Storage> {
+auto Storage::open(sqlito::Connection& connection, PathBuf root, File owner, StartupTrace& trace,
+                   Option<u64> maximum_bytes) -> DbResult<Storage> {
     Storage store(rstd::move(root), rstd::move(owner));
     store.db.attach(connection);
     rstd_try(trace.measure(StartupStage::Migrate, [&] {
         return store.db.migrate();
     }));
-    if (auto capacity = rstd::env::var("QCM_RESOURCE_CACHE_BYTES"_str)) {
-        auto parsed = rstd::from_str<u64>(capacity->as_str());
-        if (parsed.is_ok()) store.capacity = *parsed;
-    }
     store.clock = now();
     rstd_try(trace.measure(StartupStage::SegmentClock, [&] {
         return store.restore_segment_clock();
@@ -240,6 +243,12 @@ auto Storage::open(sqlito::Connection& connection, PathBuf root, File owner, Sta
         return store.recover(trace);
     }));
     store.maintenance.start();
+    if (maximum_bytes.is_some()) {
+        rstd_try(store.set_maximum(*maximum_bytes));
+    } else if (auto capacity = rstd::env::var("QCM_RESOURCE_CACHE_BYTES"_str)) {
+        auto parsed = rstd::from_str<u64>(capacity->as_str());
+        if (parsed.is_ok() && *parsed != u64()) store.capacity = *parsed;
+    }
     return Ok(rstd::move(store));
 }
 auto Storage::path(ref<str> generation) const -> PathBuf {
@@ -411,8 +420,9 @@ auto Storage::lookup(ref<str> key) -> DbResult<Option<Version>> {
     if (id.is_some()) {
         auto value = version(*id);
         if (value.is_ok()) {
-            rstd_try(db.execute(
-                core_queries::touch, parameter("time"_str, now()), parameter("id"_str, *id)));
+            rstd_try(db.execute(core_queries::touch,
+                                parameter("time"_str, segment_tick()),
+                                parameter("id"_str, *id)));
             return Ok(Some(rstd::move(*value)));
         }
         rstd::log::warn("discarding invalid cache version: {}", rstd::move(value).unwrap_err());
@@ -455,7 +465,7 @@ auto Storage::create_layout(Metadata meta) -> DbResult<Version> {
                                      parameter("generation"_str, meta.generation.as_str()),
                                      parameter("meta"_str, encoded.as_str()),
                                      parameter("blocks"_str, index.bytes()),
-                                     parameter("time"_str, now())));
+                                     parameter("time"_str, segment_tick())));
         return Ok(rstd_try(liorm::sqlito::scalar<i64>(row)));
     });
     if (inserted.is_err()) {
@@ -689,7 +699,8 @@ void Storage::forget_file(ref<str> name) {
     }
 }
 auto Storage::usage() -> DbResult<Usage> {
-    auto result = file_usage_;
+    auto result          = file_usage_;
+    result.maximum_bytes = capacity;
     for (auto suffix : array<ref<str>, 3> { ""_str, "-wal"_str, "-shm"_str }) {
         auto path = root.join(rstd::format("meta.sqlite{}", suffix).as_str());
         auto meta = rstd::fs::metadata(path.as_path());
@@ -703,28 +714,41 @@ auto Storage::usage() -> DbResult<Usage> {
     }
     return Ok(result);
 }
+auto Storage::set_maximum(u64 bytes) -> DbResult<empty> {
+    if (bytes == u64()) return Err(Error::state("invalid resource cache capacity"_str));
+    auto previous = capacity;
+    capacity      = bytes;
+    auto result   = reserve_space(u64());
+    if (result.is_err()) capacity = previous;
+    return result;
+}
+auto Storage::clear_audio() -> DbResult<empty> {
+    Vec<tuple<i64>> ids;
+    {
+        auto kind = rstd_try(encode_kind(ResourceKind::Audio));
+        auto rows = rstd_try(db.query(core_queries::versions_by_kind, parameter("kind"_str, kind)));
+        ids       = rstd_try(liorm::sqlito::all_rows(rows, core_queries::version_id_projection));
+    }
+    rstd_try(clear_packs());
+    for (const auto& id : ids) rstd_try(erase_version(rstd::get<0>(id)));
+    return Ok(empty {});
+}
 auto Storage::reserve_space(u64 required) -> DbResult<empty> {
     const auto current     = rstd_try(usage());
     auto       reservation = required;
     if (building.is_some()) reservation = reservation.saturating_add(building->remaining);
-    if (current.image.saturating_add(current.audio)
-            .saturating_add(current.metadata)
-            .saturating_add(reservation) <= capacity)
-        return Ok(empty {});
+    if (current.fits(reservation)) return Ok(empty {});
     return evict(required);
 }
 auto Storage::evict(u64 required) -> DbResult<empty> {
+    const bool allocating = required != u64();
     if (building.is_some()) required = required.saturating_add(building->remaining);
     auto current = rstd_try(usage());
-    bool over    = current.image.saturating_add(current.audio)
-                       .saturating_add(current.metadata)
-                       .saturating_add(required) > capacity;
+    bool over    = ! current.fits(required);
     if (over && ! garbage.is_empty()) {
         cleanup_garbage(rstd::time::Instant::now(), true);
         current = rstd_try(usage());
-        over    = current.image.saturating_add(current.audio)
-                      .saturating_add(current.metadata)
-                      .saturating_add(required) > capacity;
+        over    = ! current.fits(required);
     }
     Vec<core_queries::EvictionRow> ids;
     {
@@ -735,20 +759,17 @@ auto Storage::evict(u64 required) -> DbResult<empty> {
     rstd_try(evict_packs(required));
     rstd_try(evict_segments(required));
     for (const auto& entry : ids) {
-        current    = rstd_try(usage());
-        auto bytes = current.image.saturating_add(current.audio).saturating_add(current.metadata);
-        if (entry.obsolete == i64() && bytes.saturating_add(required) <= capacity) continue;
+        if (entry.obsolete == i64() && rstd_try(usage()).fits(required)) break;
         auto id = entry.id;
         if (auto value = versions.get(id))
             if ((*value)->lease.strong_count() > usize()) continue;
         if (auto cleanup = erase_version(id); cleanup.is_err())
             rstd::log::warn("cache deletion deferred: {}", rstd::move(cleanup).unwrap_err());
     }
-    current = rstd_try(usage());
-    if (current.image.saturating_add(current.audio)
-            .saturating_add(current.metadata)
-            .saturating_add(required) > capacity)
-        return Err(Error::state("cache capacity reached"_str));
+    if (! rstd_try(usage()).fits(required)) {
+        if (allocating) return Err(Error::state("cache capacity reached"_str));
+        maintenance.request();
+    }
     return Ok(empty {});
 }
 } // namespace qcm::backend::resource_cache

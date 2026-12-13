@@ -47,7 +47,7 @@ public:
     Store(Store&&) noexcept;
     ~Store();
     auto        clone() const -> Store;
-    static auto open(PathBuf root) -> StorageFuture<Store>;
+    static auto open(PathBuf root, Option<u64> maximum_bytes = None()) -> StorageFuture<Store>;
     auto        lookup(String key) const -> StorageFuture<Option<Version>>;
     auto        create(Metadata meta) const -> StorageFuture<Version>;
     auto        read(Version version, u64 block) const -> StorageFuture<Option<Bytes>>;
@@ -58,6 +58,8 @@ public:
     auto        missing_range(Version version, Range range) const -> StorageFuture<Range>;
     auto        invalidate(i64 provider) const -> StorageFuture<empty>;
     auto        usage() const -> StorageFuture<Usage>;
+    auto        set_maximum(u64 bytes) const -> StorageFuture<empty>;
+    auto        clear_audio() const -> StorageFuture<empty>;
     auto        checkpoint() const -> StorageFuture<empty>;
     auto        retire(Version version) const -> StorageFuture<empty>;
     auto        shutdown() const -> StorageFuture<empty>;

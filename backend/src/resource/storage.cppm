@@ -94,7 +94,8 @@ struct Storage {
     File                             owner;
     Storage(PathBuf path, File lock);
     Storage(Storage&&) = default;
-    static auto open(sqlito::Connection&, PathBuf, File, StartupTrace&) -> DbResult<Storage>;
+    static auto open(sqlito::Connection&, PathBuf, File, StartupTrace&,
+                     Option<u64> maximum_bytes = None()) -> DbResult<Storage>;
     auto        path(ref<str>) const -> PathBuf;
     auto        recover(StartupTrace&) -> DbResult<empty>;
     auto        load(i64) -> DbResult<Resident*>;
@@ -113,6 +114,8 @@ struct Storage {
     auto        reserve_index(usize) -> DbResult<empty>;
     auto        erase_version(i64) -> DbResult<empty>;
     auto        usage() -> DbResult<Usage>;
+    auto        set_maximum(u64 bytes) -> DbResult<empty>;
+    auto        clear_audio() -> DbResult<empty>;
     void        record_file(String, u64, ResourceKind);
     void        forget_file(ref<str>);
     auto        maintain(Instant now = Instant::now()) -> DbResult<empty>;
@@ -157,6 +160,7 @@ struct Storage {
     auto        delete_pack(ref<str>) -> DbResult<empty>;
     auto        retain_packs(HashMap<String, ResourceKind>&) -> DbResult<empty>;
     auto        evict_packs(u64) -> DbResult<empty>;
+    auto        clear_packs() -> DbResult<empty>;
     auto        invalidate_packs(i64) -> DbResult<empty>;
 
 private:

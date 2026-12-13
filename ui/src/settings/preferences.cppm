@@ -59,17 +59,20 @@ struct Preferences {
     StreamingQuality        streaming_quality { StreamingQuality::Exhigh };
     bool                    random_playback {};
     unsigned                decode_cache_mib { 32 }, gpu_cache_mib { 32 };
+    unsigned                image_disk_cache_mib { 128 };
     bool                    diagnostics_enabled {};
 
     friend auto operator==(const Preferences&, const Preferences&) -> bool = default;
 };
 
 struct StorageUsage {
-    u64 media_bytes {}, image_bytes {}, database_bytes {};
+    Option<u64> media_bytes, image_bytes, database_bytes;
+    u64         media_limit_bytes {}, image_limit_bytes {};
 
-    auto total_bytes() const -> u128 {
-        return u128(media_bytes.to_primitive()) + u128(image_bytes.to_primitive()) +
-               u128(database_bytes.to_primitive());
+    auto total_bytes() const -> Option<u128> {
+        if (! media_bytes || ! image_bytes || ! database_bytes) return None();
+        return Some(u128(media_bytes->to_primitive()) + u128(image_bytes->to_primitive()) +
+                    u128(database_bytes->to_primitive()));
     }
 };
 
@@ -77,6 +80,8 @@ struct SettingsPresentation {
     bool fade_enabled { true }, random_enabled { true }, gpu_cache_enabled { true };
     bool storage_loading {};
     rstd::rc::Rc<const String> storage_error;
+    bool                       image_storage_loading {};
+    rstd::rc::Rc<const String> image_storage_error;
 };
 
 enum class PreferencesAction
@@ -93,6 +98,10 @@ enum class PreferencesAction
     SetGpuCache,
     SetDiagnostics,
     ReloadStorage,
+    ClearMediaCache,
+    ClearImageCache,
+    SetMediaCacheLimit,
+    SetImageCacheLimit,
     SetLanguage
 };
 
@@ -108,7 +117,7 @@ struct PreferencesViewArgs {
     Preferences          model;
     PreferencesActions   send;
     vui::Size            viewport;
-    Option<StorageUsage> usage;
+    StorageUsage         usage;
     SettingsPresentation presentation;
 };
 } // namespace qcm::vui_ui
@@ -173,6 +182,33 @@ struct Range {
 constexpr Range fade_range { 1000, 20 };
 constexpr Range image_cache_range { image_cache_maximum_mib, image_cache_step_mib };
 
+constexpr unsigned media_limits_mib[] { 1024, 2048, 4096, 8192, 16384, 32768, 65536, 131072 };
+constexpr unsigned image_limits_mib[] { 32, 64, 128, 256, 512, 1024 };
+
+template<unsigned N>
+struct CacheOptions {
+    Message caption, calculating, limit;
+    const unsigned (&choices)[N];
+    PreferencesAction clear, set_limit;
+
+    auto accepts(unsigned value) const -> bool {
+        for (auto limit_mib : choices)
+            if (limit_mib == value) return true;
+        return false;
+    }
+};
+
+constexpr CacheOptions media_options {
+    &SettingsMessages::storage_media_cache, &SettingsMessages::storage_calculating_media_cache,
+    &SettingsMessages::storage_media_limit, media_limits_mib,
+    PreferencesAction::ClearMediaCache,     PreferencesAction::SetMediaCacheLimit
+};
+constexpr CacheOptions image_options {
+    &SettingsMessages::storage_image_cache, &SettingsMessages::storage_calculating_image_cache,
+    &SettingsMessages::storage_image_limit, image_limits_mib,
+    PreferencesAction::ClearImageCache,     PreferencesAction::SetImageCacheLimit
+};
+
 template<class T, unsigned N>
 auto choice_from_value(const Choice<T> (&choices)[N], unsigned value) -> Option<T> {
     for (auto choice : choices)
@@ -199,11 +235,28 @@ auto swatch_color(unsigned rgb) -> Color {
 }
 } // namespace
 
+export auto valid_image_disk_cache_mib(unsigned value) -> bool {
+    return image_options.accepts(value);
+}
+
+export auto valid_media_disk_cache_mib(unsigned value) -> bool {
+    return media_options.accepts(value);
+}
+
 export auto apply_preferences(Preferences& model, SettingsRoute route, PreferencesCommand command)
     -> bool {
     const auto value = command.value;
     switch (command.action) {
-    case PreferencesAction::ReloadStorage: return false;
+    case PreferencesAction::ReloadStorage:
+    case PreferencesAction::ClearMediaCache:
+    case PreferencesAction::ClearImageCache:
+    case PreferencesAction::SetMediaCacheLimit: return false;
+    case PreferencesAction::SetImageCacheLimit:
+        if (route != SettingsRoute::Storage || ! valid_image_disk_cache_mib(value) ||
+            model.image_disk_cache_mib == value)
+            return false;
+        model.image_disk_cache_mib = value;
+        return true;
     case PreferencesAction::SetLanguage:
         if (route != SettingsRoute::Language) return false;
         for (const auto& choice : ui_languages) {
@@ -571,11 +624,20 @@ auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Sc
                        theme);
 }
 
+auto menu_trailing(String label) -> mat::OptionalListItemSlot {
+    return [label = rstd::move(label)](const mat::ListItemScope& scope) {
+        return cx::Row { scope.text(label.as_str()),
+                         mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap() }
+            .gap(4)
+            .align_y(Alignment::Center);
+    };
+}
+
 [[vui::compose]]
 auto quality_setting(StreamingQuality current, SettingsMenu menu, const mat::Theme& theme)
     -> cx::Element {
     const auto messages = l10n::settings::messages();
-    String label;
+    String     label;
     for (auto choice : streaming_qualities)
         if (choice.value == current) label = (messages.*choice.label)();
     return mat::list_item({
@@ -584,16 +646,7 @@ auto quality_setting(StreamingQuality current, SettingsMenu menu, const mat::The
                               .on_click          = menu.show(),
                               .segment           = mat::ListItemSegment::Single,
                               .colors            = Some(settings_item_colors(theme)),
-                              .trailing =
-                                  [label = rstd::move(label)](const mat::ListItemScope& scope) {
-                                      return cx::Row { scope.text(label.as_str()),
-                                                       mat::symbol(icons::expand_more(),
-                                                                   scope.icon_size,
-                                                                   scope.color)
-                                                           .unwrap() }
-                                          .gap(4)
-                                          .align_y(Alignment::Center);
-                                  },
+                              .trailing          = menu_trailing(rstd::move(label)),
                           })
         .reference(menu.anchor);
 }
@@ -787,72 +840,104 @@ auto pretty_bytes(double bytes) -> String {
 }
 
 [[vui::compose]]
-auto storage_pane(String caption, Message loading_label, Option<u64> bytes, bool loading,
-                  bool cache, Scalar width, const mat::Theme& theme) -> cx::Element {
-    using rstd::cmp::min;
-    constexpr Scalar gap = 8, clear_width = 80, min_stats_width = 120;
-    const auto       inset         = min(Scalar(12), width / 4);
-    const auto       content_width = width - 2 * inset;
-    const bool       inline_clear  = cache && content_width >= min_stats_width + gap + clear_width;
-    const auto       stats_width = inline_clear ? content_width - gap - clear_width : content_width;
-
-    auto value = cx::Element {};
+auto storage_usage_row(String caption, Message loading_label, Option<u64> bytes, bool loading,
+                       const mat::Theme& theme, mat::OptionalListItemSlot clear = {})
+    -> cx::Element {
+    const auto        segment = clear ? mat::ListItemSegment::First : mat::ListItemSegment::Single;
+    mat::ListItemArgs row { .headline = rstd::move(caption), .trailing = rstd::move(clear) };
     if (loading) {
-        value = mat::circular_progress_indicator(
-            { .extent    = Some(Scalar(24)),
-              .thickness = Some(Scalar(2)),
-              .color     = Some(Color(theme.colors.primary)),
-              .label     = (l10n::settings::messages().*loading_label)() });
+        row.state_description  = (l10n::settings::messages().*loading_label)();
+        row.supporting_content = [label = row.state_description.clone()] {
+            return mat::circular_progress_indicator({ .extent    = Some(Scalar(24)),
+                                                      .thickness = Some(Scalar(2)),
+                                                      .label     = label.clone() });
+        };
     } else {
-        const auto size = bytes ? pretty_bytes(double(bytes->to_primitive()))
-                                : l10n::settings::storage_unavailable();
-        value           = title(size.as_str(), theme);
+        row.supporting        = bytes ? pretty_bytes(double(bytes->to_primitive()))
+                                      : l10n::settings::storage_unavailable();
+        row.state_description = row.supporting.clone();
     }
-    auto items = cx::elements({
-        cx::Column { support(caption.as_str(), theme), rstd::move(value) }
-            .width(stats_width)
-            .gap(4)
-            .align_y(Alignment::Center),
-    });
-    if (cache) {
-        auto style             = mat::button_style(theme, mat::ButtonVariant::Filled);
-        style.container_height = 36;
-        style.radius           = 18;
-        style.content_padding  = { 12, 0, 12, 0 };
-        items.push(mat::button({
-                                   .label = l10n::settings::storage_clear(),
-                                   .on_click =
-                                       [] {
-                                       },
-                                   .enabled = false,
-                                   .variant = mat::ButtonVariant::Filled,
-                                   .style   = Some(style),
-                               })
-                       .layout(LayoutStyle { .width      = Some(min(clear_width, content_width)),
-                                             .horizontal = Alignment::End,
-                                             .vertical   = Alignment::Center }));
-    }
+    return grouped_row(rstd::move(row), segment, theme);
+}
 
-    auto content = (inline_clear ? cx::row(rstd::move(items)) : cx::column(rstd::move(items)))
-                       .width(content_width)
-                       .align_x(Alignment::Center)
-                       .gap(gap)
-                       .hit_self(false);
-    return cx::Column { rstd::move(content) }.style(NodeStyleBuilder {}
-                                                        .width(width)
-                                                        .padding(min(Scalar(8), inset))
-                                                        .radius(theme.shapes.medium.radii.top_left)
-                                                        .background(settings_item_colors(theme).normal.container)
-                                                        .hit_self(false)
-                                                        .build());
+template<const auto& options>
+[[vui::compose]]
+auto cache_limit_menu(u64 limit, PreferencesActions send, SettingsMenu menu) -> cx::Element {
+    return mat::dropdown_menu({
+        .expanded           = menu.enabled && menu.open.get(),
+        .anchor             = menu.anchor,
+        .on_dismiss_request = menu.dismiss(),
+        .content =
+            [limit, send, open = menu.open] {
+                Vec<cx::Element> items;
+                Index            index {};
+                constexpr Index  count = sizeof(options.choices) / sizeof(options.choices[0]);
+                for (auto mib : options.choices) {
+                    const auto bytes    = u64(mib) * u64(1024 * 1024);
+                    const bool selected = bytes == limit;
+                    items.push(mat::dropdown_menu_item(
+                                   {
+                                       .label = pretty_bytes(double(bytes.to_primitive())),
+                                       .on_click =
+                                           [send, open, mib, selected] {
+                                               if (open.set(false).is_ok() && ! selected)
+                                                   send({ options.set_limit, mib });
+                                           },
+                                       .selected = Some(bool(selected)),
+                                       .position = { index++, count },
+                                   })
+                                   .key(cx::Key { Serial(mib) }));
+                }
+                return mat::dropdown_menu_group({ .items = rstd::move(items) });
+            },
+    });
+}
+
+template<const auto& options>
+[[vui::compose]]
+auto cache_pane(Option<u64> bytes, u64 limit, bool loading, PreferencesActions send,
+                const mat::Theme& theme) -> cx::Element {
+    const auto messages = l10n::settings::messages();
+    const auto menu     = remember_settings_menu(! loading && bytes && limit != u64());
+    auto       usage =
+        storage_usage_row((messages.*options.caption)(),
+                          options.calculating,
+                          bytes,
+                          loading,
+                          theme,
+                          [enabled = menu.enabled, send] {
+                              return mat::button({ .label    = l10n::settings::storage_clear(),
+                                                   .on_click = pick(send, options.clear, 0),
+                                                   .enabled  = enabled,
+                                                   .variant  = mat::ButtonVariant::Outlined });
+                          });
+    auto value = limit != u64() ? pretty_bytes(double(limit.to_primitive()))
+                 : loading      ? l10n::settings::storage_calculating()
+                                : l10n::settings::storage_unavailable();
+    auto row   = grouped_row(
+                     {
+                         .headline          = (messages.*options.limit)(),
+                         .state_description = value.clone(),
+                         .on_click          = menu.show(),
+                         .enabled           = menu.enabled,
+                         .trailing          = menu_trailing(rstd::move(value)),
+                     },
+                     mat::ListItemSegment::Last,
+                     theme)
+                     .reference(menu.anchor);
+    return cx::Column {
+        cx::Column { rstd::move(usage), rstd::move(row) }.gap(mat::list_item_segment_gap()),
+        cache_limit_menu<options>(limit, send, menu),
+    };
 }
 
 [[vui::compose]]
-auto storage_page(Option<StorageUsage> usage, PreferencesActions send, Scalar width,
-                  SettingsPresentation presentation, const mat::Theme& theme) -> cx::Element {
-    const bool loading = presentation.storage_loading;
+auto storage_page(StorageUsage usage, PreferencesActions send, SettingsPresentation presentation,
+                  const mat::Theme& theme) -> cx::Element {
+    const bool loading = presentation.storage_loading || presentation.image_storage_loading;
+    const auto total   = usage.total_bytes();
     const auto value   = loading ? l10n::settings::storage_calculating()
-                         : usage ? pretty_bytes(double(usage->total_bytes().to_primitive()))
+                         : total ? pretty_bytes(double(total->to_primitive()))
                                  : l10n::settings::storage_unavailable();
     auto       rows    = cx::elements({
         cx::Column { support(l10n::settings::storage_used_space().as_str(), theme),
@@ -860,36 +945,27 @@ auto storage_page(Option<StorageUsage> usage, PreferencesActions send, Scalar wi
                           theme,
                           mat::TypographyRole::HeadlineSmall,
                           theme.colors.on_surface) },
-        cx::Column {
-            storage_pane(l10n::settings::storage_media_cache(),
-                         &SettingsMessages::storage_calculating_media_cache,
-                         usage ? Some(u64(usage->media_bytes)) : None<u64>(),
-                         loading,
-                         true,
-                         width,
-                         theme),
-            storage_pane(l10n::settings::storage_image_cache(),
-                         &SettingsMessages::storage_calculating_image_cache,
-                         usage ? Some(u64(usage->image_bytes)) : None<u64>(),
-                         loading,
-                         true,
-                         width,
-                         theme),
-            storage_pane(l10n::settings::storage_database(),
-                         &SettingsMessages::storage_calculating_database,
-                         usage ? Some(u64(usage->database_bytes)) : None<u64>(),
-                         loading,
-                         false,
-                         width,
-                         theme),
-        }
-            .gap(12),
+        cache_pane<media_options>(
+            usage.media_bytes, usage.media_limit_bytes, presentation.storage_loading, send, theme),
+        cache_pane<image_options>(usage.image_bytes,
+                                  usage.image_limit_bytes,
+                                  presentation.image_storage_loading,
+                                  send,
+                                  theme),
+        storage_usage_row(l10n::settings::storage_database(),
+                          &SettingsMessages::storage_calculating_database,
+                          usage.database_bytes,
+                          presentation.storage_loading,
+                          theme),
     });
-    if (presentation.storage_error) {
-        rows.push(text(presentation.storage_error->as_str(),
-                       theme,
-                       mat::TypographyRole::BodyMedium,
-                       theme.colors.error));
+    if (presentation.storage_error || presentation.image_storage_error) {
+        const auto add_error = [&](const rstd::rc::Rc<const String>& error) {
+            if (error)
+                rows.push(text(
+                    error->as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.error));
+        };
+        add_error(presentation.storage_error);
+        add_error(presentation.image_storage_error);
         rows.push(mat::button({
             .label    = l10n::settings::retry(),
             .on_click = pick(send, PreferencesAction::ReloadStorage, 0),
@@ -913,7 +989,8 @@ auto preferences_content(PreferencesViewArgs args) -> cx::Element {
         return queue_page(model.random_playback, send, presentation.random_enabled, theme);
     case SettingsRoute::Performance:
         return performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
-    case SettingsRoute::Storage: return storage_page(usage, send, width, presentation, theme);
+    case SettingsRoute::Storage:
+        return storage_page(usage, send, presentation, theme);
     default: return {};
     }
 }

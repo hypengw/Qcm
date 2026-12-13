@@ -14,7 +14,6 @@ using namespace rstd::prelude;
 using namespace rstd::literals;
 using rstd::async::RuntimeHandle;
 using rstd::async::coro;
-using rstd::path::PathBuf;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using rstd::sync::atomic::Atomic;
@@ -301,30 +300,6 @@ auto CoverSource::request(u16 port, ref<str> media_partition) const -> Option<nc
         execution.partition = String::make(media_partition);
     }
     return Some(rstd::move(request));
-}
-
-auto open_cover_cache(RuntimeHandle runtime, Option<String> configured_root)
-    -> coro<Option<Arc<dyn<http::CacheStore>>>> {
-    PathBuf root;
-    if (configured_root && ! configured_root->is_empty()) {
-        root = PathBuf::from(configured_root->as_str());
-    } else {
-        auto dirs = rstd::dirs::BaseDirs::detect();
-        if (dirs.is_err() || ! dirs->cache_dir()) co_return None();
-        root = PathBuf::from(*dirs->cache_dir()).join("Qcm/Qcm"_str);
-#ifdef _WIN32
-        root.push("cache"_str);
-#endif
-    }
-    auto cache = co_await http::DiskCache::open_in(
-        rstd::move(runtime), root.join("vui-images"_str),
-        vui::image_allocator(vui::ImageMemoryKind::Control),
-        { .max_bytes = usize(128 * 1024 * 1024) });
-    if (cache.is_err()) {
-        rstd::io::eprintln("Qcm cover disk cache unavailable: {}", cache.as_ref().unwrap_err());
-        co_return None();
-    }
-    co_return Some(cache->store());
 }
 
 CoverStore::CoverStore(RuntimeHandle runtime, vui::state::Graph& graph, u16 port,

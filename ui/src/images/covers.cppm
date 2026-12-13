@@ -72,9 +72,6 @@ struct Impl<clone::Clone, qcm::vui_ui::CoverSource>
 
 namespace qcm::vui_ui
 {
-export auto open_cover_cache(RuntimeHandle runtime, Option<String> configured_root)
-    -> coro<Option<Arc<dyn<http::CacheStore>>>>;
-
 export class CoverStore {
     using Baker      = Arc<Mutex<BackdropBaker>>;
     using CancelFlag = Arc<Atomic<bool>>;

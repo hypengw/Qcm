@@ -107,8 +107,11 @@ public:
     // Arc constructs in place; only open can supply its construction key.
     explicit ResourceCache(OpenKey, Box<State> state);
     ~ResourceCache();
-    static auto open(rstd::path::PathBuf root) -> coro<ServiceResult<Arc<ResourceCache>>>;
+    static auto open(rstd::path::PathBuf root, Option<u64> maximum_bytes = None())
+        -> coro<ServiceResult<Arc<ResourceCache>>>;
     auto        usage() const -> coro<ServiceResult<Usage>>;
+    auto        set_maximum(u64 bytes) const -> coro<ServiceResult<empty>>;
+    auto        clear_audio() const -> coro<ServiceResult<empty>>;
     auto        invalidate(i64 provider) const -> coro<ServiceResult<empty>>;
     auto        shutdown() const -> coro<ServiceResult<empty>>;
     auto        delivery(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;

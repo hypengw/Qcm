@@ -780,17 +780,27 @@ public:
                        activate("Back from settings"_str);
             case 212: return activate("Storage"_str);
             case 213: {
-                const auto unavailable = l10n::settings::messages("en"_str).storage_unavailable();
-                const auto clear       = l10n::settings::messages("en"_str).storage_clear();
-                unsigned unavailable_values {}, clear_buttons {};
+                const auto messages    = l10n::settings::messages("en"_str);
+                const auto unavailable = messages.storage_unavailable();
+                const auto clear       = messages.storage_clear();
+                unsigned   clear_buttons {};
                 for (const auto& node : snapshot.nodes()) {
                     const auto label = node.properties.label.as_str();
-                    if (label == unavailable.as_str()) ++unavailable_values;
                     if (label != clear.as_str()) continue;
                     if (node.enabled) return false;
                     ++clear_buttons;
                 }
-                return unavailable_values == 4 && clear_buttons == 2 &&
+                return clear_buttons == 2 && has(snapshot, unavailable.as_str()) &&
+                       has_value(snapshot,
+                                 messages.storage_media_cache().as_str(),
+                                 unavailable.as_str()) &&
+                       has_value(snapshot,
+                                 messages.storage_image_cache().as_str(),
+                                 unavailable.as_str()) &&
+                       has_value(
+                           snapshot, messages.storage_database().as_str(), unavailable.as_str()) &&
+                       disabled(snapshot, messages.storage_media_limit().as_str()) &&
+                       disabled(snapshot, messages.storage_image_limit().as_str()) &&
                        activate("Back from settings"_str);
             }
             case 214: return activate("Network"_str);

@@ -53,8 +53,11 @@ auto ResourceCache::acquire_error(AcquireError error) -> Error {
     return Error::state("resource capacity acquisition failed"_str, rstd::move(error));
 }
 
-auto ResourceCache::open(rstd::path::PathBuf root) -> coro<ServiceResult<Arc<ResourceCache>>> {
-    auto opened = co_await Store::open(root.join("resources-v1"_str));
+auto ResourceCache::open(rstd::path::PathBuf root, Option<u64> maximum_bytes)
+    -> coro<ServiceResult<Arc<ResourceCache>>> {
+    if (maximum_bytes.is_some() && *maximum_bytes == u64())
+        co_return Err(Error::state("invalid resource cache capacity"_str));
+    auto opened = co_await Store::open(root.join("resources-v1"_str), maximum_bytes);
     auto store  = [&]() -> Option<Store> {
         if (opened.is_ok()) return Some(rstd::move(opened).unwrap());
         rstd::log::warn("resource cache unavailable: {}", opened.as_ref().unwrap_err());
@@ -65,8 +68,16 @@ auto ResourceCache::open(rstd::path::PathBuf root) -> coro<ServiceResult<Arc<Res
     co_return Ok(rstd::move(cache));
 }
 auto ResourceCache::usage() const -> coro<ServiceResult<Usage>> {
-    if (state_->store.is_none()) co_return Ok(Usage {});
+    if (state_->store.is_none()) co_return Err(Error::state("resource cache unavailable"_str));
     co_return co_await storage().usage();
+}
+auto ResourceCache::set_maximum(u64 bytes) const -> coro<ServiceResult<empty>> {
+    if (state_->store.is_none()) co_return Err(Error::state("resource cache unavailable"_str));
+    co_return co_await storage().set_maximum(bytes);
+}
+auto ResourceCache::clear_audio() const -> coro<ServiceResult<empty>> {
+    if (state_->store.is_none()) co_return Err(Error::state("resource cache unavailable"_str));
+    co_return co_await storage().clear_audio();
 }
 auto ResourceCache::wait_stopped() const -> coro<empty> {
     auto stopped = state_->stop.subscribe();

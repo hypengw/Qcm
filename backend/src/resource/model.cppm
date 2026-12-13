@@ -25,7 +25,11 @@ enum class ResourceKind
     Audio = 1
 };
 struct Usage {
-    u64 image {}, audio {}, metadata {};
+    u64  image {}, audio {}, metadata {}, maximum_bytes {};
+    auto fits(u64 required) const -> bool {
+        return image.saturating_add(audio).saturating_add(metadata).saturating_add(required) <=
+               maximum_bytes;
+    }
 };
 struct LocalFile {
     PathBuf path;

@@ -4,6 +4,7 @@ module;
 module qcm.vui_ui;
 import :backend.store;
 import :memory;
+import :images.disk_cache;
 import :pages.artist;
 import :backend.albums;
 import :backend.artist;
@@ -53,21 +54,25 @@ namespace cx   = vui::compose;
 
 namespace qcm::vui_ui
 {
-BackendStore::BackendStore(vui::state::Graph& graph, cx::Action<void(String)> notify, bool launch_diagnostics)
+BackendStore::BackendStore(vui::state::Graph& graph, cx::Action<void(String)> notify,
+                           bool launch_diagnostics, CoverDiskCache& disk_cache,
+                           LiveUiPreferences settings, Option<rstd::path::PathBuf> settings_path)
     : graph_(graph),
       notify_(rstd::move(notify)),
       state_(cell(snapshot_)),
-      player_(cell(
-          make_store_rc<PlaybackState>(project_playback(nullptr, nullptr, false).state).to_const())),
+      player_(cell(make_store_rc<PlaybackState>(project_playback(nullptr, nullptr, false).state)
+                       .to_const())),
       playback_position_(graph.cell(PlaybackPosition {}).unwrap()),
       current_song_(graph_.cell(i64()).unwrap()),
       playing_media_(cell<PlayingMedia>()),
       song_favorite_activity_(graph.cell(SongFavoriteActivity {}).unwrap()),
       playback_settings_(graph.cell(PlaybackSettingsView {}).unwrap()),
       storage_settings_(cell<StorageSettingsView>()),
+      disk_cache_(disk_cache),
       network_settings_view_(cell<LiveNetworkSnapshot>()),
       ui_preferences_(graph.cell(LiveUiPreferences {}).unwrap()),
-      ui_preferences_path_(LiveUiPreferences::path()),
+      ui_settings_(settings),
+      ui_preferences_path_(rstd::move(settings_path)),
       launch_diagnostics_(launch_diagnostics),
       lyrics_view_(cell<BackendLyrics>()),
       queue_view_(cell<QueueSnapshot>()),
@@ -92,13 +97,6 @@ BackendStore::BackendStore(vui::state::Graph& graph, cx::Action<void(String)> no
     }
     restore_library_preferences(preferences);
     providers_.disabled_libraries(rstd::move(preferences.disabled_libraries));
-    if (ui_preferences_path_) {
-        auto saved = LiveUiPreferences::load(ui_preferences_path_->as_path());
-        if (saved.is_ok())
-            ui_settings_ = rstd::move(saved).unwrap();
-        else
-            rstd::io::eprintln("Qcm settings: {}", saved.unwrap_err().as_str());
-    }
     publish_ui_preferences();
 }
 
@@ -350,7 +348,12 @@ void BackendStore::offline(ClientMessage error) {
         .set(queue_view_, make_store_rc<QueueSnapshot>().to_const())
         .unwrap();
     update.set(playback_settings_, PlaybackSettingsView {}).unwrap();
-    update.set(storage_settings_, make_store_rc<StorageSettingsView>().to_const()).unwrap();
+    storage_.usage.media_bytes       = None();
+    storage_.usage.database_bytes    = None();
+    storage_.usage.media_limit_bytes = {};
+    storage_.loading                 = false;
+    storage_.error                   = published->error;
+    update.set(storage_settings_, make_store_rc<StorageSettingsView>(storage_).to_const()).unwrap();
     network_settings_.disconnected();
     update.set(network_settings_view_, network_settings_.snapshot()).unwrap();
     storage_request_ = {};
@@ -905,24 +908,22 @@ void BackendStore::receive(const rstd::bytes::Bytes& bytes) {
     }
     if (! push && serial == storage_request_) {
         storage_request_ = {};
-        StorageSettingsView view;
+        storage_.loading = false;
         if (payload && payload->is_get_storage_info_rsp()) {
             const auto& usage = *payload->as_get_storage_info_rsp();
-            if (usage.f_media_size >= i64() && usage.f_image_size >= i64() &&
-                usage.f_database_size >= i64())
-                view.usage = Some(StorageUsage { u64(usage.f_media_size.to_primitive()),
-                                                 u64(usage.f_image_size.to_primitive()),
-                                                 u64(usage.f_database_size.to_primitive()) });
+            if (usage.f_media_size >= i64() && usage.f_database_size >= i64()) {
+                storage_.usage.media_bytes       = Some(u64(usage.f_media_size.to_primitive()));
+                storage_.usage.media_limit_bytes = usage.f_media_limit_bytes;
+                storage_.usage.database_bytes    = Some(u64(usage.f_database_size.to_primitive()));
+                publish_storage();
+                return;
+            }
         }
-        if (! view.usage) {
-            auto error =
-                payload && payload->is_rsp() && ! payload->as_rsp()->f_message.is_empty()
-                    ? ClientMessage::external(payload->as_rsp()->f_message.as_str())
-                    : ClientMessage { ClientMessageKind::StorageUsageFailed };
-            view.error = make_store_rc<ClientMessage>(rstd::move(error)).to_const();
-        }
-        storage_settings_.set(make_store_rc<StorageSettingsView>(rstd::move(view)).to_const())
-            .unwrap();
+        auto error     = payload && payload->is_rsp() && ! payload->as_rsp()->f_message.is_empty()
+                             ? ClientMessage::external(payload->as_rsp()->f_message.as_str())
+                             : ClientMessage { ClientMessageKind::StorageUsageFailed };
+        storage_.error = make_store_rc<ClientMessage>(rstd::move(error)).to_const();
+        publish_storage();
         return;
     }
     if (push && payload && payload->is_provider_meta_status_msg()) {
@@ -1312,28 +1313,106 @@ auto BackendStore::song_row_access() -> SongRowHandle {
 }
 
 void BackendStore::load_storage_settings() {
-    if (! admitted_ || storage_request_ != i32()) return;
-    auto serial =
-        send(MessageType::v_GET_STORAGE_INFO_REQ,
-             Payload::make_get_storage_info_req(make_wire_box<wire::M_GetStorageInfoReq>()));
-    StorageSettingsView view;
-    if (serial.is_ok()) {
-        storage_request_ = *serial;
-        view.loading     = true;
-    } else {
-        rstd::io::eprintln("Qcm storage: {}", serial.unwrap_err().as_str());
-        view.error =
-            make_store_rc<ClientMessage>(ClientMessage { ClientMessageKind::StorageUsageFailed })
-                .to_const();
+    request_storage({ PreferencesAction::ReloadStorage });
+}
+
+void BackendStore::request_storage(PreferencesCommand command) {
+    using enum PreferencesAction;
+    const auto action = command.action;
+    const bool query  = action == ReloadStorage;
+    if (action == SetImageCacheLimit && ! valid_image_disk_cache_mib(command.value)) return;
+    if (action == SetMediaCacheLimit && ! valid_media_disk_cache_mib(command.value)) return;
+
+    if (! storage_.image_loading &&
+        (query || action == ClearImageCache || action == SetImageCacheLimit)) {
+        using Action                     = CoverDiskCache::Action;
+        storage_.image_error             = {};
+        storage_.usage.image_bytes       = None();
+        storage_.usage.image_limit_bytes = {};
+        storage_.image_loading =
+            disk_cache_.request(query                       ? Action::Query
+                                : action == ClearImageCache ? Action::Clear
+                                                            : Action::SetMaximum,
+                                command.value);
+        if (! storage_.image_loading)
+            storage_.image_error =
+                make_store_rc<ClientMessage>(ClientMessageKind::ImageUsageFailed).to_const();
     }
-    storage_settings_.set(make_store_rc<StorageSettingsView>(rstd::move(view)).to_const()).unwrap();
+
+    if (! storage_.loading &&
+        (query || action == ClearMediaCache || action == SetMediaCacheLimit)) {
+        if (! query && storage_.usage.media_limit_bytes == u64()) return;
+        storage_.error                   = {};
+        storage_.usage.media_bytes       = None();
+        storage_.usage.media_limit_bytes = {};
+        storage_.usage.database_bytes    = None();
+        auto serial                      = [&]() -> Result<i32, String> {
+            if (! admitted_) return Err("Backend disconnected"_Str);
+            if (action == ClearMediaCache)
+                return send(MessageType::v_CLEAR_MEDIA_CACHE_REQ,
+                            Payload::make_clear_media_cache_req(
+                                make_wire_box<wire::M_ClearMediaCacheReq>()));
+            if (action == SetMediaCacheLimit) {
+                auto request             = make_wire_box<wire::M_SetMediaCacheLimitReq>();
+                request->f_maximum_bytes = u64(command.value) * u64(1024 * 1024);
+                return send(MessageType::v_SET_MEDIA_CACHE_LIMIT_REQ,
+                            Payload::make_set_media_cache_limit_req(rstd::move(request)));
+            }
+            return send(
+                MessageType::v_GET_STORAGE_INFO_REQ,
+                Payload::make_get_storage_info_req(make_wire_box<wire::M_GetStorageInfoReq>()));
+        }();
+        if (serial.is_ok()) {
+            storage_request_ = *serial;
+            storage_.loading = true;
+        } else {
+            rstd::io::eprintln("Qcm storage: {}", serial.unwrap_err().as_str());
+            storage_.error =
+                make_store_rc<ClientMessage>(query ? ClientMessageKind::StorageUsageFailed
+                                                   : ClientMessageKind::MediaUpdateFailed)
+                    .to_const();
+        }
+    }
+    publish_storage();
+}
+
+void BackendStore::advance_image_cache() {
+    auto result = disk_cache_.take();
+    if (! result) return;
+    storage_.image_loading           = false;
+    storage_.usage.image_bytes       = result->bytes;
+    storage_.usage.image_limit_bytes = result->maximum_bytes;
+    if (result->applied_mib) {
+        if (ui_settings_.apply(SettingsRoute::Storage,
+                               { PreferencesAction::SetImageCacheLimit, result->applied_mib })) {
+            ui_settings_dirty_ = image_limit_dirty_ = true;
+            publish_ui_preferences();
+        }
+    }
+    if (image_limit_dirty_) {
+        flush_ui_preferences();
+        if (image_limit_dirty_)
+            storage_.image_error =
+                make_store_rc<ClientMessage>(ClientMessageKind::ImageLimitSaveFailed).to_const();
+    }
+    if (result->change_failed)
+        storage_.image_error =
+            make_store_rc<ClientMessage>(ClientMessageKind::ImageUpdateFailed).to_const();
+    else if (! result->bytes)
+        storage_.image_error =
+            make_store_rc<ClientMessage>(ClientMessageKind::ImageUsageFailed).to_const();
+    publish_storage();
 }
 
 void BackendStore::apply_settings(SettingsRoute route, PreferencesCommand command) {
     using enum PreferencesAction;
     switch (command.action) {
     case ReloadStorage:
-        if (route == SettingsRoute::Storage) load_storage_settings();
+    case ClearMediaCache:
+    case ClearImageCache:
+    case SetMediaCacheLimit:
+    case SetImageCacheLimit:
+        if (route == SettingsRoute::Storage) request_storage(command);
         return;
     case SetFade:
         if (route == SettingsRoute::Audio) submit(player_fade(command.value, current_player()));
@@ -1394,10 +1473,11 @@ void BackendStore::adopt(BackendTransport transport) {
 }
 
 auto BackendStore::advance(bool observe_writes) -> BackendAdvance {
-    if (! transport_) return {};
-    auto events = transport_->drain();
     const auto epoch = graph_.epoch();
-    const bool observe = observe_writes && ! events.is_empty();
+    advance_image_cache();
+    if (! transport_) return { .state_changed = graph_.epoch() != epoch };
+    auto       events           = transport_->drain();
+    const bool observe          = observe_writes && ! events.is_empty();
     const auto position_version = [&] {
         return graph_.read(playback_position_.value()).unwrap().version();
     };

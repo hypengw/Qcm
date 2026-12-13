@@ -40,6 +40,7 @@ import :pagination;
 import :plugin;
 import :provider;
 import :resource;
+import :settings;
 import :sync_state;
 import :service;
 import qcm.protocol.wire;
@@ -86,12 +87,15 @@ auto QcmService::make(sqlito::ExecutorHandle db, RuntimeHandle runtime_handle,
     Option<StateDatabase>          state_db;
     Option<sqlito::ExecutorHandle> state_handle;
     Option<PathBuf>                player_preferences;
+    Option<PathBuf>                storage_preferences;
     String                         image_cache_profile;
     if (state_db_path.is_some()) {
         image_cache_profile = state_db_path->clone();
-        auto path = PathBuf::from(state_db_path->as_str());
-        if (auto parent = path.as_path().parent())
-            player_preferences = Some(PathBuf::from(*parent).join("playback.json"_str));
+        auto path           = PathBuf::from(state_db_path->as_str());
+        if (auto parent = path.as_path().parent()) {
+            player_preferences  = Some(PathBuf::from(*parent).join("playback.json"_str));
+            storage_preferences = Some(PathBuf::from(*parent).join("storage.json"_str));
+        }
         state_db    = Some(rstd_co_try(co_await StateDatabase::open(rstd::move(*state_db_path)),
                                        ProcessError::internal(rstd::move(_e))));
         auto handle = state_db->handle();
@@ -113,15 +117,16 @@ auto QcmService::make(sqlito::ExecutorHandle db, RuntimeHandle runtime_handle,
         if (state_db.is_some()) (void)co_await state_db->shutdown();
         co_return Err(rstd::move(error));
     }
-    auto service                        = rstd::rc::make_rc<QcmService>(rstd::move(db),
-                                                                        rstd::move(providers),
-                                                                        rstd::move(*runtime),
-                                                                        rstd::move(cache_db),
-                                                                        rstd::move(cache_dir),
-                                                                        rstd::move(state_db));
-    service.get()->self_                = service.downgrade();
-    service.get()->player_preferences_  = rstd::move(player_preferences);
-    service.get()->image_cache_profile_ = rstd::move(image_cache_profile);
+    auto service                             = rstd::rc::make_rc<QcmService>(rstd::move(db),
+                                                                             rstd::move(providers),
+                                                                             rstd::move(*runtime),
+                                                                             rstd::move(cache_db),
+                                                                             rstd::move(cache_dir),
+                                                                             rstd::move(state_db));
+    service.get()->self_                     = service.downgrade();
+    service.get()->player_preferences_       = rstd::move(player_preferences);
+    service.get()->storage_preferences_file_ = rstd::move(storage_preferences);
+    service.get()->image_cache_profile_      = rstd::move(image_cache_profile);
     service.get()->start_sync_events();
     co_return Ok(rstd::move(service));
 }
@@ -211,14 +216,56 @@ auto QcmService::sync_publisher(i64 provider_id, const ProviderHandle& expected)
 auto QcmService::flush_sync_events() -> coro<empty> { return sync_events_.flush(); }
 
 auto QcmService::start_resource_cache() -> coro<ProcessResult<empty>> {
+    auto preferences = co_await storage_preferences_.lock();
     if (cache_dir_.is_none() || resource_store_.is_some()) co_return Ok(empty {});
-    auto opened = rstd_co_try(
-        co_await resource_cache::ResourceCache::open(PathBuf::from(cache_dir_->as_str())));
+    if (storage_preferences_file_.is_some()) {
+        auto loaded = settings::StoragePreferences::load(storage_preferences_file_->as_path());
+        if (loaded.is_err()) {
+            rstd::log::warn("cannot load storage preferences: {}", loaded.unwrap_err());
+            *preferences = settings::StoragePreferences {};
+        } else {
+            *preferences = rstd::move(*loaded);
+        }
+    }
+    auto opened     = rstd_co_try(co_await resource_cache::ResourceCache::open(
+        PathBuf::from(cache_dir_->as_str()), preferences->media_limit_bytes.clone()));
     resource_store_ = Some(rstd::move(opened));
     co_return Ok(empty {});
 }
 
+static auto save_storage_preferences(PathBuf file, settings::StoragePreferences preferences)
+    -> coro<ProcessResult<empty>> {
+    auto task  = rstd_co_try(rstd::async::spawn_blocking(
+                                 [file = rstd::move(file), preferences = rstd::move(preferences)] {
+                                    return preferences.save(file.as_path());
+                                 }),
+                             ProcessError::internal(rstd::move(_e)));
+    auto saved = rstd_co_try(co_await rstd::move(task),
+                             ProcessError::internal("storage preferences write interrupted"_str));
+    rstd_co_try(rstd::move(saved), ProcessError::internal(_e.as_str()));
+    co_return Ok(empty {});
+}
+
+auto QcmService::set_media_cache_limit(Rc<QcmService> service, u64 bytes)
+    -> coro<ProcessResult<empty>> {
+    auto& owner    = *service.get();
+    auto  previous = co_await owner.storage_preferences_.lock();
+    if (owner.resource_store_.is_none() || owner.storage_preferences_file_.is_none())
+        co_return Err(ProcessError::internal("media cache settings are unavailable"_str));
+    const auto& file = *owner.storage_preferences_file_;
+    rstd_co_try(co_await save_storage_preferences(file.clone(), { Some(bytes) }));
+    auto applied = co_await (*owner.resource_store_)->set_maximum(bytes);
+    if (applied.is_err()) {
+        rstd_co_try(co_await save_storage_preferences(file.clone(),
+                                                      { previous->media_limit_bytes.clone() }));
+        co_return Err(ProcessError::resource(rstd::move(applied).unwrap_err()));
+    }
+    previous->media_limit_bytes = Some(bytes);
+    co_return Ok(empty {});
+}
+
 auto QcmService::stop_resource_cache() -> coro<empty> {
+    auto guard = co_await storage_preferences_.lock();
     if (resource_store_.is_some()) {
         if ((co_await (*resource_store_)->shutdown()).is_err())
             rstd::log::warn("resource cache shutdown failed");
@@ -653,6 +700,7 @@ class QcmService::RequestDispatcher {
 public:
     explicit RequestDispatcher(Rc<QcmService> service): service_(rstd::move(service)) {}
     auto storage_info_async(i32 request_id) -> coro<Result<QcmMessage, ProcessError>> {
+        auto                  guard = co_await service_.get()->storage_preferences_.lock();
         resource_cache::Usage usage;
         if (service_.get()->resource_store_.is_some()) {
             usage = rstd_co_try(co_await (*service_.get()->resource_store_)->usage());
@@ -660,20 +708,11 @@ public:
         i64 cache_size {};
         if (service_.get()->cache_db_.is_some())
             cache_size = rstd_co_try(
-                co_await database_run(service_.get()->cache_db_->clone(),
-                                      [](sqlito::Connection& db) -> Result<i64, sqlito::Error> {
-                                          return Ok(sqlite_disk_bytes(db));
-                                      }));
-        auto main_size = rstd_co_try(co_await database_run(
-            service_.get()->db_.clone(), [](sqlito::Connection& db) -> Result<i64, sqlito::Error> {
-                return Ok(sqlite_disk_bytes(db));
-            }));
-        auto total     = u64((main_size + cache_size).to_primitive());
-        total          = usage.metadata > u64::MAX - total ? u64::MAX : total + usage.metadata;
-        co_return Ok(storage_info_response(i64(total.to_primitive()),
-                                           i64(usage.audio.to_primitive()),
-                                           i64(usage.image.to_primitive()),
-                                           request_id));
+                co_await database_run(service_.get()->cache_db_->clone(), sqlite_disk_bytes));
+        auto main_size =
+            rstd_co_try(co_await database_run(service_.get()->db_.clone(), sqlite_disk_bytes));
+        auto total = u64((main_size + cache_size).to_primitive()).saturating_add(usage.metadata);
+        co_return Ok(storage_info_response(total, usage, request_id));
     }
     auto authenticate_temporary(const QcmMessage& request)
         -> coro<Result<QcmMessage, ProcessError>> {
@@ -1270,6 +1309,23 @@ public:
                 co_return co_await with_entities(request.f_id, rstd::move(response));
             }
             RSTD_CASE(get_storage_info_req) {
+                co_return optional_response(co_await storage_info_async(request.f_id));
+            }
+            RSTD_CASE_PAYLOAD(set_media_cache_limit_req, entry) {
+                // Keep the write and cache update together if the client disconnects.
+                auto update = rstd::async::spawn_local(
+                    set_media_cache_limit(service.clone(), entry->f_maximum_bytes));
+                auto result =
+                    rstd_co_try(co_await rstd::move(update),
+                                ProcessError::internal("media cache update interrupted"_str));
+                rstd_co_try(rstd::move(result));
+                co_return optional_response(co_await storage_info_async(request.f_id));
+            }
+            RSTD_CASE(clear_media_cache_req) {
+                if (service_.get()->resource_store_.is_none())
+                    co_return Err(ProcessError::internal("media cache is unavailable"_str));
+                auto cache = (*service_.get()->resource_store_).clone();
+                rstd_co_try(co_await cache->clear_audio());
                 co_return optional_response(co_await storage_info_async(request.f_id));
             }
             RSTD_CASE_DEFAULT { break; }
