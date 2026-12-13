@@ -23,10 +23,7 @@ namespace qcm::vui_ui
 {
 namespace
 {
-constexpr vui::Scalar directory_min_width = 220;
-constexpr vui::Scalar detail_min_width    = 360;
-constexpr vui::Scalar expanded_width =
-    mat::ListPanePreferredWidth + mat::SplitDividerExtent + settings_max_width;
+constexpr vui::Scalar expanded_width = mat::ListPanePreferredWidth + settings_max_width;
 } // namespace
 } // namespace qcm::vui_ui
 
@@ -101,12 +98,12 @@ auto detail_surface(const mat::Theme& theme) -> cx::Modifier {
 }
 
 [[vui::compose]]
-auto detail_header(Rc<const SettingsPanelPage> model, mat::ClickAction back, bool nested,
+auto detail_header(Rc<const SettingsPanelPage> model, mat::ClickAction back, bool show_back,
                    bool locked, vui::Scalar height) -> cx::Element {
     using namespace vui;
     const auto              theme = mat::current_theme();
     mat::OptionalButtonSlot navigation;
-    if (nested)
+    if (show_back)
         navigation = [back, locked] {
             return mat::icon_button({ .label    = l10n::settings::back(),
                                       .on_click = back,
@@ -115,7 +112,7 @@ auto detail_header(Rc<const SettingsPanelPage> model, mat::ClickAction back, boo
         };
     return mat::top_app_bar({
         .title      = model->title.clone(),
-        .options    = { .insets           = { .left = nested ? Scalar(0) : Scalar(8), .right = 8 },
+        .options    = { .insets           = { .left = show_back ? Scalar(0) : Scalar(8), .right = 8 },
                         .collapsed_height = Some(Scalar(height)),
                         .container_color  = Some(Color(theme.colors.surface_container_low)),
                         .navigation_color = Some(Color(theme.colors.primary)),
@@ -144,19 +141,20 @@ auto settings_destination(SettingsPanelLayout layout, Rc<const SettingsPanelPage
         cx::Key { "settings-scroll-offset"_str },
         scroll,
         { .content_ready = model->content_ready, .write = scope->interactive() });
-    const bool detail = depth > usize();
-    const bool nested = depth > usize(1);
-    const auto height = detail ? (nested || model->actions ? Scalar(56) : Scalar(40)) : Scalar(0);
-    auto       size   = layout.pane;
-    size.height       = rstd::cmp::max(Scalar(0), size.height - height);
-    auto header       = cx::fragment();
+    const bool detail    = depth > usize();
+    const bool show_back = layout.can_pop(depth);
+    const auto height =
+        detail ? (show_back || model->actions ? Scalar(56) : Scalar(40)) : Scalar(0);
+    auto size   = layout.pane;
+    size.height = rstd::cmp::max(Scalar(0), size.height - height);
+    auto header = cx::fragment();
     if (detail)
         header = detail_header(
             model,
             [request = scope->request_back] {
                 (void)request(cx::BackSource::Action);
             },
-            nested,
+            show_back,
             locked,
             height);
     auto body = model->content.compose(cx::Key { "settings-page-body"_str },
@@ -217,39 +215,32 @@ auto settings_snapshot(const SettingsPanelArgs& args) -> cx::NavSnapshot {
 export [[vui::compose]]
 auto settings_panel(SettingsPanelArgs args) -> cx::Element {
     using namespace vui;
-    const auto layout         = args.layout;
-    const auto wide           = layout.two_pane();
-    const auto menu_available = ! wide && ! args.details->is_empty();
-    const auto locked         = args.back == cx::BackDisposition::Block;
-    const auto state          = remember_settings_header(menu_available, locked);
-    const auto theme          = mat::current_theme();
-    const auto edge           = cx::remember([] {
+    const auto layout     = args.layout;
+    const auto wide       = layout.two_pane();
+    const auto locked     = args.back == cx::BackDisposition::Block;
+    const auto state      = remember_settings_search(locked);
+    const auto theme      = mat::current_theme();
+    const auto edge       = cx::remember([] {
         return NavEdgeBack {};
     });
-    auto       decorators     = make_rc<Vec<cx::PageDecorator>>();
+    auto       decorators = make_rc<Vec<cx::PageDecorator>>();
     decorators.get()->push(nav_edge_back_decorator(edge));
     cx::NavDisplayOptions options {
         .transitions    = page_stack_motion(args.settle, layout.compact()),
         .decorators     = decorators.to_const(),
         .scene_strategy = mat::list_detail_scene_strategy({
-            .key              = cx::Key { "settings"_str },
-            .list             = args.root,
-            .expanded         = wide,
-            .list_min_width   = directory_min_width,
-            .detail_min_width = detail_min_width,
-            .handle_style     = mat::SplitHandleStyle::AutoHideDivider,
-            .detail_modifier  = detail_surface(theme),
+            .key             = cx::Key { "settings"_str },
+            .list            = args.root,
+            .expanded        = wide,
+            .resizable       = false,
+            .detail_modifier = detail_surface(theme),
         }),
     };
     if (wide && options.transitions.replace)
         options.transitions.reset = Some(cx::TimedTransition(*options.transitions.replace));
     if (layout.fit_height()) options.size_transform = mat::page_dialog_height_transform();
-    auto       body  = cx::nav_display(settings_snapshot(args), rstd::move(args.on_pop), options);
-    const auto inset = wide ? Scalar(16) : Scalar(12);
-    body             = nav_edge_back(
-        edge, layout.compact() ? layout.pane.width - 2 * inset : 0, false, rstd::move(body));
-    body        = cx::window_popup_host(rstd::move(body).reference(state.viewport),
-                                        { settings_menu(state, args.directory, menu_available) });
+    auto body = cx::nav_display(settings_snapshot(args), rstd::move(args.on_pop), options);
+    body = nav_edge_back(edge, layout.compact() ? layout.pane.width : 0, false, rstd::move(body));
     auto dialog = page_stack_dialog(
         layout.window,
         layout.pane,
@@ -265,16 +256,11 @@ auto settings_panel(SettingsPanelArgs args) -> cx::Element {
         },
         layout.fit_height(),
         { .app_bar =
-              [state,
-               width = layout.pane.width,
-               wide,
-               menu_available,
-               locked,
-               dismiss = args.dismiss] {
-                  return settings_header(state, width, wide, menu_available, locked, dismiss);
+              [state, width = layout.pane.width, wide, locked, dismiss = args.dismiss] {
+                  return settings_header(state, width, wide, locked, dismiss);
               },
           .container_color = Some(Color(theme.colors.surface_container_high)),
-          .content_insets  = { .left = wide ? 0 : inset, .right = inset, .bottom = inset } });
+          .input           = { .focus = Some(FocusBoundary::Contained) } });
     return cx::fragment({ rstd::move(dialog), settings_search(state, args.directory) });
 }
 } // namespace qcm::vui_ui

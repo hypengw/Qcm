@@ -88,9 +88,10 @@ auto page_replacement_motion() -> cx::TimedTransition {
 }
 
 struct PageStackStyle {
-    cx::OptionalContent app_bar;
-    Option<vui::Color>  container_color;
-    vui::Insets         content_insets;
+    cx::OptionalContent    app_bar;
+    Option<vui::Color>     container_color;
+    vui::Insets            content_insets;
+    vui::PopupInputOptions input;
 };
 
 [[vui::compose]]
@@ -104,6 +105,7 @@ auto page_stack_dialog(vui::Size window, vui::Size pane, String label, cx::Eleme
         .presentation    = centered ? mat::PageDialogPresentation::Centered
                                     : mat::PageDialogPresentation::FillContent,
         .modal           = centered,
+        .input           = appearance.input,
         .window_insets   = { .top = inset },
         .content_insets  = appearance.content_insets,
         .width           = Some(Scalar(pane.width)),

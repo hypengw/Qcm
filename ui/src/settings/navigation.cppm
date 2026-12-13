@@ -18,69 +18,41 @@ constexpr auto settings_search_size = mat::SearchBarSize::ExtraSmall;
 
 export namespace qcm::vui_ui
 {
-enum class SettingsOverlay
-{
-    Closed,
-    Menu,
-    Search
-};
-
-struct SettingsHeaderState {
-    cx::State<SettingsOverlay>  overlay;
+struct SettingsSearchState {
+    cx::State<bool>             expanded;
     rstd::rc::Rc<vui::TextEdit> query;
-    cx::NodeRef                 anchor, viewport;
+    cx::NodeRef                 anchor;
 
-    auto show(SettingsOverlay value) const -> mat::ClickAction {
-        return [overlay = overlay, value] {
-            (void)overlay.set(value);
+    auto set_expanded(bool value) const -> mat::ClickAction {
+        return [expanded = expanded, value] {
+            (void)expanded.set(value);
         };
-    }
-
-    auto choices(SettingsDirectory directory) const -> SettingsDirectory {
-        directory.select = [overlay = overlay, select = directory.select](SettingsRoute route) {
-            (void)overlay.set(SettingsOverlay::Closed);
-            select(route);
-        };
-        return directory;
     }
 };
 
 [[vui::compose]]
-auto remember_settings_header(bool menu_available, bool locked) -> SettingsHeaderState {
-    const auto query   = cx::remember([] {
+auto remember_settings_search(bool locked) -> SettingsSearchState {
+    const auto query    = cx::remember([] {
         return rstd::rc::make_rc<vui::TextEdit>(vui::TextEdit::create(""_str).unwrap());
     });
-    const auto active  = cx::state(SettingsOverlay::Closed);
-    const auto showing = active.get();
-    cx::on_change({ menu_available, locked, showing }, [active, menu_available, locked, showing] {
-        if (showing != SettingsOverlay::Closed &&
-            (locked || (! menu_available && showing == SettingsOverlay::Menu)))
-            (void)active.set(SettingsOverlay::Closed);
+    const auto expanded = cx::state(false);
+    const auto open     = expanded.get();
+    cx::on_change({ locked, open }, [expanded, locked, open, query] {
+        if (open && locked) (void)expanded.set(false);
+        if (! open) (void)query->clone().set_text(""_str);
     });
-    cx::on_change({ showing }, [showing, query] {
-        if (showing == SettingsOverlay::Closed) (void)query->clone().set_text(""_str);
-    });
-    return { active, query, cx::node(), cx::node() };
+    return { expanded, query, cx::node() };
 }
 
 [[vui::compose]]
-auto settings_header(SettingsHeaderState state, vui::Scalar width, bool wide, bool menu_available,
-                     bool locked, mat::ClickAction dismiss) -> cx::Element {
+auto settings_header(SettingsSearchState state, vui::Scalar width, bool wide, bool locked,
+                     mat::ClickAction dismiss) -> cx::Element {
     using namespace vui;
     const auto       theme  = mat::current_theme();
-    const auto       search = state.show(SettingsOverlay::Search);
+    const auto       search = state.set_expanded(true);
     const auto       center = Alignment::Center;
     Vec<cx::Element> children;
-    if (menu_available)
-        children.push(mat::icon_button({
-                                           .label    = l10n::settings::settings_menu(),
-                                           .on_click = state.show(SettingsOverlay::Menu),
-                                           .enabled  = ! locked,
-                                           .content  = mat::button_icon_slot(icons::menu()),
-                                       })
-                          .align_y(center));
-    else
-        children.push(cx::native(LayoutKind::Leaf).width(wide ? 20 : 12).hit_self(false));
+    children.push(cx::native(LayoutKind::Leaf).width(wide ? 20 : 12).hit_self(false));
 
     auto title = cx::text(l10n::settings::settings())
                      .color(theme.colors.primary)
@@ -97,8 +69,8 @@ auto settings_header(SettingsHeaderState state, vui::Scalar width, bool wide, bo
                               .semantic_label  = l10n::settings::search_settings(),
                               .enabled         = ! locked,
                               .container_color = Some(Color(theme.colors.surface_container_lowest)),
-                              .expanded = Some(state.overlay.get() == SettingsOverlay::Search),
-                              .size     = settings_search_size,
+                              .expanded        = Some(state.expanded.get()),
+                              .size            = settings_search_size,
                           })
                           .width(360)
                           .align_y(center));
@@ -126,12 +98,15 @@ auto settings_header(SettingsHeaderState state, vui::Scalar width, bool wide, bo
 }
 
 [[vui::compose]]
-auto settings_search(SettingsHeaderState state, SettingsDirectory directory) -> cx::Element {
+auto settings_search(SettingsSearchState state, SettingsDirectory choices) -> cx::Element {
     using namespace vui;
-    const auto open    = state.overlay.get() == SettingsOverlay::Search;
-    auto       choices = state.choices(rstd::move(directory));
-    auto       edit    = cx::read(state.query->value());
-    auto       matches = settings_category_matches(choices.backend_available, edit.display.text());
+    const auto dismiss = state.set_expanded(false);
+    choices.select     = [dismiss, select = choices.select](SettingsRoute route) {
+        dismiss();
+        select(route);
+    };
+    auto edit    = cx::read(state.query->value());
+    auto matches = settings_category_matches(choices.backend_available, edit.display.text());
     Option<SettingsRoute> first;
     for (const auto& item : matches->as_slice()) {
         if (settings_category_available(item.route, choices.backend_available)) {
@@ -140,10 +115,10 @@ auto settings_search(SettingsHeaderState state, SettingsDirectory directory) -> 
         }
     }
     return mat::search_view({
-        .expanded           = open,
+        .expanded           = state.expanded.get(),
         .anchor             = state.anchor,
         .query              = state.query->clone(),
-        .on_dismiss_request = state.show(SettingsOverlay::Closed),
+        .on_dismiss_request = dismiss,
         .on_submit =
             [first, choices](ref<str>) {
                 if (first && ! choices.locked) choices.select(*first);
@@ -158,24 +133,6 @@ auto settings_search(SettingsHeaderState state, SettingsDirectory directory) -> 
                                        { .motion = { .enabled = true } })
                     .align_x(Alignment::Stretch)
                     .align_y(Alignment::Stretch);
-            },
-    });
-}
-
-[[vui::compose]]
-auto settings_menu(SettingsHeaderState state, SettingsDirectory directory, bool available)
-    -> cx::Element {
-    return mat::modal_navigation_drawer({
-        .open               = available && state.overlay.get() == SettingsOverlay::Menu,
-        .viewport           = state.viewport,
-        .on_dismiss_request = state.show(SettingsOverlay::Closed),
-        .sheet =
-            [choices = state.choices(rstd::move(directory))] {
-                return mat::navigation_drawer_sheet({
-                    .children = cx::elements({ settings_category_rows(
-                        choices, settings_category_matches(choices.backend_available)) }),
-                    .options  = { .width = Some(vui::Scalar(288)) },
-                });
             },
     });
 }

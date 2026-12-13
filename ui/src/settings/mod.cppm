@@ -59,6 +59,9 @@ struct SettingsDirectory {
 constexpr vui::Scalar settings_inset       = 16;
 constexpr vui::Scalar settings_max_width   = 600;
 constexpr vui::Scalar settings_panel_width = 420;
+constexpr vui::Insets settings_content_padding {
+    settings_inset, settings_inset, settings_inset, settings_inset
+};
 
 constexpr auto settings_body_width(vui::Size viewport) -> vui::Scalar {
     using rstd::cmp::max;
@@ -232,7 +235,7 @@ namespace
 using namespace vui;
 
 constexpr Scalar directory_item_height = 60;
-constexpr Insets directory_padding { .left = 12, .top = 4, .right = 4, .bottom = 12 };
+constexpr Insets sidebar_padding { .left = 12, .top = 4, .right = 12, .bottom = 12 };
 
 auto click(SettingsActions send, SettingsCommand command) -> mat::ClickAction {
     return [send, command] {
@@ -270,9 +273,9 @@ auto search_text(ref<str> value) -> String {
     return result;
 }
 
-auto directory_colors(const mat::Theme& theme) -> mat::ListItemColors {
+auto directory_colors(const mat::Theme& theme, Color container) -> mat::ListItemColors {
     auto colors             = mat::list_item_colors(theme);
-    colors.normal.container = colors.disabled.container = Color { 0, 0, 0, 0 };
+    colors.normal.container = colors.disabled.container = container;
     colors.normal.leading                               = theme.colors.primary;
     colors.selected.container                           = theme.colors.primary;
     colors.selected.headline = colors.selected.leading = theme.colors.on_primary;
@@ -448,7 +451,8 @@ auto settings_actions(SettingsRoute route, SettingsActions send) -> cx::Element 
 
 export [[vui::compose]]
 auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport,
-                     bool fit_height = false, vui::Scalar inset = settings_inset) -> cx::Element {
+                     bool fit_height = false, vui::Insets content_padding = settings_content_padding)
+    -> cx::Element {
     const auto width = rstd::cmp::min(settings_max_width, viewport.width);
     auto       style = NodeStyleBuilder {}.width(viewport.width);
     if (fit_height)
@@ -459,7 +463,7 @@ auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport,
                cx::Column { rstd::move(body) }
                    .width(width)
                    .align_x(Alignment::Center)
-                   .padding(inset),
+                   .modifier(cx::Modifier {}.padding(content_padding)),
                { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
         .key(cx::Key { vui::Serial(route) })
         .style(style.build());
@@ -521,9 +525,14 @@ auto reveal_category(cx::Element item, vui::Scalar viewport_height) -> cx::Eleme
 }
 } // namespace
 
+export struct SettingsCategoryRowOptions {
+    vui::Color  container { 0, 0, 0, 0 };
+    vui::Scalar viewport_height {};
+};
+
 export [[vui::compose]]
 auto settings_category_rows(const SettingsDirectory& directory, SettingsCategories items,
-                            vui::Scalar viewport_height = 0) -> cx::Element {
+                            SettingsCategoryRowOptions options = {}) -> cx::Element {
     const auto theme = mat::current_theme();
     if (items->is_empty())
         return cx::Stack { cx::text(l10n::settings::no_settings_found())
@@ -531,7 +540,7 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
                                .format(
                                    theme.typography.get(mat::TypographyRole::BodyMedium).format()) }
             .padding(16);
-    const auto                colors = directory_colors(theme);
+    const auto                colors = directory_colors(theme, options.container);
     const auto                shape  = mat::ShapeSpec::rounded(16);
     const mat::ListItemShapes shapes { shape, shape, shape, shape, Some(mat::ShapeSpec(shape)) };
     Vec<cx::Element>          rows;
@@ -568,8 +577,8 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
                 },
         });
         row              = rstd::move(row).height(directory_item_height);
-        if (directory.selected == route && viewport_height > 0)
-            row = reveal_category(rstd::move(row), viewport_height);
+        if (directory.selected == route && options.viewport_height > 0)
+            row = reveal_category(rstd::move(row), options.viewport_height);
         rows.push(rstd::move(row).key(key));
     }
     return cx::column(rstd::move(rows)).gap(4).align_x(Alignment::Stretch);
@@ -578,12 +587,19 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
 export [[vui::compose]]
 auto settings_directory_view(SettingsDirectory directory, vui::Size viewport,
                              bool fit_height = false, bool sidebar = false) -> cx::Element {
+    SettingsCategoryRowOptions options;
+    if (sidebar)
+        options.viewport_height = viewport.height;
+    else
+        options.container = mat::current_theme().colors.surface_container_low;
     auto body = settings_category_rows(directory,
                                        settings_category_matches(directory.backend_available),
-                                       sidebar ? viewport.height : 0);
-    if (sidebar) body = rstd::move(body).modifier(cx::Modifier {}.padding(directory_padding));
-    return settings_scroll(
-        SettingsRoute::Main, rstd::move(body), viewport, fit_height, sidebar ? 0 : settings_inset);
+                                       options);
+    return settings_scroll(SettingsRoute::Main,
+                           rstd::move(body),
+                           viewport,
+                           fit_height,
+                           sidebar ? sidebar_padding : settings_content_padding);
 }
 
 export [[vui::compose]]
