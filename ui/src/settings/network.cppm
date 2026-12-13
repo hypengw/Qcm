@@ -772,14 +772,10 @@ auto actions(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch) -> mat::
 }
 [[vui::compose]]
 auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot providers,
-                  ProviderKinds kinds, SettingsPanelViewport viewport, Dispatch dispatch)
-    -> cx::Element {
+                  ProviderKinds kinds, Dispatch dispatch) -> cx::Element {
     using namespace vui;
-    const auto route      = snapshot->route;
-    const auto size       = viewport.size;
-    const auto inset      = rstd::cmp::min(Scalar(16), size.width / 8);
-    const auto theme      = mat::current_theme();
-    const bool fit_height = viewport.fit_height;
+    const auto route = snapshot->route;
+    const auto theme = mat::current_theme();
 
     Vec<cx::Element> rows;
     if (route == Route::Network) {
@@ -800,16 +796,7 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
             }));
     }
 
-    auto style = NodeStyleBuilder {}.width(size.width);
-    if (fit_height)
-        style.max_height(size.height);
-    else
-        style.height(size.height);
-    return cx::scroll_view(
-               cx::column(rstd::move(rows)).width(size.width).padding(inset).gap(12),
-               { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
-        .reference(viewport.scroll)
-        .style(style.build());
+    return cx::column(rstd::move(rows)).gap(12);
 }
 } // namespace live_network
 
@@ -823,8 +810,8 @@ auto live_network_page(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSna
                        : route == Route::Edit  ? l10n::settings::proxy_edit_title()
                                                : l10n::settings::proxy_add_title();
     return { rstd::move(title),
-             [snapshot, providers, kinds, dispatch](SettingsPanelViewport viewport) {
-                 return network_body(snapshot, providers, kinds, viewport, dispatch);
+             [snapshot, providers, kinds, dispatch](vui::Size) {
+                 return network_body(snapshot, providers, kinds, dispatch);
              },
              actions(snapshot, dispatch),
              route != Route::Network || ! snapshot->loading || bool(snapshot->proxies) };

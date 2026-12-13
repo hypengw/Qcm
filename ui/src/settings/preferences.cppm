@@ -74,8 +74,8 @@ struct StorageUsage {
 };
 
 struct SettingsPresentation {
-    bool live {}, fade_enabled { true }, random_enabled { true }, gpu_cache_enabled { true };
-    bool fit_height {}, storage_loading {};
+    bool fade_enabled { true }, random_enabled { true }, gpu_cache_enabled { true };
+    bool storage_loading {};
     rstd::rc::Rc<const String> storage_error;
 };
 
@@ -633,21 +633,21 @@ auto quality_menu(StreamingQuality current, PreferencesActions send, SettingsMen
 }
 
 [[vui::compose]]
-auto audio_page(const Preferences& model, PreferencesActions send, Size viewport,
+auto audio_page(const Preferences& model, PreferencesActions send, Scalar width,
                 const mat::Theme& theme, SettingsPresentation presentation) -> cx::Element {
+    return cx::Column { live_fade_setting(
+                            model.fade_ms, presentation.fade_enabled, send, width, theme),
+                        grouped_row({ .headline   = l10n::settings::streaming_quality(),
+                                      .supporting = l10n::settings::quality_managed_by_provider() },
+                                    mat::ListItemSegment::Last,
+                                    theme) }
+        .gap(mat::list_item_segment_gap());
+}
+
+[[vui::compose]]
+auto preview_audio_page(const Preferences& model, PreferencesActions send, Size viewport,
+                        const mat::Theme& theme, SettingsPresentation presentation) -> cx::Element {
     const auto width = settings_body_width(viewport);
-    if (presentation.live)
-        return settings_scroll(
-            SettingsRoute::Audio,
-            cx::Column {
-                live_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme),
-                grouped_row({ .headline   = l10n::settings::streaming_quality(),
-                              .supporting = l10n::settings::quality_managed_by_provider() },
-                            mat::ListItemSegment::Last,
-                            theme) }
-                .gap(mat::list_item_segment_gap()),
-            viewport,
-            presentation.fit_height);
     auto fade = preview_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme);
     const auto menu = remember_settings_menu();
     auto       body =
@@ -901,24 +901,30 @@ auto storage_page(Option<StorageUsage> usage, PreferencesActions send, Scalar wi
 } // namespace
 
 export [[vui::compose]]
-auto preferences_view(PreferencesViewArgs args) -> cx::Element {
+auto preferences_content(PreferencesViewArgs args) -> cx::Element {
     const auto& [route, model, send, viewport, usage, presentation] = args;
-    const auto theme = mat::current_theme();
-    const auto width = settings_body_width(viewport);
-    auto       body  = cx::Element {};
+    const auto theme                                                = mat::current_theme();
+    const auto width                                                = settings_body_width(viewport);
     switch (route) {
-    case SettingsRoute::Language: body = language_page(model.language, send, theme); break;
-    case SettingsRoute::Theme: body = theme_page(model, send, width, theme); break;
-    case SettingsRoute::Audio: return audio_page(model, send, viewport, theme, presentation);
+    case SettingsRoute::Language: return language_page(model.language, send, theme);
+    case SettingsRoute::Theme: return theme_page(model, send, width, theme);
+    case SettingsRoute::Audio: return audio_page(model, send, width, theme, presentation);
     case SettingsRoute::Queue:
-        body = queue_page(model.random_playback, send, presentation.random_enabled, theme);
-        break;
+        return queue_page(model.random_playback, send, presentation.random_enabled, theme);
     case SettingsRoute::Performance:
-        body = performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
-        break;
-    case SettingsRoute::Storage: body = storage_page(usage, send, width, presentation, theme); break;
+        return performance_page(model, send, width, theme, presentation.gpu_cache_enabled);
+    case SettingsRoute::Storage: return storage_page(usage, send, width, presentation, theme);
     default: return {};
     }
-    return settings_scroll(route, rstd::move(body), viewport, presentation.fit_height);
+}
+
+export [[vui::compose]]
+auto preferences_view(PreferencesViewArgs args) -> cx::Element {
+    if (args.route == SettingsRoute::Audio)
+        return preview_audio_page(
+            args.model, args.send, args.viewport, mat::current_theme(), args.presentation);
+    const auto route    = args.route;
+    const auto viewport = args.viewport;
+    return settings_scroll(route, preferences_content(rstd::move(args)), viewport);
 }
 } // namespace qcm::vui_ui

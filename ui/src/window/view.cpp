@@ -1189,7 +1189,7 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
 }
 
 [[vui::compose]]
-auto category_preferences(BackendStore* store, SettingsRoute route, SettingsPanelViewport viewport)
+auto category_preferences(BackendStore* store, SettingsRoute route, vui::Size viewport)
     -> PreferencesViewArgs {
     const auto player           = cx::read(store->playback_settings_value());
     const auto storage          = cx::read(store->storage_settings_value());
@@ -1203,12 +1203,10 @@ auto category_preferences(BackendStore* store, SettingsRoute route, SettingsPane
             [store, route](PreferencesCommand command) {
                 store->apply_settings(route, command);
             },
-        .viewport     = viewport.size,
+        .viewport     = viewport,
         .usage        = storage->usage,
-        .presentation = { .live            = true,
-                          .fade_enabled    = player.fade_enabled,
+        .presentation = { .fade_enabled    = player.fade_enabled,
                           .random_enabled  = player.random_enabled,
-                          .fit_height      = viewport.fit_height,
                           .storage_loading = storage->loading,
                           .storage_error   = present_optional_message(storage->error) },
     };
@@ -1219,9 +1217,8 @@ auto settings_category_page(BackendStore* store, SettingsRoute route) -> Setting
     return {
         .title = settings_title(route),
         .content =
-            [store, route](SettingsPanelViewport viewport) {
-                return preferences_view(category_preferences(store, route, viewport))
-                    .reference(viewport.scroll);
+            [store, route](vui::Size viewport) {
+                return preferences_content(category_preferences(store, route, viewport));
             },
     };
 }

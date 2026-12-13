@@ -62,6 +62,7 @@ constexpr vui::Scalar settings_panel_width = 420;
 constexpr vui::Insets settings_content_padding {
     settings_inset, settings_inset, settings_inset, settings_inset
 };
+constexpr vui::Insets settings_sidebar_padding { .left = 12, .top = 4, .right = 12, .bottom = 12 };
 
 constexpr auto settings_body_width(vui::Size viewport) -> vui::Scalar {
     using rstd::cmp::max;
@@ -235,7 +236,6 @@ namespace
 using namespace vui;
 
 constexpr Scalar directory_item_height = 60;
-constexpr Insets sidebar_padding { .left = 12, .top = 4, .right = 12, .bottom = 12 };
 
 auto click(SettingsActions send, SettingsCommand command) -> mat::ClickAction {
     return [send, command] {
@@ -450,9 +450,8 @@ auto settings_actions(SettingsRoute route, SettingsActions send) -> cx::Element 
 }
 
 export [[vui::compose]]
-auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport,
-                     bool fit_height = false, vui::Insets content_padding = settings_content_padding)
-    -> cx::Element {
+auto settings_scroll_view(cx::Element body, vui::Size viewport, bool fit_height,
+                          vui::Insets content_padding) -> cx::Element {
     const auto width = rstd::cmp::min(settings_max_width, viewport.width);
     auto       style = NodeStyleBuilder {}.width(viewport.width);
     if (fit_height)
@@ -465,8 +464,13 @@ auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport,
                    .align_x(Alignment::Center)
                    .modifier(cx::Modifier {}.padding(content_padding)),
                { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
-        .key(cx::Key { vui::Serial(route) })
         .style(style.build());
+}
+
+export [[vui::compose]]
+auto settings_scroll(SettingsRoute route, cx::Element body, vui::Size viewport) -> cx::Element {
+    return settings_scroll_view(rstd::move(body), viewport, false, settings_content_padding)
+        .key(cx::Key { vui::Serial(route) });
 }
 
 export struct SettingsCategory {
@@ -585,21 +589,15 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
 }
 
 export [[vui::compose]]
-auto settings_directory_view(SettingsDirectory directory, vui::Size viewport,
-                             bool fit_height = false, bool sidebar = false) -> cx::Element {
+auto settings_directory_content(SettingsDirectory directory, vui::Scalar viewport_height,
+                                bool sidebar) -> cx::Element {
     SettingsCategoryRowOptions options;
     if (sidebar)
-        options.viewport_height = viewport.height;
+        options.viewport_height = viewport_height;
     else
         options.container = mat::current_theme().colors.surface_container_low;
-    auto body = settings_category_rows(directory,
-                                       settings_category_matches(directory.backend_available),
-                                       options);
-    return settings_scroll(SettingsRoute::Main,
-                           rstd::move(body),
-                           viewport,
-                           fit_height,
-                           sidebar ? sidebar_padding : settings_content_padding);
+    return settings_category_rows(
+        directory, settings_category_matches(directory.backend_available), options);
 }
 
 export [[vui::compose]]
@@ -610,7 +608,7 @@ auto settings_view(SettingsRoute route, SettingsSnapshotRef snapshot, ProviderDr
     cx::Element body;
     switch (route) {
     case SettingsRoute::Main:
-        return settings_directory_view(
+        body = settings_directory_content(
             { .select =
                   [send](SettingsRoute category) {
                       if (category == SettingsRoute::ProviderManage)
@@ -618,7 +616,9 @@ auto settings_view(SettingsRoute route, SettingsSnapshotRef snapshot, ProviderDr
                       else
                           send({ .action = SettingsAction::OpenCategory, .route = category });
                   } },
-            viewport);
+            viewport.height,
+            false);
+        break;
     case SettingsRoute::ProviderManage:
     case SettingsRoute::ProviderAdd:
         if (! snapshot) return {};

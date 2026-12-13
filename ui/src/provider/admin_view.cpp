@@ -767,13 +767,10 @@ auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch
 }
 [[vui::compose]]
 auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatusSnapshot providers,
-                         SettingsPanelViewport viewport, AdminDispatch dispatch) -> cx::Element {
-    const auto       route      = snapshot->route;
-    const auto       size       = viewport.size;
-    const auto       inset      = min(settings_inset, size.width / 8);
-    const auto       width      = size.width - 2 * inset;
-    const auto       theme      = mat::current_theme();
-    const bool       fit_height = viewport.fit_height;
+                         Size viewport, AdminDispatch dispatch) -> cx::Element {
+    const auto       route = snapshot->route;
+    const auto       width = settings_body_width(viewport);
+    const auto       theme = mat::current_theme();
     Vec<cx::Element> rows;
     if (route != ProviderAdminRoute::Add && ! snapshot->error.is_empty())
         rows.push(admin_text(
@@ -793,8 +790,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
                                     route == ProviderAdminRoute::Edit,
                                     snapshot->busy,
                                     dispatch,
-                                    route == ProviderAdminRoute::Edit ? min(settings_max_width, width)
-                                                                      : width,
+                                    width,
                                     theme));
         break;
     }
@@ -808,21 +804,10 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
                                Reload,
                                mat::ButtonVariant::Outlined,
                                true));
-    auto style = NodeStyleBuilder {}.width(size.width);
-    if (fit_height)
-        style.max_height(size.height);
-    else
-        style.height(size.height);
-    auto layers = cx::elements(
-        { cx::scroll_view(
-              cx::column(rstd::move(rows)).width(size.width).padding(inset).gap(12),
-              { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
-              .reference(viewport.scroll)
-              .style(style.build()) });
-    if (snapshot->busy && size.height >= 4) {
-        layers.push(
-            mat::linear_progress_indicator({ .extent = Some(Scalar(size.width)),
-                                             .label  = l10n::provider::request_in_progress() }));
+    auto layers = cx::elements({ cx::column(rstd::move(rows)).width(width).gap(12) });
+    if (snapshot->busy && width > 0 && viewport.height >= 4) {
+        layers.push(mat::linear_progress_indicator(
+            { .extent = Some(Scalar(width)), .label = l10n::provider::request_in_progress() }));
     }
     return cx::stack(rstd::move(layers)).hit_self(false);
 }
@@ -983,7 +968,7 @@ auto welcome_body(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch
 auto provider_admin_page(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatusSnapshot providers,
                          AdminDispatch dispatch) -> SettingsPanelPage {
     return { admin_title(snapshot->route),
-             [snapshot, providers, dispatch](SettingsPanelViewport viewport) {
+             [snapshot, providers, dispatch](vui::Size viewport) {
                  return provider_admin_body(snapshot, providers, viewport, dispatch);
              },
              provider_admin_actions(*snapshot, dispatch) };

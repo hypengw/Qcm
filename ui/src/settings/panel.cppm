@@ -55,17 +55,11 @@ auto settings_panel_layout(vui::Size window) -> SettingsPanelLayout {
     return layout;
 }
 
-struct SettingsPanelViewport {
-    vui::Size   size;
-    cx::NodeRef scroll;
-    bool        fit_height {};
-};
-
 struct SettingsPanelPage {
-    String                                title;
-    cx::ContentFor<SettingsPanelViewport> content;
-    mat::OptionalButtonSlot               actions {};
-    bool                                  content_ready { true };
+    String                    title;
+    cx::ContentFor<vui::Size> content;
+    mat::OptionalButtonSlot   actions {};
+    bool                      content_ready { true };
 };
 
 struct SettingsPanelEntry {
@@ -90,6 +84,8 @@ namespace qcm::vui_ui
 namespace
 {
 constexpr vui::Scalar detail_radius = 20;
+constexpr vui::Insets single_detail_padding { .left = 12, .right = 12, .bottom = 12 };
+constexpr vui::Insets split_detail_padding { .right = 16, .bottom = 16 };
 
 auto detail_surface(const mat::Theme& theme) -> cx::Modifier {
     return cx::Modifier {}
@@ -99,9 +95,10 @@ auto detail_surface(const mat::Theme& theme) -> cx::Modifier {
 
 [[vui::compose]]
 auto detail_header(Rc<const SettingsPanelPage> model, mat::ClickAction back, bool show_back,
-                   bool locked, vui::Scalar height) -> cx::Element {
+                   bool locked) -> cx::Element {
     using namespace vui;
-    const auto              theme = mat::current_theme();
+    const auto              theme  = mat::current_theme();
+    const auto              height = show_back || model->actions ? Scalar(56) : Scalar(40);
     mat::OptionalButtonSlot navigation;
     if (show_back)
         navigation = [back, locked] {
@@ -131,6 +128,20 @@ auto detail_header(Rc<const SettingsPanelPage> model, mat::ClickAction back, boo
 }
 
 [[vui::compose]]
+auto settings_detail(Rc<const SettingsPanelPage> model, vui::Size card, bool fit_height,
+                     mat::ClickAction back, bool show_back, bool locked) -> cx::Element {
+    using namespace vui;
+    auto header = detail_header(model, rstd::move(back), show_back, locked);
+    auto body   = model->content.compose(cx::Key { "settings-page-body"_str }, card);
+    auto style  = NodeStyleBuilder {}.width(card.width);
+    if (! fit_height) style.min_height(card.height);
+    return cx::Column { rstd::move(header),
+                        cx::Column { rstd::move(body) }.width(card.width).padding(settings_inset) }
+        .style(style.build())
+        .modifier(detail_surface(mat::current_theme()));
+}
+
+[[vui::compose]]
 auto settings_destination(SettingsPanelLayout layout, Rc<const SettingsPanelPage> model,
                           usize depth, bool locked) -> cx::Element {
     using namespace vui;
@@ -141,37 +152,35 @@ auto settings_destination(SettingsPanelLayout layout, Rc<const SettingsPanelPage
         cx::Key { "settings-scroll-offset"_str },
         scroll,
         { .content_ready = model->content_ready, .write = scope->interactive() });
-    const bool detail    = depth > usize();
-    const bool show_back = layout.can_pop(depth);
-    const auto height =
-        detail ? (show_back || model->actions ? Scalar(56) : Scalar(40)) : Scalar(0);
-    auto size   = layout.pane;
-    size.height = rstd::cmp::max(Scalar(0), size.height - height);
-    auto header = cx::fragment();
-    if (detail)
-        header = detail_header(
+    Insets      padding;
+    cx::Element content;
+    if (depth == usize()) {
+        padding = layout.two_pane() ? settings_sidebar_padding : settings_content_padding;
+        content = model->content.compose(cx::Key { "settings-page-body"_str }, layout.pane);
+    } else {
+        padding = layout.two_pane() ? split_detail_padding : single_detail_padding;
+        const Size card {
+            rstd::cmp::max(Scalar(0), layout.pane.width - padding.left - padding.right),
+            rstd::cmp::max(Scalar(0), layout.pane.height - padding.top - padding.bottom),
+        };
+        content = settings_detail(
             model,
+            card,
+            layout.fit_height(),
             [request = scope->request_back] {
                 (void)request(cx::BackSource::Action);
             },
-            show_back,
-            locked,
-            height);
-    auto body = model->content.compose(cx::Key { "settings-page-body"_str },
-                                       SettingsPanelViewport { size, scroll, layout.fit_height() });
-    auto style = NodeStyleBuilder {}.width(layout.pane.width);
-    if (layout.fit_height())
-        style.max_height(layout.pane.height);
-    else
-        style.height(layout.pane.height);
-    auto page = cx::Column { rstd::move(header),
-                             page_scrollbar(rstd::move(body), scroll).key(cx::Key { "body"_str }) }
-                    .style(style.build());
-    cx::Modifier surface;
-    if (detail && ! layout.two_pane()) surface = detail_surface(mat::current_theme());
+            layout.can_pop(depth),
+            locked);
+    }
+    auto viewport =
+        settings_scroll_view(rstd::move(content), layout.pane, layout.fit_height(), padding)
+            .reference(scroll);
+    auto page = page_scrollbar(rstd::move(viewport), scroll);
     if (layout.fit_height() && scope->phase == cx::PagePhase::Current)
-        surface = rstd::move(surface).animate_content_size(mat::page_dialog_height_animation());
-    return rstd::move(page).modifier(surface);
+        return rstd::move(page).modifier(
+            cx::Modifier {}.animate_content_size(mat::page_dialog_height_animation()));
+    return page;
 }
 
 auto settings_entry(SettingsPanelLayout layout, SettingsPanelEntry entry, usize depth, bool locked)
@@ -196,10 +205,8 @@ auto settings_snapshot(const SettingsPanelArgs& args) -> cx::NavSnapshot {
     auto       root =
         SettingsPanelPage { l10n::settings::settings(),
                             [directory = args.directory,
-                             wide      = args.layout.two_pane()](SettingsPanelViewport viewport) {
-                                return settings_directory_view(
-                                           directory, viewport.size, viewport.fit_height, wide)
-                                    .reference(viewport.scroll);
+                             wide      = args.layout.two_pane()](vui::Size viewport) {
+                                return settings_directory_content(directory, viewport.height, wide);
                             } };
     pages.get()->push(
         settings_entry(args.layout,
@@ -229,11 +236,20 @@ auto settings_panel(SettingsPanelArgs args) -> cx::Element {
         .transitions    = page_stack_motion(args.settle, layout.compact()),
         .decorators     = decorators.to_const(),
         .scene_strategy = mat::list_detail_scene_strategy({
-            .key             = cx::Key { "settings"_str },
-            .list            = args.root,
-            .expanded        = wide,
-            .resizable       = false,
-            .detail_modifier = detail_surface(theme),
+            .key      = cx::Key { "settings"_str },
+            .list     = args.root,
+            .expanded = wide,
+            .placeholder =
+                [] {
+                    return cx::stack({})
+                        .align_x(Alignment::Stretch)
+                        .align_y(Alignment::Stretch)
+                        .hit_self(false)
+                        .modifier(cx::Modifier {}
+                                      .padding(split_detail_padding)
+                                      .then(detail_surface(mat::current_theme())));
+                },
+            .resizable = false,
         }),
     };
     if (wide && options.transitions.replace)
