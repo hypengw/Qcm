@@ -46,7 +46,7 @@ sources = [
 qcm-protocol = { workspace = true, pub = true }
 qcm-backend-macro = { workspace = true }
 rstd-log = { workspace = true }
-rstd-nostd = { workspace = true, usage = "link" }
+rstd-nostd = { workspace = true, usage = "link", condition = "!build.link-stdlib" }
 rstd-parse = { workspace = true }
 rstd-argparse = { workspace = true, pub = true }
 rstd-bench = { workspace = true }

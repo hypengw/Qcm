@@ -16,7 +16,7 @@ qcm-protocol = { workspace = true }
 rstd-argparse = { workspace = true }
 rstd-json = { workspace = true }
 rstd-macro = { workspace = true }
-rstd-nostd = { workspace = true, usage = "link" }
+rstd-nostd = { workspace = true, usage = "link", condition = "!build.link-stdlib" }
 rstd-serde = { workspace = true }
 rstd-std = { workspace = true }
 vectext = { version = "0.1.0" }
