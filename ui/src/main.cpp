@@ -10,6 +10,7 @@ import :preview.screen;
 import :preview.smoke;
 import rstd;
 import rstd.argparse;
+import rstd.log;
 import vectext;
 import vui.host;
 import vui.host.chrome;
@@ -38,6 +39,10 @@ extern "C++" int main(int argc, char** argv) {
     auto disconnected_option = command.add_arg(
         Arg<bool>::flag("preview-disconnected"_str).long_name("preview-disconnected"_str));
     rstd::env::args_init(argc, argv);
+    static const auto logger = rstd::env::var("RSTD_LOG"_str).is_ok()
+                                   ? rstd::log::EnvLogger {}
+                                   : rstd::log::EnvLogger { "vui.compose.transition=warn"_str };
+    if (rstd::log::set_logger(logger)) rstd::log::set_max_level(logger.filter());
     auto args   = rstd::iter::from_iter<Vec<rstd::ffi::OsString>>(rstd::env::args_os());
     auto parser = rstd::move(command).build().unwrap();
     auto parsed = parser.parse_from(rstd::move(args));

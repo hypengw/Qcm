@@ -196,7 +196,6 @@ struct DetailReturnFocus {
     MainTab          tab;
     MediaFocusTarget target;
     vui::Serial      focus_revision {};
-    bool             queued {};
 };
 
 struct DetailViewport {
@@ -207,11 +206,11 @@ struct DetailViewport {
 };
 
 struct DetailViewports {
-    vui::EventRouter&       input;
+    vui::UiSession&         session;
     Vec<Rc<DetailViewport>> pages;
     Rc<DetailReturnFocus>   returning;
 
-    explicit DetailViewports(vui::EventRouter& input): input(input) {}
+    explicit DetailViewports(vui::UiSession& session): session(session) {}
 
     auto find(vui::Serial id) const -> Rc<DetailViewport> {
         for (const auto& page : pages.as_slice())
@@ -255,7 +254,7 @@ struct DetailViewports {
         const auto before = vui::state::read(store.value());
         if (! before || ! before->value()->detail_page) return;
         const auto current  = find(before->value()->detail_page);
-        const auto revision = input.focus_revision();
+        const auto revision = session.input().focus_revision();
         store.go_back();
         const auto after = vui::state::read(store.value());
         returning        = {};
@@ -263,7 +262,6 @@ struct DetailViewports {
             current->origin->page == after->value()->detail_page) {
             returning                       = current->origin.clone();
             returning.get()->focus_revision = revision;
-            returning.get()->queued         = false;
         }
     }
 
@@ -273,12 +271,10 @@ struct DetailViewports {
                    : Rc<DetailReturnFocus>();
     }
 
-    void restore_focus(cx::CommittedContext& context, const BackendStore& store,
-                       Rc<DetailReturnFocus> origin) {
-        if (returning.get() != origin.get() || origin->queued) return;
-        origin.get()->queued = true;
+    void restore_focus(const BackendStore& store, Rc<DetailReturnFocus> origin) {
+        if (returning.get() != origin.get()) return;
         origin->target->restore_after_layout(
-            context.session(), origin->focus_revision, [this, &store, origin] {
+            session, origin->focus_revision, [this, &store, origin] {
                 const auto page = vui::state::read(store.value());
                 return returning.get() == origin.get() && page &&
                        page->value()->phase == BackendPhase::Ready &&
@@ -556,14 +552,6 @@ void observe_page_end(const PageTarget& page, cx::LazyState scroll, PageEnd end,
         if (! page.current()) return;
         const auto live = scroll.current_layout_info();
         if (live && end.reached(*live)) load();
-    });
-}
-
-[[vui::compose]]
-void restore_detail_focus(BackendStore* store, DetailViewports* details,
-                          Rc<DetailReturnFocus> origin) {
-    cx::on_commit([store, details, origin](cx::CommittedContext& context) {
-        details->restore_focus(context, *store, origin);
     });
 }
 
@@ -977,7 +965,6 @@ auto page_content(const WindowContent& window, const MainNavigation& nav, const 
     const auto ready    = snapshot->phase == BackendPhase::Ready;
     const auto detail   = ready && snapshot->route != PageRoute::Root;
     const auto returned = window.details->restoring(snapshot->detail_page, layout.tab);
-    if (returned) restore_detail_focus(window.store, window.details, returned);
     const auto header = layout.compact && ready ? mat::top_app_bar_collapsed_height() : Scalar(0);
     const PageTarget page {
         .store    = window.store,
@@ -2046,24 +2033,37 @@ auto remember_comment_actions(BackendStore* store) -> CommentActions {
     });
 }
 
+struct PageDestination {
+    MainTab     tab;
+    vui::Serial page, depth;
+
+    auto operator==(const PageDestination&) const -> bool = default;
+
+    auto key() const -> cx::Key {
+        if (page) return cx::Key { page };
+        return cx::Key { tab == MainTab::Home      ? "main-home"_str
+                         : tab == MainTab::Library ? "main-library"_str
+                                                   : "main-search"_str };
+    }
+};
+
+auto page_motion(const PageDestination& from, const PageDestination& to) -> cx::TimedTransition {
+    if (from.tab != to.tab || from.depth == to.depth)
+        return mat::fade_through_navigation_transition();
+    return from.depth < to.depth ? mat::horizontal_shared_axis_forward_transition()
+                                 : mat::horizontal_shared_axis_backward_transition();
+}
+
 struct PagePaneArgs {
-    PageLayout layout;
-    vui::Size  size;
+    PageLayout              layout;
+    vui::Size               size;
+    Option<PageDestination> destination;
 };
 
 struct ChromeNavigation {
     PagePaneArgs         pane;
-    Option<cx::Key>      destination;
     Option<MainRailArgs> rail;
 };
-
-auto page_destination(const BackendSnapshot& snapshot, MainTab current) -> Option<cx::Key> {
-    if (snapshot.phase != BackendPhase::Ready) return None();
-    if (snapshot.route != PageRoute::Root) return Some(cx::Key { snapshot.detail_page });
-    return Some(cx::Key { current == MainTab::Home      ? "main-home"_str
-                          : current == MainTab::Library ? "main-library"_str
-                                                        : "main-search"_str });
-}
 
 [[vui::compose]]
 auto remember_chrome_navigation(const WindowContent& window, const MainNavigation& nav,
@@ -2101,9 +2101,12 @@ auto remember_chrome_navigation(const WindowContent& window, const MainNavigatio
             open_drawer();
     };
     ChromeNavigation result {
-        .pane = { .layout = { current, compact, has_rail ? Scalar(16) : Scalar(0) }, .size = size },
-        .destination = page_destination(*snapshot, current),
+        .pane = { .layout = { current, compact, has_rail ? Scalar(16) : Scalar(0) },
+                  .size   = size },
     };
+    if (ready)
+        result.pane.destination =
+            Some(PageDestination { current, snapshot->detail_page, snapshot->detail_depth });
     if (has_rail) {
         result.rail = Some(MainRailArgs {
             .current      = current,
@@ -2121,22 +2124,35 @@ auto remember_chrome_navigation(const WindowContent& window, const MainNavigatio
 
 [[vui::compose]]
 auto window_page_pane(const WindowContent& window, const MainNavigation& nav,
-                      const WindowMedia& media, const PagePaneArgs& pane_args,
-                      const Option<cx::Key>& destination) -> cx::Element {
+                      const WindowMedia& media, const PagePaneArgs& pane_args) -> cx::Element {
     using namespace vui;
-    const auto& [layout, size] = pane_args;
+    const auto& [layout, size, destination] = pane_args;
     if (! destination) return page_content(window, nav, media, layout, size);
+    const auto previous = cx::latest(*destination).get();
+    cx::AnimatedContentOptions motion;
+    if (previous && previous->value() != *destination) {
+        motion.transition = Some(page_motion(previous->value(), *destination));
+        motion.transition->visual.exit_rendering = cx::ExitRendering::SnapshotIfPossible;
+        if (auto origin = window.details->restoring(destination->page, destination->tab)) {
+            motion.on_end = [store = window.store, details = window.details, origin](
+                                const cx::ContentTransitionEvent& event) {
+                if (event.reason == AnimationEndReason::Finished)
+                    details->restore_focus(*store, origin);
+            };
+        }
+    }
     auto content = cx::with_constraints(
         cx::Key { "main-content"_str },
         [window, nav, media, layout](cx::CompositionContext&, LayoutConstraints available) {
             return page_content(
                 window, nav, media, layout, { available.min_width, available.min_height });
         });
-    return cx::animated_content(*destination,
+    return cx::animated_content(destination->key(),
                                 [content = rstd::move(content)] {
                                     return content;
                                 },
-                                { .transition = Some(page_replacement_motion()) })
+                                motion)
+        .modifier(cx::Modifier {}.clip(0))
         .key(cx::Key { "main-content-motion"_str });
 }
 
@@ -2149,7 +2165,7 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
     const auto size              = bounds.size;
     const auto navigation_height = bounds.navigation_height;
     const auto navigation = remember_chrome_navigation(window, nav, snapshot, bounds, play_inset);
-    auto       pane = window_page_pane(window, nav, media, navigation.pane, navigation.destination);
+    auto       pane = window_page_pane(window, nav, media, navigation.pane);
     Option<cx::Element> rail;
     if (navigation.rail)
         rail = Some(main_rail(*navigation.rail, nav).key(cx::Key { "main-rail"_str }));
@@ -2791,7 +2807,7 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
     WindowHomeViewport home { .collect = collect ? &*collect : nullptr };
     LibraryViewport    library;
     SearchViewport     search;
-    DetailViewports    details(session.input());
+    DetailViewports    details(session);
     auto               composition = cx::Composition::create(session, root).unwrap();
     WindowCompositionStats composition_stats(composition);
     if (collect) collect->configure_recompose(composition);
