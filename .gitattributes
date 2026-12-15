@@ -1,2 +1,2 @@
-app/assets/screenshots/*.png filter=lfs diff=lfs merge=lfs -text
-app/assets/screenshots/*.jpg filter=lfs diff=lfs merge=lfs -text
+ui/assets/screenshots/*.png filter=lfs diff=lfs merge=lfs -text
+ui/assets/screenshots/*.jpg filter=lfs diff=lfs merge=lfs -text

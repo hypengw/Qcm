@@ -1,4 +1,14 @@
 <releases>
+  <release version="1.5.1" date="2026-12-15">
+    <description>
+      <ul>
+        <li>fix scrolling that interrupted text selection in descriptions</li>
+        <li>scroll automatically and extend the selection when dragging past the top or bottom edge</li>
+        <li>fade between tabs and slide detail pages in and out</li>
+        <li>restore keyboard focus to the original item after the return animation finishes</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.5.0" date="2026-12-13">
     <description>
       <ul>

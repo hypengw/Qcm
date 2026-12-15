@@ -965,7 +965,7 @@ auto page_content(const WindowContent& window, const MainNavigation& nav, const 
     const auto ready    = snapshot->phase == BackendPhase::Ready;
     const auto detail   = ready && snapshot->route != PageRoute::Root;
     const auto returned = window.details->restoring(snapshot->detail_page, layout.tab);
-    const auto header = layout.compact && ready ? mat::top_app_bar_collapsed_height() : Scalar(0);
+    const auto header   = layout.compact && ready ? mat::top_app_bar_collapsed_height() : Scalar(0);
     const PageTarget page {
         .store    = window.store,
         .snapshot = snapshot,
@@ -2101,8 +2101,7 @@ auto remember_chrome_navigation(const WindowContent& window, const MainNavigatio
             open_drawer();
     };
     ChromeNavigation result {
-        .pane = { .layout = { current, compact, has_rail ? Scalar(16) : Scalar(0) },
-                  .size   = size },
+        .pane = { .layout = { current, compact, has_rail ? Scalar(16) : Scalar(0) }, .size = size },
     };
     if (ready)
         result.pane.destination =
@@ -2128,7 +2127,7 @@ auto window_page_pane(const WindowContent& window, const MainNavigation& nav,
     using namespace vui;
     const auto& [layout, size, destination] = pane_args;
     if (! destination) return page_content(window, nav, media, layout, size);
-    const auto previous = cx::latest(*destination).get();
+    const auto                 previous = cx::latest(*destination).get();
     cx::AnimatedContentOptions motion;
     if (previous && previous->value() != *destination) {
         motion.transition = Some(page_motion(previous->value(), *destination));
@@ -2147,11 +2146,12 @@ auto window_page_pane(const WindowContent& window, const MainNavigation& nav,
             return page_content(
                 window, nav, media, layout, { available.min_width, available.min_height });
         });
-    return cx::animated_content(destination->key(),
-                                [content = rstd::move(content)] {
-                                    return content;
-                                },
-                                motion)
+    return cx::animated_content(
+               destination->key(),
+               [content = rstd::move(content)] {
+                   return content;
+               },
+               motion)
         .modifier(cx::Modifier {}.clip(0))
         .key(cx::Key { "main-content-motion"_str });
 }
@@ -2165,7 +2165,7 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
     const auto size              = bounds.size;
     const auto navigation_height = bounds.navigation_height;
     const auto navigation = remember_chrome_navigation(window, nav, snapshot, bounds, play_inset);
-    auto       pane = window_page_pane(window, nav, media, navigation.pane);
+    auto       pane       = window_page_pane(window, nav, media, navigation.pane);
     Option<cx::Element> rail;
     if (navigation.rail)
         rail = Some(main_rail(*navigation.rail, nav).key(cx::Key { "main-rail"_str }));

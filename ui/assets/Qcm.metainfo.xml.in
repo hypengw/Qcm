@@ -17,6 +17,16 @@
   </description>
   <url type="homepage">https://github.com/hypengw/Qcm</url>
   <url type="bugtracker">https://github.com/hypengw/Qcm/issues</url>
+  <screenshots>
+    <screenshot type="default">
+      <caption>main window</caption>
+      <image type="source">https://github.com/hypengw/Qcm/blob/master/ui/assets/screenshots/main.jpg?raw=true</image>
+    </screenshot>
+    <screenshot>
+      <caption>dark</caption>
+      <image type="source">https://github.com/hypengw/Qcm/blob/master/ui/assets/screenshots/main_dark.jpg?raw=true</image>
+    </screenshot>
+  </screenshots>
   <categories>
     <category>Audio</category>
   </categories>

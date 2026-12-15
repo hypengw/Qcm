@@ -12,7 +12,7 @@ members = [
 default-members = ["ui", "backend", "player"]
 
 [workspace.package]
-version = "1.5.0"
+version = "1.5.1"
 license = "GPL-2.0-only"
 authors = ["hypengw <hypengwip@gmail.com>"]
 
@@ -56,3 +56,7 @@ path = "protocol/proto"
 
 [profile.release]
 lto = "fat"
+
+[profile.flatpak]
+inherits = "relwithdebinfo"
+lto = "thin"
