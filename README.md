@@ -7,6 +7,17 @@ Quick cloud music player.
 - **Subsonic**
 - **Netease Cloud Music**
 
+### Screenshots
+
+<table>
+  <tr>
+    <td><img src="https://github.com/hypengw/Qcm/blob/master/ui/assets/screenshots/main.jpg?raw=true" alt="Qcm main window in light mode"></td>
+  </tr>
+  <tr>
+    <td><img src="https://github.com/hypengw/Qcm/blob/master/ui/assets/screenshots/main_dark.jpg?raw=true" alt="Qcm main window in dark mode"></td>
+  </tr>
+</table>
+
 ## Installation
 
 ### Flathub
