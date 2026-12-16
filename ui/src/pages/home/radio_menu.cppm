@@ -145,11 +145,12 @@ auto home_radio_controls(const HomeRadioState& radio, vui::Scalar width,
         auto       group = cx::group(key);
         chips.push(radio_field_chip(radio, index, configure).key(key));
     }
-    auto strip = cx::row(rstd::move(chips))
-                     .height(home_radio_controls_height)
-                     .gap(8)
-                     .hit_self(false)
-                     .modifier(cx::Modifier {}.padding(Insets { .left = 8, .right = 8 }));
+    auto strip = cx::row({ .modifier = cx::Modifier {}
+                                           .height(home_radio_controls_height)
+                                           .padding(Insets { .left = 8, .right = 8 }),
+                           .gap      = 8,
+                           .hit_self = false },
+                         rstd::move(chips));
     return cx::scroll_view(rstd::move(strip),
                            { .axes       = { .horizontal = true, .vertical = false },
                              .wheel_mode = ScrollWheelMode::SingleAxis,

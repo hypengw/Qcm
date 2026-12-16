@@ -250,46 +250,40 @@ auto playback_transition(Size size, Rect closed, bool open, cx::Content mini, cx
 
     Vec<cx::Element> children;
     if (value > 0 || open) {
-        children.push(cx::native(LayoutKind::Leaf)
-                          .key(cx::Key { "playback-input-blocker"_str })
-                          .width(size.width)
-                          .height(size.height));
-        auto page = cx::focus_group(player.compose(cx::Key { "player"_str }));
-        children.push(cx::with_semantics(cx::Stack { rstd::move(page) }
-                                             .key(cx::Key { "playback-expanded"_str })
-                                             .style(NodeStyleBuilder {}
-                                                        .width(size.width)
-                                                        .height(size.height)
-                                                        .transform({ .ty = position })
-                                                        .visible(value > 0)
-                                                        .opacity(value)
-                                                        .enabled(at_open)
-                                                        .hit_test_visible(at_open)
-                                                        .build()),
-                                         { .exclude_subtree = ! at_open }));
+        children.push(cx::native(LayoutKind::Leaf, { .modifier = cx::Modifier {}.size(size) }, {})
+                          .key(cx::Key { "playback-input-blocker"_str }));
+        auto            page = cx::focus_group(player.compose(cx::Key { "player"_str }));
+        const NodeStyle expanded {
+            .layout    = { .width = Some(Scalar(size.width)), .height = Some(Scalar(size.height)) },
+            .transform = { .ty = position },
+            .opacity   = value,
+            .visible   = value > 0,
+            .hit_test_visible = at_open,
+            .enabled          = at_open,
+        };
+        auto panel =
+            cx::native(LayoutKind::Stack, { .style = expanded }, cx::elements({ rstd::move(page) }))
+                .key(cx::Key { "playback-expanded"_str });
+        children.push(cx::with_semantics(rstd::move(panel), { .exclude_subtree = ! at_open }));
     }
-    const auto width = closed.width + (size.width - closed.width) * value;
-    children.push(cx::with_semantics(
-        cx::Stack { mini.compose(cx::Key { "mini"_str }) }
-            .key(cx::Key { "playback-collapsed"_str })
-            .style(NodeStyleBuilder {}
-                       .width(width)
-                       .height(closed.height)
-                       .transform({ .tx = closed.x * (1 - value), .ty = position })
-                       .visible(show_mini)
-                       .opacity(max(Scalar(0), 1 - 2 * value))
-                       .hit_self(false)
-                       .enabled(at_closed)
-                       .hit_test_visible(at_closed)
-                       .build()),
-        { .exclude_subtree = ! at_closed }));
-    return cx::stack(rstd::move(children))
-        .style(NodeStyleBuilder {}
-                   .width(size.width)
-                   .height(size.height)
-                   .hit_self(false)
-                   .clip({ true, { 0, 0, size.width, size.height }, 0 })
-                   .build())
-        .behavior(PlaybackTransition { progress, change, back, closed.y, Scalar(open), value });
+    const auto      width = closed.width + (size.width - closed.width) * value;
+    const NodeStyle collapsed {
+        .layout           = { .width = Some(Scalar(width)), .height = Some(Scalar(closed.height)) },
+        .transform        = { .tx = closed.x * (1 - value), .ty = position },
+        .opacity          = max(Scalar(0), 1 - 2 * value),
+        .visible          = show_mini,
+        .hit_test_visible = at_closed,
+        .enabled          = at_closed,
+        .hit_self         = false,
+    };
+    auto bar = cx::native(LayoutKind::Stack,
+                          { .style = collapsed },
+                          cx::elements({ mini.compose(cx::Key { "mini"_str }) }))
+                   .key(cx::Key { "playback-collapsed"_str });
+    children.push(cx::with_semantics(rstd::move(bar), { .exclude_subtree = ! at_closed }));
+    return cx::stack({ .modifier = cx::Modifier {}.size(size).clip().then(PlaybackTransition {
+                           progress, change, back, closed.y, Scalar(open), value }),
+                       .hit_self = false },
+                     rstd::move(children));
 }
 } // namespace qcm::vui_ui

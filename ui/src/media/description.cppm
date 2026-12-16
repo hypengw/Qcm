@@ -22,11 +22,11 @@ auto description_preview(ref<str> text, mat::ClickAction open) -> cx::Element {
         .variant  = mat::ListItemVariant::Baseline,
         .content =
             [](const mat::ListItemScope& scope) {
-                const auto theme  = mat::current_theme();
-                auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-                format.max_lines  = 3;
-                format.overflow   = vui::TextOverflow::Ellipsis;
-                return scope.text(scope.headline()).format(format);
+                return mat::text({ .value     = String::make(scope.headline()),
+                                   .role      = mat::TypographyRole::BodyMedium,
+                                   .color     = Some(vui::Color(scope.color)),
+                                   .max_lines = Some(vui::Index(3)),
+                                   .overflow  = Some(vui::TextOverflow::Ellipsis) });
             },
     });
 }
@@ -54,27 +54,25 @@ auto description_popup(ref<str> text, vui::Size size, mat::ClickAction close) ->
                                                     .propagate_escape = true })
                                  .width(body.width - 2 * inset)
                                  .align_x(Alignment::Center);
-    auto viewport          = NodeStyleBuilder {}.width(body.width);
-    if (fit)
-        viewport.max_height(body.height);
-    else
-        viewport.height(body.height);
+    auto content           = cx::column(
+        { .modifier = cx::Modifier {}.width(body.width), .hit_self = false },
+        { rstd::move(field),
+          cx::stack({ .modifier = cx::Modifier {}.height(16), .hit_self = false }, {}) });
     auto scroll =
-        cx::scroll_view(cx::Column { rstd::move(field),
-                                     cx::native(LayoutKind::Leaf).height(16).hit_self(false) }
-                            .width(body.width)
-                            .hit_self(false),
+        cx::scroll_view(rstd::move(content),
                         { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit } })
-            .style(viewport.build())
             .reference(scroll_node);
-    return page_popup({ .window      = size,
-                        .pane        = pane,
-                        .title       = l10n::playback::description(),
-                        .back_label  = l10n::playback::back(),
-                        .back        = close,
-                        .dismiss     = close,
-                        .content     = page_scrollbar(rstd::move(scroll), scroll_node),
-                        .scroll      = Some(cx::NodeRef(scroll_node)),
-                        .fit_content = fit });
+    if (fit) scroll = rstd::move(scroll).max_height(body.height);
+    auto placement = fit ? cx::Modifier {}.width(body.width) : cx::Modifier {}.size(body);
+    return page_popup(
+        { .window      = size,
+          .pane        = pane,
+          .title       = l10n::playback::description(),
+          .back_label  = l10n::playback::back(),
+          .back        = close,
+          .dismiss     = close,
+          .content     = page_scrollbar(rstd::move(scroll), scroll_node, rstd::move(placement)),
+          .scroll      = Some(cx::NodeRef(scroll_node)),
+          .fit_content = fit });
 }
 } // namespace qcm::vui_ui

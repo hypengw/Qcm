@@ -696,19 +696,19 @@ auto media_menu(Rc<const MediaMenu> menu) -> cx::Element {
 }
 
 auto dialog_text(ref<str> text, const mat::DialogContentStyle& style) -> cx::Element {
-    auto format = style.text.view();
-    format.wrap = TextWrap::WordOrCharacter;
-    return cx::with_semantics(cx::text(text).format(format).color(style.color),
-                              { .role = SemanticsRole::Text, .label = String::make(text) });
+    return mat::text({ .value = String::make(text),
+                       .color = Some(Color(style.color)),
+                       .wrap  = Some(TextWrap::WordOrCharacter),
+                       .style = Some(TextFormatValue(style.text)) });
 }
 
 [[vui::compose]]
 auto playlist_management_button(String label, mat::VectorIcon icon, bool enabled,
                                 cx::Action<Option<MediaKey>()>    read_subject,
                                 cx::Action<void(const MediaKey&)> open) -> cx::Element {
-    const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button({
-        .label = label.clone(),
+    const auto focus = *cx::require(cx::remember_focus_requester().get());
+    return mat::icon_button({
+        .label = rstd::move(label),
         .on_click =
             [read_subject, open, focus] {
                 const auto subject = read_subject();
@@ -716,15 +716,10 @@ auto playlist_management_button(String label, mat::VectorIcon icon, bool enabled
                 (void)focus.request_focus();
                 open(*subject);
             },
-        .enabled = enabled,
-        .content = mat::button_icon_slot(icon),
-    });
-    return mat::tooltip_box({
-        .anchor = cx::focus_requester(rstd::move(button), focus),
-        .content =
-            [label = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = label.clone() });
-            },
+        .enabled         = enabled,
+        .focus_requester = Some(cx::FocusRequester(focus)),
+        .tooltip         = mat::label_tooltip(),
+        .content         = mat::button_icon_slot(icon),
     });
 }
 
@@ -759,7 +754,7 @@ auto remember_playlist_header(const PlaylistSession& session, bool enabled,
                 return Some(rstd::move(latest->subject));
             };
             cx::RemountContent content = [management, enabled, read_subject] {
-                return cx::Row { playlist_management_button(l10n::playback::create_mix(),
+                return cx::row({ playlist_management_button(l10n::playback::create_mix(),
                                                             icons::add(),
                                                             enabled,
                                                             read_subject,
@@ -768,7 +763,7 @@ auto remember_playlist_header(const PlaylistSession& session, bool enabled,
                                                             icons::add_link(),
                                                             enabled,
                                                             read_subject,
-                                                            management.link) };
+                                                            management.link) });
             };
             return rstd::rc::make_rc<cx::RemountContent>(rstd::move(content)).to_const();
         });
@@ -915,22 +910,17 @@ auto media_actions_host(MediaActionsHostArgs args) -> cx::Element {
 
 auto media_comments_button(OpenMediaComments open, MediaKey subject, ref<str> label)
     -> cx::Element {
-    const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button({
+    const auto focus = *cx::require(cx::remember_focus_requester().get());
+    return mat::icon_button({
         .label = l10n::playback::comments(),
         .on_click =
             [open, subject, title = String::make(label), focus] {
                 (void)focus.request_focus();
                 open(subject, title.clone(), focus);
             },
-        .content = mat::button_icon_slot(icons::comment()),
-    });
-    return mat::tooltip_box({
-        .anchor = cx::focus_requester(rstd::move(button), focus),
-        .content =
-            [] {
-                return mat::plain_tooltip({ .label = l10n::playback::comments() });
-            },
+        .focus_requester = Some(cx::FocusRequester(focus)),
+        .tooltip         = mat::label_tooltip(),
+        .content         = mat::button_icon_slot(icons::comment()),
     });
 }
 
@@ -940,20 +930,18 @@ auto media_actions_button(MediaActionsMount mount, const MediaKey& subject, ref<
         cx::Key { rstd::format("{}:{}", unsigned(subject.kind), subject.id.as_str()).as_str() });
     const auto anchor = cx::node();
     const auto focus  = *cx::require(cx::remember_focus_requester().get());
-    auto       button = mat::icon_button({
+    return mat::icon_button({
         .label = l10n::playback::more_actions_for(label),
         .on_click =
             [mount, subject, source = rstd::move(source), anchor, focus, placement] {
                 mount.open(subject, copy_key(source), anchor, focus, placement);
             },
-        .content = mat::button_icon_slot(icons::more_vert()),
-    });
-    return mat::tooltip_box({
-        .anchor = cx::focus_requester(rstd::move(button).reference(anchor), focus),
-        .content =
-            [] {
-                return mat::plain_tooltip({ .label = l10n::playback::more_actions() });
-            },
+        .modifier        = mat::tooltip_trigger([] {
+            return mat::plain_tooltip({ .label = l10n::playback::more_actions() });
+        }),
+        .reference       = Some(cx::NodeRef(anchor)),
+        .focus_requester = Some(cx::FocusRequester(focus)),
+        .content         = mat::button_icon_slot(icons::more_vert()),
     });
 }
 } // namespace qcm::vui_ui

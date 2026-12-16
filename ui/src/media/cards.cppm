@@ -148,39 +148,32 @@ auto bind_card_fade(cx::CommittedContext& context, const cx::NodeRef& node,
 
 [[vui::compose]]
 auto play_surface(ref<str> title, Scalar side, bool small, mat::ClickAction play) -> cx::Element {
-    constexpr Scalar radius    = 8;
-    auto             scrim     = cx::native(LayoutKind::Leaf)
-                                     .style(NodeStyleBuilder {}
-                                                .width(side)
-                                                .height(side)
-                                                .clip({ true, { 0, 0, side, side }, radius })
-                                                .hit_test_visible(false)
-                                                .build())
-                                     .behavior(PlayScrim {});
-    const auto       placement = small ? Alignment::End : Alignment::Center;
-    auto             button    = mat::icon_button({
+    constexpr Scalar radius = 8;
+    auto             scrim =
+        cx::native(LayoutKind::Leaf,
+                   { .style    = { .hit_test_visible = false },
+                     .modifier = cx::Modifier {}.size(side, side).clip(radius).then(PlayScrim {}) },
+                   {});
+    const auto placement = small ? Alignment::End : Alignment::Center;
+    auto       button    = mat::icon_button({
         .label    = l10n::playback::play_item(title),
         .on_click = rstd::move(play),
         .variant  = mat::IconButtonVariant::Filled,
         .size     = small ? mat::ButtonSize::ExtraSmall : mat::ButtonSize::Small,
         .shape    = small ? mat::IconButtonShape::Square : mat::IconButtonShape::Round,
+        .modifier = mat::tooltip_trigger([] {
+            return mat::plain_tooltip({ .label = l10n::playback::play() });
+        }),
         .content =
             [small](const mat::ButtonContentScope& scope) {
                 return mat::symbol(icons::play_arrow(), small ? 20 : 30, scope.color).unwrap();
             },
     });
-    auto             control =
-        cx::Stack { mat::tooltip_box({
-                        .anchor = rstd::move(button),
-                        .content =
-                            [] {
-                                return mat::plain_tooltip({ .label = l10n::playback::play() });
-                            },
-                    }) }
+    auto       control =
+        cx::stack({ .modifier = cx::Modifier {}.padding(small ? 8 : 0), .hit_self = false },
+                  { rstd::move(button) })
             .align_x(placement)
-            .align_y(placement)
-            .padding(small ? 8 : 0)
-            .hit_self(false);
+            .align_y(placement);
     return cx::fragment({ rstd::move(scrim), rstd::move(control) });
 }
 
@@ -195,22 +188,23 @@ auto play_overlay(cx::Element content, cx::Element idle, Scalar side, bool alway
                [surface, retained, reveal, always](cx::CommittedContext& context) {
                    return bind_card_fade(context, surface, retained, reveal, always);
                });
-    auto frame = [side](bool shown, bool interactive) {
-        return NodeStyleBuilder {}
-            .width(side)
-            .height(side)
-            .visible(shown)
-            .enabled(interactive)
-            .hit_test_visible(interactive)
-            .hit_self(false);
+    const auto frame = [side](bool shown, bool interactive, Scalar opacity) -> NodeStyle {
+        return { .layout           = { .width = Some(Scalar(side)), .height = Some(Scalar(side)) },
+                 .opacity          = opacity,
+                 .visible          = shown,
+                 .hit_test_visible = interactive,
+                 .enabled          = interactive,
+                 .hit_self         = false };
     };
-    return cx::fragment({ cx::Stack { rstd::move(idle) }
-                              .key(cx::Key { "card-play-idle"_str })
-                              .style(frame(! visible, ! visible).build()),
-                          cx::Stack { rstd::move(content) }
-                              .key(cx::Key { "card-play-surface"_str })
-                              .reference(surface)
-                              .style(frame(visible, reveal).opacity(0).build()) });
+    return cx::fragment({ cx::native(LayoutKind::Stack,
+                                     { .style = frame(! visible, ! visible, 1) },
+                                     cx::elements({ rstd::move(idle) }))
+                              .key(cx::Key { "card-play-idle"_str }),
+                          cx::native(LayoutKind::Stack,
+                                     { .style     = frame(visible, reveal, 0),
+                                       .reference = Some(cx::NodeRef(surface)) },
+                                     cx::elements({ rstd::move(content) }))
+                              .key(cx::Key { "card-play-surface"_str }) });
 }
 } // namespace
 
@@ -234,14 +228,29 @@ auto card_hover_artwork(cx::Element artwork, cx::NodeRef card, Scalar side, Scal
                 { 180'000'000, AnimationEasing::EaseInOut, AnimationEndPolicy::CommitFinal });
         });
     });
-    return cx::Stack { cx::Stack { rstd::move(artwork) }.reference(image) }.style(
-        NodeStyleBuilder {}
-            .width(side)
-            .height(side)
-            .clip({ true, { 0, 0, side, side }, radius })
-            .hit_test_visible(false)
-            .build());
+    auto picture = cx::stack({ .reference = Some(cx::NodeRef(image)) }, { rstd::move(artwork) });
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(side, side).clip(radius), .hit_test_visible = false },
+        { rstd::move(picture) });
 }
+
+namespace
+{
+auto caption_line(ref<str> text, mat::TypographyRole role, Color color, Scalar height)
+    -> cx::Element {
+    return cx::stack(
+        { .modifier = cx::Modifier {}.height(height), .hit_self = false },
+        [&](cx::StackScope& slot) {
+            if (! text.is_empty())
+                slot.add(mat::text({ .value     = String::make(text),
+                                     .role      = role,
+                                     .color     = Some(Color(color)),
+                                     .modifier  = slot.align(Alignment::Stretch, Alignment::Center),
+                                     .max_lines = Some(Index(1)),
+                                     .overflow  = Some(TextOverflow::Ellipsis) }));
+        });
+}
+} // namespace
 
 export auto media_grid_caption(ref<str> title, ref<str> subtitle, Scalar side,
                                const mat::Theme& theme) -> cx::Element {
@@ -249,33 +258,19 @@ export auto media_grid_caption(ref<str> title, ref<str> subtitle, Scalar side,
     constexpr Scalar gap    = 4;
     constexpr Scalar bottom = 8;
     const auto line_height  = theme.typography.get(mat::TypographyRole::BodyMedium).line_height;
-    const auto row_style    = NodeStyleBuilder {}
-                                  .height(line_height)
-                                  .horizontal(Alignment::Stretch)
-                                  .hit_self(false)
-                                  .build();
-    auto       row          = [&](ref<str> text, mat::TypographyRole role, Color color) {
-        if (text.is_empty()) return cx::native(LayoutKind::Leaf).style(row_style);
-        auto format      = theme.typography.get(role).format();
-        format.max_lines = 1;
-        format.overflow  = TextOverflow::Ellipsis;
-        auto label =
-            cx::with_semantics(cx::text(text).format(format).color(color),
-                               { .role = SemanticsRole::Text, .label = String::make(text) })
-                .align_x(Alignment::Stretch)
-                .align_y(Alignment::Center)
-                .hit_test_visible(false);
-        return cx::Stack { rstd::move(label) }.style(row_style);
-    };
-    return cx::Column {
-        row(title, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
-        row(subtitle, mat::TypographyRole::BodySmall, theme.colors.on_surface.opacity(.6f))
-    }
-        .width(rstd::cmp::max(Scalar(0), side - 2 * inset))
-        .height(2 * line_height + gap + bottom)
-        .align_x(Alignment::Center)
-        .gap(gap)
-        .hit_self(false);
+    const auto width        = rstd::cmp::max(Scalar(0), side - 2 * inset);
+    return cx::column(
+               { .modifier   = cx::Modifier {}.size(width, 2 * line_height + gap + bottom),
+                 .gap        = gap,
+                 .horizontal = Some(Alignment::Stretch),
+                 .hit_self   = false },
+               { caption_line(
+                     title, mat::TypographyRole::BodyMedium, theme.colors.on_surface, line_height),
+                 caption_line(subtitle,
+                              mat::TypographyRole::BodySmall,
+                              theme.colors.on_surface.opacity(.6f),
+                              line_height) })
+        .align_x(Alignment::Center);
 }
 
 export [[vui::compose]]
@@ -307,12 +302,12 @@ auto card_play_overlay(cx::Element card, Scalar side, ref<str> title,
         layers.push(rstd::move(idle));
     }
     for (usize i {}; i < foreground.len(); ++i) layers.push(rstd::move(foreground[i]));
-    auto result =
-        cx::Stack { rstd::move(card),
-                    cx::stack(rstd::move(layers)).width(side).height(side).hit_self(false) }
-            .width(side)
-            .hit_self(false)
-            .reference(target);
+    auto overlay = cx::stack({ .modifier = cx::Modifier {}.size(side, side), .hit_self = false },
+                             rstd::move(layers));
+    auto result  = cx::stack({ .modifier  = cx::Modifier {}.width(side),
+                               .hit_self  = false,
+                               .reference = Some(cx::NodeRef(target)) },
+                             { rstd::move(card), rstd::move(overlay) });
     if (! watch) return result;
     return cx::on_focus_changed(rstd::move(result), [focus](FocusState state) {
         (void)focus.set(state.has_focus);

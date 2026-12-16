@@ -39,26 +39,18 @@ auto dismiss_request(PopupState popup, ToolsPopup kind) -> cx::Action<void(Popup
 }
 
 [[vui::compose]]
-auto tool_button(String label, mat::VectorIcon icon, bool active, PopupState popup, ToolsPopup kind)
-    -> cx::Element {
-    auto button = mat::icon_button({
-        .label = label.clone(),
+auto tool_button(String label, mat::VectorIcon icon, bool active, PopupState popup, ToolsPopup kind,
+                 Option<cx::NodeRef> anchor = {}) -> cx::Element {
+    return mat::icon_button({
+        .label = rstd::move(label),
         .on_click =
             [popup, kind] {
                 (void)popup.set(kind);
             },
         .variant = active ? mat::IconButtonVariant::FilledTonal : mat::IconButtonVariant::Standard,
-        .content =
-            [icon](const mat::ButtonContentScope& scope) {
-                return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-            },
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [label = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = label.clone() });
-            },
+        .reference = rstd::move(anchor),
+        .tooltip   = mat::label_tooltip(),
+        .content   = mat::button_icon_slot(icon),
     });
 }
 
@@ -130,12 +122,8 @@ auto filter_dialog(const LibraryCriteria& criteria, ChangeLibraryCriteria change
         .on_dismiss_request = dismiss_request(popup, ToolsPopup::Filter),
         .options            = { .width = Some(Scalar(360)) },
         .title =
-            [](const mat::DialogContentStyle& style) {
-                return cx::with_semantics(
-                    cx::text(window_text::filter().as_str())
-                        .format(style.text.view())
-                        .color(style.color),
-                    { .role = SemanticsRole::Text, .label = window_text::filter() });
+            [](const mat::DialogContentStyle&) {
+                return mat::text({ .value = window_text::filter() });
             },
         .text =
             [draft = draft.clone(), submit] {
@@ -157,10 +145,9 @@ auto filter_dialog(const LibraryCriteria& criteria, ChangeLibraryCriteria change
                                              .variant = mat::ButtonVariant::Text,
                                          })
                                  .align_x(Alignment::End);
-                return cx::Column { rstd::move(field), rstd::move(clear) }
-                    .gap(4)
-                    .align_x(Alignment::Stretch)
-                    .hit_self(false);
+                return cx::column({ .gap = 4, .hit_self = false },
+                                  { rstd::move(field), rstd::move(clear) })
+                    .align_x(Alignment::Stretch);
             },
         .dismiss_button =
             [popup] {
@@ -185,8 +172,8 @@ auto filter_dialog(const LibraryCriteria& criteria, ChangeLibraryCriteria change
 }
 } // namespace
 
-auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change, vui::Scalar width,
-                   cx::ContentFor<cx::Element> body) -> cx::Element {
+auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change,
+                   cx::Modifier modifier, cx::ContentFor<cx::Element> body) -> cx::Element {
     const auto popup   = cx::state(ToolsPopup::None);
     const auto visible = popup.get();
     const auto anchor  = cx::node();
@@ -194,20 +181,15 @@ auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change
                                      icons::sort(),
                                      criteria.sort != LibrarySort::Original || ! criteria.ascending,
                                      popup,
-                                     ToolsPopup::Sort)
-                             .reference(anchor)
-                             .align_y(Alignment::Center);
+                                     ToolsPopup::Sort,
+                                     Some(cx::NodeRef(anchor)));
     auto       filter  = tool_button(window_text::filter_library(),
                                      icons::filter_list(),
                                      ! criteria.filter.is_empty(),
                                      popup,
-                                     ToolsPopup::Filter)
-                             .align_y(Alignment::Center);
-    auto       toolbar = cx::Row { rstd::move(sort), rstd::move(filter) }
-                             .width(rstd::cmp::max(Scalar(0), width))
-                             .height(48)
-                             .gap(width >= 104 ? 8 : 0)
-                             .hit_self(false);
+                                     ToolsPopup::Filter);
+    auto       toolbar = cx::row({ .modifier = modifier, .vertical = Some(Alignment::Center) },
+                                 { rstd::move(sort), rstd::move(filter) });
 
     auto overlays = cx::elements({ mat::dropdown_menu({
         .expanded           = visible == ToolsPopup::Sort,

@@ -38,28 +38,30 @@ auto item_count(usize count) -> Index {
     return Index(count.to_primitive());
 }
 
-auto label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
-           Index max_lines = 1, Alignment alignment = Alignment::Start) -> cx::Element {
-    const auto typography = theme.typography.get(role);
-    auto       format     = typography.format();
-    format.max_lines      = max_lines;
-    format.overflow       = TextOverflow::Ellipsis;
-    if (alignment == Alignment::Center) format.alignment = TextAlignment::Center;
-    return cx::with_semantics(
-        cx::text(value).color(color).format(format).align_x(alignment).hit_test_visible(false),
-        { .role = SemanticsRole::Text, .label = String::make(value) });
+[[vui::compose]]
+auto label(ref<str> value, mat::TypographyRole role, Color color, Index max_lines = 1,
+           Alignment alignment = Alignment::Start) -> cx::Element {
+    return mat::text({
+                         .value     = String::make(value),
+                         .role      = role,
+                         .color     = Some(color),
+                         .alignment = alignment == Alignment::Center ? Some(TextAlignment::Center)
+                                                                     : None<TextAlignment>(),
+                         .max_lines = Some(max_lines),
+                         .overflow  = Some(TextOverflow::Ellipsis),
+                     })
+        .align_x(alignment);
 }
 
-auto cover_style(const mat::Theme& theme) -> NodeStyleBuilder {
-    return NodeStyleBuilder {}
-        .background(theme.colors.surface_container_highest)
-        .radius(8)
-        .hit_test_visible(false);
-}
-
-auto cover_placeholder(Scalar side, const mat::Theme& theme) -> cx::Element {
-    return cx::native(LayoutKind::Leaf)
-        .style(cover_style(theme).width(side).height(side).horizontal(Alignment::Center).build());
+auto cover_placeholder(Scalar side, const mat::Theme& theme, Scalar radius = 8) -> cx::Element {
+    return cx::native(LayoutKind::Leaf,
+                      {
+                          .style    = { .background       = theme.colors.surface_container_highest,
+                                        .radius           = radius,
+                                        .hit_test_visible = false },
+                          .modifier = cx::Modifier {}.size(side, side),
+                      },
+                      {});
 }
 
 [[vui::compose]]
@@ -86,25 +88,28 @@ auto sized_album_card(AlbumResults albums, Index index, OpenAlbum open, bool bac
         appearance.elevation                                               = {};
     }
     auto card =
-        mat::card({
-                      .on_click =
-                          [albums, index, open] {
-                              open(String::make((*albums)[usize(index)].id.as_str()));
-                          },
-                      .style = Some(appearance),
-                      .content =
-                          [key = MediaKey { MediaKind::Album, album.id.as_str() },
-                           side,
-                           theme,
-                           caption = rstd::move(caption)] {
-                              return cx::Column {
-                                  cover_art(key, side, cover_placeholder(side, theme)), caption
-                              }
-                                  .width(side)
-                                  .gap(8)
-                                  .hit_self(false);
-                          },
-                  })
+        mat::card(
+            {
+                .on_click =
+                    [albums, index, open] {
+                        open(String::make((*albums)[usize(index)].id.as_str()));
+                    },
+                .style = Some(appearance),
+                .content =
+                    [key = MediaKey { MediaKind::Album, album.id.as_str() },
+                     side,
+                     theme,
+                     caption = rstd::move(caption)] {
+                        return cx::column(
+                            { .modifier = cx::Modifier {}.width(side),
+                              .gap      = 8,
+                              .hit_self = false },
+                            { cover_art(key,
+                                        side,
+                                        cover_placeholder(side, theme).align_x(Alignment::Center)),
+                              caption });
+                    },
+            })
             .align_x(Alignment::Stretch)
             .hit_self(false);
     if (! play_album) return card;
@@ -161,7 +166,7 @@ auto album_row(AlbumResults albums, Index index, Index count, OpenAlbum open,
             [albums, index, theme](const mat::ListItemScope&) {
                 return cover_art({ MediaKind::Album, (*albums.get())[usize(index)].id.as_str() },
                                  48,
-                                 cover_placeholder(48, theme));
+                                 cover_placeholder(48, theme).align_x(Alignment::Center));
             },
     };
     style_library_row(args, theme, index, count, joins_toolbar);
@@ -175,16 +180,11 @@ auto album_row(AlbumResults albums, Index index, Index count, OpenAlbum open,
     return mat::list_item(rstd::move(args));
 }
 
-auto status_text(ref<str> value, const mat::Theme& theme) -> cx::Element {
-    return cx::Stack { label(value,
-                             theme,
-                             mat::TypographyRole::BodyMedium,
-                             theme.colors.on_surface_variant,
-                             2,
-                             Alignment::Center) }
-        .align_x(Alignment::Stretch)
-        .padding(16)
-        .hit_self(false);
+[[vui::compose]]
+auto status_text(ref<str> value, Color color) -> cx::Element {
+    return cx::stack({ .modifier = cx::Modifier {}.padding(16), .hit_self = false },
+                     { label(value, mat::TypographyRole::BodyMedium, color, 2, Alignment::Center) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -192,28 +192,27 @@ auto library_footer(AlbumLibraryFooter footer, RetryAlbumAppend retry) -> cx::El
     const auto theme = mat::current_theme();
     switch (footer) {
     case AlbumLibraryFooter::Loading:
-        return cx::Stack { cx::Stack { mat::circular_progress_indicator(
-                                           { .extent = Some(Scalar(24)),
-                                             .label  = l10n::browse::loading_albums() }) }
-                               .align_x(Alignment::Center) }
-            .align_x(Alignment::Stretch)
-            .padding(16)
-            .hit_self(false);
+        return cx::stack({ .modifier = cx::Modifier {}.padding(16), .hit_self = false },
+                         { cx::stack({ mat::circular_progress_indicator(
+                                         { .extent = Some(Scalar(24)),
+                                           .label  = l10n::browse::loading_albums() }) })
+                               .align_x(Alignment::Center) })
+            .align_x(Alignment::Stretch);
     case AlbumLibraryFooter::Error: {
-        auto message = status_text(l10n::browse::could_not_load_albums().as_str(), theme);
+        auto message = status_text(l10n::browse::could_not_load_albums().as_str(),
+                                   theme.colors.on_surface_variant);
         if (! retry) return message;
         auto button = mat::button({
             .label    = l10n::browse::retry_loading_albums(),
             .on_click = *retry,
             .variant  = mat::ButtonVariant::FilledTonal,
         });
-        return cx::Column { rstd::move(message), rstd::move(button).align_x(Alignment::Center) }
-            .padding(8)
-            .gap(4)
-            .hit_self(false);
+        return cx::column({ .modifier = cx::Modifier {}.padding(8), .gap = 4, .hit_self = false },
+                          { rstd::move(message), rstd::move(button).align_x(Alignment::Center) });
     }
     case AlbumLibraryFooter::End:
-        return status_text(l10n::browse::all_albums_loaded().as_str(), theme);
+        return status_text(l10n::browse::all_albums_loaded().as_str(),
+                           theme.colors.on_surface_variant);
     case AlbumLibraryFooter::None: break;
     }
     return {};
@@ -286,11 +285,11 @@ void declare_album_footer(cx::LazyListScope& items, Index count, AlbumLibraryFoo
                [footer = status, empty_library = ! count, retry]() -> cx::Element {
                    if (empty_library &&
                        (footer == AlbumLibraryFooter::None || footer == AlbumLibraryFooter::End))
-                       return status_text(l10n::browse::no_albums().as_str(), mat::current_theme());
-                   return cx::Stack { library_footer(footer, retry).align_y(Alignment::Center) }
-                       .height(112)
-                       .align_x(Alignment::Stretch)
-                       .hit_self(false);
+                       return status_text(l10n::browse::no_albums().as_str(),
+                                          mat::current_theme().colors.on_surface_variant);
+                   return cx::stack({ .modifier = cx::Modifier {}.height(112), .hit_self = false },
+                                    { library_footer(footer, retry).align_y(Alignment::Center) })
+                       .align_x(Alignment::Stretch);
                });
 }
 
@@ -343,35 +342,35 @@ auto library_view(AlbumResults albums, cx::LazyState scroll, OpenAlbum open,
     const auto cells         = grid ? options.grid_cells : cx::GridCells::fixed(1);
     const auto margin        = grid ? Scalar(8) : Scalar(16);
     const auto padding = options.padding ? *options.padding : Insets { margin, 0, margin, 16 };
-    const cx::LazyOptions lazy_options {
-        .state                   = scroll,
-        .padding                 = padding,
-        .content_padding         = options.content_padding,
-        .spacing                 = grid ? options.grid_spacing : mat::list_item_segment_gap(),
-        .cross_spacing           = grid ? options.grid_spacing : Scalar(0),
-        .estimated_extent        = grid ? Scalar(200) : row_extent,
-        .max_materialized        = 256,
-        .retained_slots_per_type = 4,
-    };
     // One viewport and the same named item keys in both modes preserve the lazy anchor.
     const auto node     = cx::node();
-    auto       viewport = cx::lazy_vertical_grid(cells, lazy_options, rstd::move(content))
-                              .width(size.width)
-                              .height(size.height - header_height)
-                              .reference(node);
-    viewport            = page_scrollbar(rstd::move(viewport), node);
+    auto       viewport = cx::lazy_vertical_grid(
+        cells,
+        {
+            .state                   = scroll,
+            .padding                 = padding,
+            .content_padding         = options.content_padding,
+            .spacing                 = grid ? options.grid_spacing : mat::list_item_segment_gap(),
+            .cross_spacing           = grid ? options.grid_spacing : Scalar(0),
+            .estimated_extent        = grid ? Scalar(200) : row_extent,
+            .max_materialized        = 256,
+            .retained_slots_per_type = 4,
+            .modifier  = cx::Modifier {}.size(size.width, size.height - header_height),
+            .reference = node,
+        },
+        rstd::move(content));
+    viewport = page_scrollbar(rstd::move(viewport), node);
     if (! change) return viewport;
 
     auto toolbar =
-        cx::Stack { library_mode_switch(options.mode, *change).align_y(Alignment::Center) }
-            .width(rstd::cmp::max(Scalar(0), size.width - 16))
-            .height(header_height)
-            .align_x(Alignment::Center)
-            .hit_self(false);
-    return cx::Column { rstd::move(toolbar), rstd::move(viewport) }
-        .width(size.width)
-        .height(size.height)
-        .hit_self(false);
+        cx::stack({ .modifier = cx::Modifier {}.size(rstd::cmp::max(Scalar(0), size.width - 16),
+                                                     header_height),
+                    .hit_self = false },
+                  { library_mode_switch(options.mode, *change).align_y(Alignment::Center) })
+            .align_x(Alignment::Center);
+    return cx::column(
+        { .modifier = cx::Modifier {}.size(size.width, size.height), .hit_self = false },
+        { rstd::move(toolbar), rstd::move(viewport) });
 }
 
 } // namespace
@@ -664,11 +663,14 @@ auto artist_choice_list(BrowseRows artists, ActivateMedia select, LayoutConstrai
                            return artist_choice_row(artists, index, count, select);
                        });
         });
-    auto list = cx::lazy_column({ .spacing = gap, .estimated_extent = artist_row_height },
-                                rstd::move(content))
-                    .reference(node)
-                    .width(width)
-                    .height(height);
+    auto list = cx::lazy_column(
+        {
+            .spacing          = gap,
+            .estimated_extent = artist_row_height,
+            .modifier         = cx::Modifier {}.size(width, height),
+            .reference        = node,
+        },
+        rstd::move(content));
     return page_scrollbar(rstd::move(list), node);
 }
 
@@ -684,9 +686,9 @@ auto album_artist_dialog(BrowseRows artists, ActivateMedia select, mat::ClickAct
         .options = { .initial_focus = Some(cx::NodeRef(initial)) },
         .title =
             [](const mat::DialogContentStyle& style) {
-                return cx::text(l10n::browse::go_to_artist().as_str())
-                    .format(style.text.view())
-                    .color(style.color);
+                return mat::text({ .value = l10n::browse::go_to_artist(),
+                                   .color = Some(Color(style.color)),
+                                   .style = Some(TextFormatValue(style.text)) });
             },
         .content =
             [artists, select] {
@@ -709,17 +711,6 @@ auto album_artist_dialog(BrowseRows artists, ActivateMedia select, mat::ClickAct
 }
 
 [[vui::compose]]
-auto detail_tooltip(cx::Element button, const String& name) -> cx::Element {
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [name = name.clone()] {
-                return mat::plain_tooltip({ .label = name.clone() });
-            },
-    });
-}
-
-[[vui::compose]]
 auto detail_toolbar(AlbumDisplayData display, Scalar width, const AlbumDetailActions& commands,
                     AlbumMenuState menu) -> cx::Element {
     const auto anchor = cx::node();
@@ -737,65 +728,57 @@ auto detail_toolbar(AlbumDisplayData display, Scalar width, const AlbumDetailAct
             .align_y(Alignment::Center);
     Vec<cx::Element> actions;
     if (commands.append) {
-        const auto name = l10n::browse::add_songs_to_queue();
-        actions.push(detail_tooltip(mat::icon_button({
-                                        .label    = name.clone(),
-                                        .on_click = *commands.append,
-                                        .enabled  = commands.can_append,
-                                        .content  = mat::button_icon_slot(icons::queue_music()),
-                                    }),
-                                    name));
+        auto name = l10n::browse::add_songs_to_queue();
+        actions.push(mat::icon_button({
+            .label    = rstd::move(name),
+            .on_click = *commands.append,
+            .enabled  = commands.can_append,
+            .tooltip  = mat::label_tooltip(),
+            .content  = mat::button_icon_slot(icons::queue_music()),
+        }));
     }
     if (commands.toggle_favorite) {
         const bool selected = commands.favorite && *commands.favorite;
-        const auto name =
+        auto       name =
             selected ? l10n::browse::remove_from_favorites() : l10n::browse::add_to_favorites();
-        actions.push(detail_tooltip(
-            mat::icon_toggle_button({
-                .label   = name.clone(),
-                .checked = selected,
-                .on_change =
-                    [toggle = *commands.toggle_favorite](bool) {
-                        toggle();
-                    },
-                .enabled = commands.favorite.is_some() && ! commands.favorite_pending,
-                .content =
-                    [selected,
-                     pending = commands.favorite_pending](const mat::ButtonContentScope& scope) {
-                        if (pending)
-                            return mat::circular_progress_indicator(
-                                { .extent = Some(Scalar(18)),
-                                  .label  = l10n::browse::updating_favorite() });
-                        return mat::symbol(icons::favorite(),
-                                           scope.icon_size,
-                                           scope.color,
-                                           selected ? 1 : 0)
-                            .unwrap();
-                    },
-            }),
-            name));
+        actions.push(mat::icon_toggle_button({
+            .label   = rstd::move(name),
+            .checked = selected,
+            .on_change =
+                [toggle = *commands.toggle_favorite](bool) {
+                    toggle();
+                },
+            .enabled = commands.favorite.is_some() && ! commands.favorite_pending,
+            .tooltip = mat::label_tooltip(),
+            .content =
+                [selected,
+                 pending = commands.favorite_pending](const mat::ButtonContentScope& scope) {
+                    if (pending)
+                        return mat::circular_progress_indicator(
+                            { .extent = Some(Scalar(18)),
+                              .label  = l10n::browse::updating_favorite() });
+                    return mat::symbol(
+                               icons::favorite(), scope.icon_size, scope.color, selected ? 1 : 0)
+                        .unwrap();
+                },
+        }));
     }
     observe_album_menu_anchor(menu, anchor);
-    return cx::Stack { rstd::move(chip).reference(anchor),
-                       cx::row(rstd::move(actions))
+    return cx::stack({ .modifier = cx::Modifier {}.size(width, 48), .hit_self = false },
+                     { rstd::move(chip).reference(anchor),
+                       cx::row({ .hit_self = false }, rstd::move(actions))
                            .align_x(Alignment::End)
-                           .align_y(Alignment::Center)
-                           .hit_self(false) }
-        .width(width)
-        .align_x(Alignment::Center)
-        .height(48)
-        .hit_self(false);
+                           .align_y(Alignment::Center) })
+        .align_x(Alignment::Center);
 }
 
 [[vui::compose]]
 auto detail_cover(ref<str> album_id, Scalar side, const mat::Theme& theme) -> cx::Element {
-    constexpr Scalar radius = 16;
-    auto             placeholder =
-        cx::native(LayoutKind::Leaf)
-            .style(cover_style(theme).radius(radius).width(side).height(side).build());
-    auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
-    style.shape             = mat::ShapeSpec::rounded(radius);
-    style.elevation.resting = 3;
+    constexpr Scalar radius      = 16;
+    auto             placeholder = cover_placeholder(side, theme, radius);
+    auto             style       = mat::card_style(theme, mat::CardVariant::Elevated);
+    style.shape                  = mat::ShapeSpec::rounded(radius);
+    style.elevation.resting      = 3;
     return mat::card({
                          .variant = mat::CardVariant::Elevated,
                          .style   = Some(style),
@@ -828,15 +811,15 @@ auto detail_header(AlbumDisplayData display, Scalar width, bool compact,
     constexpr auto   body      = mat::TypographyRole::BodyMedium;
     const auto       tracks    = l10n::album::track_count(i64(album.track_count));
     Vec<cx::Element> info;
-    info.push(label(tracks.as_str(), theme, body, theme.colors.on_surface_variant)
+    info.push(label(tracks.as_str(), body, theme.colors.on_surface_variant)
                   .key(cx::Key { "track-count"_str }));
     if (! detail.release_date.is_empty())
-        info.push(label(detail.release_date.as_str(), theme, body, theme.colors.on_surface_variant)
+        info.push(label(detail.release_date.as_str(), body, theme.colors.on_surface_variant)
                       .key(cx::Key { "release-date"_str }));
 
     auto        words   = cx::elements({
-        label(album.title.as_str(), theme, heading, theme.colors.on_surface, 2, alignment),
-        cx::row(rstd::move(info)).gap(12).align_x(alignment),
+        label(album.title.as_str(), heading, theme.colors.on_surface, 2, alignment),
+        cx::row({ .gap = 12 }, rstd::move(info)).align_x(alignment),
     });
     auto        credit  = album.artist.is_empty() ? l10n::browse::unknown_artist()
                                                   : String::make(album.artist.as_str());
@@ -847,7 +830,7 @@ auto detail_header(AlbumDisplayData display, Scalar width, bool compact,
         words.push(artist_button((*artists)[usize()].key, rstd::move(credit), rstd::move(open))
                        .align_x(alignment));
     } else {
-        words.push(label(credit.as_str(), theme, body, theme.colors.on_surface, 1, alignment));
+        words.push(label(credit.as_str(), body, theme.colors.on_surface, 1, alignment));
     }
     const auto description = detail.description.as_str().trim();
     if (! description.is_empty()) {
@@ -857,17 +840,20 @@ auto detail_header(AlbumDisplayData display, Scalar width, bool compact,
                     open(String::make(detail->description.as_str().trim()));
                 }));
         else
-            words.push(label(description, theme, body, theme.colors.on_surface_variant, 3));
+            words.push(label(description, body, theme.colors.on_surface_variant, 3));
     }
 
-    return cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
-                      cx::elements({ detail_cover(album.id.as_str(), side, theme),
-                                     cx::column(rstd::move(words))
-                                         .width(wide ? inner - side - 16 : inner)
-                                         .align_y(Alignment::Start)
-                                         .gap(12)
-                                         .hit_self(false) }))
-        .style(detail_profile_style(theme, width, compact).build());
+    return detail_profile(
+        theme,
+        width,
+        compact,
+        wide,
+        cx::elements(
+            { detail_cover(album.id.as_str(), side, theme),
+              cx::column({ .modifier = cx::Modifier {}.width(wide ? inner - side - 16 : inner),
+                           .gap      = 12,
+                           .hit_self = false },
+                         rstd::move(words)) }));
 }
 
 [[vui::compose]]
@@ -935,16 +921,15 @@ void add_album_tracks(cx::LazyListScope& content, const AlbumDisplayData& displa
                          [number = source.number, width = content_width] {
                              const auto theme = mat::current_theme();
                              auto       title = l10n::browse::disc_number(i64(number));
-                             return cx::Stack { label(title.as_str(),
-                                                      theme,
-                                                      mat::TypographyRole::TitleMedium,
-                                                      theme.colors.on_surface)
-                                                    .width(rstd::cmp::max(Scalar(0), width - 40))
-                                                    .align_x(Alignment::Center)
-                                                    .padding(4)
-                                                    .hit_test_visible(false) }
-                                 .width(width)
-                                 .hit_self(false);
+                             return cx::stack(
+                                 { .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                                 { label(title.as_str(),
+                                         mat::TypographyRole::TitleMedium,
+                                         theme.colors.on_surface)
+                                       .width(rstd::cmp::max(Scalar(0), width - 40))
+                                       .align_x(Alignment::Center)
+                                       .padding(4)
+                                       .hit_test_visible(false) });
                          });
         }
         content.items(count,
@@ -971,19 +956,19 @@ void add_album_tracks(cx::LazyListScope& content, const AlbumDisplayData& displa
                        current_song = current_song.clone()](Index index) -> cx::Element {
                           const auto& order = display->discs[group];
                           const auto  inner = rstd::cmp::max(Scalar(0), width - 32);
-                          return cx::Stack { track_row(display->detail,
-                                                       order.disc,
-                                                       order.tracks[usize(index)],
-                                                       index,
-                                                       count,
-                                                       show_duration,
-                                                       activate,
-                                                       actions,
-                                                       current_song)
-                                                 .width(inner)
-                                                 .align_x(Alignment::Center) }
-                              .width(width)
-                              .hit_self(false);
+                          return cx::stack(
+                              { .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                              { track_row(display->detail,
+                                          order.disc,
+                                          order.tracks[usize(index)],
+                                          index,
+                                          count,
+                                          show_duration,
+                                          activate,
+                                          actions,
+                                          current_song)
+                                    .width(inner)
+                                    .align_x(Alignment::Center) });
                       });
     }
 }
@@ -1032,9 +1017,9 @@ auto remember_album_content(const AlbumDetailArgs& args, const AlbumDetailState&
                               .content_type = Some(cx::Key { "album-controls"_str }) },
                             [display, width = content_width, commands, menu] {
                                 const auto inner = rstd::cmp::max(Scalar(0), width - 32);
-                                return cx::Stack { detail_toolbar(display, inner, commands, menu) }
-                                    .width(width)
-                                    .hit_self(false);
+                                return cx::stack(
+                                    { .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                                    { detail_toolbar(display, inner, commands, menu) });
                             });
                         add_album_tracks(pane,
                                          display,
@@ -1050,7 +1035,7 @@ auto remember_album_content(const AlbumDetailArgs& args, const AlbumDetailState&
                             .content_type = Some(cx::Key { "empty-album"_str }) },
                           [] {
                               return status_text(l10n::browse::no_tracks().as_str(),
-                                                 mat::current_theme());
+                                                 mat::current_theme().colors.on_surface_variant);
                           });
         });
 }
@@ -1065,21 +1050,21 @@ auto detail_view(const AlbumDetailArgs& args, const AlbumDetailState& state, Siz
     const auto spacing    = mat::list_item_segment_gap();
     const auto theme      = mat::current_theme();
     const auto decoration = detail_pane_decoration(theme, args.compact, page_margins.bottom);
-    auto content = remember_album_content(args, state, { content_width, spacing, decoration });
-    const cx::LazyOptions lazy_options {
-        .state                   = args.scroll,
-        .padding                 = page_margins + Insets { .bottom = 16 },
-        .content_padding         = page.content_padding,
-        .spacing                 = spacing,
-        .estimated_extent        = row_extent,
-        .max_materialized        = 160,
-        .retained_slots_per_type = 4,
-    };
-    const auto node     = cx::node();
-    auto       viewport = cx::lazy_column(lazy_options, rstd::move(content))
-                              .width(size.width)
-                              .height(size.height)
-                              .reference(node);
+    auto content    = remember_album_content(args, state, { content_width, spacing, decoration });
+    const auto node = cx::node();
+    auto       viewport = cx::lazy_column(
+        {
+            .state                   = args.scroll,
+            .padding                 = page_margins + Insets { .bottom = 16 },
+            .content_padding         = page.content_padding,
+            .spacing                 = spacing,
+            .estimated_extent        = row_extent,
+            .max_materialized        = 160,
+            .retained_slots_per_type = 4,
+            .modifier                = cx::Modifier {}.size(size),
+            .reference               = node,
+        },
+        rstd::move(content));
     return page_scrollbar(rstd::move(viewport), node);
 }
 

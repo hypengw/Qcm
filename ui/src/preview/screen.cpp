@@ -267,12 +267,6 @@ constexpr Destination destinations[] {
     { Page::Search, icons::search },
 };
 
-auto icon_slot(mat::VectorIcon icon) -> mat::ButtonSlot {
-    return mat::ButtonSlot { [icon](const mat::ButtonContentScope& scope) {
-        return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-    } };
-}
-
 [[vui::compose]]
 auto page_label(Page page) -> String {
     switch (page) {
@@ -284,7 +278,7 @@ auto page_label(Page page) -> String {
 }
 
 [[vui::compose]]
-auto utility_buttons(OpenUtility open, bool column) -> cx::Element {
+auto utility_buttons(OpenUtility open, bool column, cx::Modifier modifier = {}) -> cx::Element {
     auto buttons = cx::elements({
         mat::icon_button({
             .label = l10n::window::provider_sync(),
@@ -292,7 +286,7 @@ auto utility_buttons(OpenUtility open, bool column) -> cx::Element {
                 [open] {
                     open(UtilityPage::Sync);
                 },
-            .content = icon_slot(icons::sync()),
+            .content = mat::button_icon_slot(icons::sync()),
         }),
         mat::icon_button({
             .label = l10n::settings::settings(),
@@ -300,10 +294,11 @@ auto utility_buttons(OpenUtility open, bool column) -> cx::Element {
                 [open] {
                     open(UtilityPage::Settings);
                 },
-            .content = icon_slot(icons::settings()),
+            .content = mat::button_icon_slot(icons::settings()),
         }),
     });
-    return column ? cx::column(rstd::move(buttons)) : cx::row(rstd::move(buttons));
+    return column ? cx::column({ .modifier = modifier }, rstd::move(buttons))
+                  : cx::row({ .modifier = modifier }, rstd::move(buttons));
 }
 
 [[vui::compose]]
@@ -318,7 +313,7 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
             (void)route.set({ .page = target });
         } };
         auto label = page_label(target);
-        auto icon  = icon_slot(destination.icon());
+        auto       icon     = mat::button_icon_slot(destination.icon());
         if (compact) {
             items.push(mat::navigation_bar_item({
                                                     .label    = rstd::move(label),
@@ -339,15 +334,12 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
     }
     if (compact) return mat::navigation_bar({ .items = rstd::move(items) });
     const auto width = mat::navigation_rail_width();
-    return cx::Stack {
-        mat::navigation_rail({ .items = rstd::move(items) }),
-        utility_buttons(open, true)
-            .align_x(vui::Alignment::Center)
-            .align_y(vui::Alignment::End)
-            .padding(8),
-    }
-        .width(width)
-        .height(height);
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(width, height) }, [&](cx::StackScope& panel) {
+            panel.add(mat::navigation_rail({ .items = rstd::move(items) }));
+            panel.add(utility_buttons(
+                open, true, panel.align(vui::Alignment::Center, vui::Alignment::End).padding(8)));
+        });
 }
 
 auto theme_for(const Preferences& prefs) -> mat::Theme {
@@ -695,10 +687,14 @@ auto preview_library_content(const PreviewLibrarySelection& selection,
             activate({ { MediaKind::Album, id.as_str() } });
         };
     });
-    return album_library(
-        rows.albums, tab.scroll, open, options, [mode = state.mode](AlbumLibraryMode next) {
-            (void)mode.set(next);
-        });
+    return album_library(rows.albums,
+                         tab.scroll,
+                         open,
+                         options,
+                         [mode = state.mode](AlbumLibraryMode next) {
+                             (void)mode.set(next);
+                         })
+        .modifier(cx::Modifier {}.size(size));
 }
 
 auto change_library_criteria(cx::State<LibraryFilters> filters, unsigned slot)
@@ -733,17 +729,11 @@ auto library_pane(preview::LibraryData data, vui::Size viewport, LibraryPageStat
     return library_tools(
         criteria,
         change_library_criteria(state.filters, slot),
-        viewport.width,
-        [strip = rstd::move(strip), content = rstd::move(content), viewport, height](
-            cx::Element toolbar) {
-            return cx::Column {
-                cx::Element(strip).style(
-                    vui::NodeStyleBuilder {}.width(viewport.width).height(tab_height).build()),
-                rstd::move(toolbar).style(
-                    vui::NodeStyleBuilder {}.width(viewport.width).height(toolbar_height).build()),
-                cx::Element(content).style(
-                    vui::NodeStyleBuilder {}.width(viewport.width).height(height).build())
-            };
+        cx::Modifier {}.size(viewport.width, toolbar_height),
+        [strip = rstd::move(strip), content = rstd::move(content), viewport](cx::Element toolbar) {
+            return cx::column({ strip.modifier(cx::Modifier {}.size(viewport.width, tab_height)),
+                                rstd::move(toolbar),
+                                content });
         });
 }
 
@@ -1002,15 +992,15 @@ auto preview_app_bar(const PreviewState& state, const PreviewSnapshot& snapshot,
                           player           = state.player,
                           width            = area.viewport.width,
                           back             = state.focus->back] {
-            return cx::focus_requester(mat::icon_button({
-                                           .label = l10n::window::back(),
-                                           .on_click =
-                                               [navigation_state, player, width] {
-                                                   (void)go_back(navigation_state, player, width);
-                                               },
-                                           .content = icon_slot(icons::arrow_back()),
-                                       }),
-                                       back);
+            return mat::icon_button({
+                .label = l10n::window::back(),
+                .on_click =
+                    [navigation_state, player, width] {
+                        (void)go_back(navigation_state, player, width);
+                    },
+                .focus_requester = Some(cx::FocusRequester(back)),
+                .content         = mat::button_icon_slot(icons::arrow_back()),
+            });
         };
     }
     auto album_actions = ! playback.expanded && active &&
@@ -1038,7 +1028,7 @@ auto preview_app_bar(const PreviewState& state, const PreviewSnapshot& snapshot,
                         return value;
                     });
                 },
-            .content = icon_slot(dark ? icons::light_mode() : icons::dark_mode()),
+            .content = mat::button_icon_slot(dark ? icons::light_mode() : icons::dark_mode()),
         }));
         return cx::row(rstd::move(actions));
     };
@@ -1071,10 +1061,11 @@ auto preview_playback_options(PreviewLayout area, const preview::Playback& playb
                             (void)restore.request_focus();
                             open_comments(key, String::make(track->title.as_str()), restore);
                         },
-                    .content = icon_slot(icons::comment()),
+                    .focus_requester = Some(cx::FocusRequester(restore)),
+                    .content         = mat::button_icon_slot(icons::comment()),
                 });
-                return cx::Row { cx::focus_requester(rstd::move(comment), restore),
-                                 media_actions_button(*media.get(), key, track->title.as_str()) }
+                return cx::row({ rstd::move(comment),
+                                 media_actions_button(*media.get(), key, track->title.as_str()) })
                     .align_x(vui::Alignment::Center);
             };
     }
@@ -1246,34 +1237,33 @@ auto shell(vui::Size size, const PreviewState& state, const PreviewSnapshot& sna
     auto content            = playback.expanded
                                   ? now_playing_page(playing, actions, play_options)
                                   : browse_page(state, snapshot, area.viewport, collection, media);
-    content                 = rstd::move(content).style(
-        vui::NodeStyleBuilder {}.width(width).height(area.viewport.height).build());
+    content = rstd::move(content).modifier(cx::Modifier {}.size(width, area.viewport.height));
     Vec<cx::Element> body;
     body.push(preview_app_bar(state, snapshot, area, collection, media, open_utility));
     body.push(rstd::move(content));
     if (! playback.expanded) {
-        auto mini =
-            mini_play_bar(playing, actions, play_options)
-                .style(vui::NodeStyleBuilder {}.width(width).height(area.player_height).build());
+        auto mini = mini_play_bar(playing, actions, play_options)
+                        .modifier(cx::Modifier {}.size(width, area.player_height));
         body.push(cx::focus_requester(cx::focus_group(rstd::move(mini)), state.focus->player));
     }
     auto nav =
         navigation(snapshot.route.page, state.route, area.compact, size.height, open_utility);
     if (area.show_bar) body.push(rstd::move(nav));
-    auto             pane = cx::column(rstd::move(body)).width(width).height(size.height);
+    auto pane =
+        cx::column({ .modifier = cx::Modifier {}.size(width, size.height) }, rstd::move(body));
     Vec<cx::Element> window_row;
     if (! area.compact) window_row.push(rstd::move(nav).key(cx::Key { "navigation-rail"_str }));
     window_row.push(rstd::move(pane).key(cx::Key { "main-pane"_str }));
-    auto             layout       = cx::row(rstd::move(window_row));
+    auto layout =
+        cx::row({ .modifier = cx::Modifier {}.size(size).background(theme.colors.surface) },
+                rstd::move(window_row));
     auto             queue_scroll = cx::remember_lazy_state();
     Vec<cx::Element> overlays;
     overlays.push(utility_popup(size, state.utilities));
     if (playback.queue_open)
         overlays.push(preview_queue(size, playback.queue, state.player, actions, queue_scroll));
     preview_focus_effect(state.focus, { snapshot.route, playback.expanded });
-    return cx::window_popup_host(
-        rstd::move(layout).width(size.width).height(size.height).background(theme.colors.surface),
-        rstd::move(overlays));
+    return cx::window_popup_host(rstd::move(layout), rstd::move(overlays));
 }
 
 [[vui::compose]]
@@ -1285,17 +1275,14 @@ auto preview_body(vui::Size size, const PreviewState& state, const Preferences& 
     const auto& player    = state.player;
     if (phase != ConnectionPhase::Ready) {
         auto offline = connection_page(
-                           phase,
-                           size,
-                           [connection]() mutable {
-                               connection.get()->retry();
-                           },
-                           [page = utilities.page] {
-                               (void)page.set(UtilityPage::Settings);
-                           })
-                           .width(size.width)
-                           .height(size.height)
-                           .background(mat::current_theme().colors.surface);
+            phase,
+            size,
+            [connection]() mutable {
+                connection.get()->retry();
+            },
+            [page = utilities.page] {
+                (void)page.set(UtilityPage::Settings);
+            });
         return cx::window_popup_host(rstd::move(offline), { utility_popup(size, utilities) });
     }
     const auto writes   = cx::read(writer->value());
@@ -1341,20 +1328,23 @@ auto screen(PreviewScreenArgs args) -> cx::Element {
     const auto phase = cx::read(args.connection->value());
     preview_connection_effect(phase, state.player, state.utilities);
     preview_navigation_effect(state.route, state.player, args.viewport, args.connection);
+    auto preview = cx::Content { [title_bar = args.title_bar,
+                                  size,
+                                  state,
+                                  prefs,
+                                  phase,
+                                  connection = args.connection,
+                                  writer     = args.writer] {
+        return window_frame(title_bar,
+                            size,
+                            preview_body(size, state, prefs, phase, connection, writer)
+                                .key(cx::Key { "preview-body"_str }));
+    } };
     auto content = mat::with_theme({
         .theme = theme_for(prefs),
         .content =
-            [title_bar = args.title_bar,
-             size,
-             state,
-             prefs,
-             phase,
-             connection = args.connection,
-             writer     = args.writer] {
-                return window_frame(title_bar,
-                                    size,
-                                    preview_body(size, state, prefs, phase, connection, writer)
-                                        .key(cx::Key { "preview-body"_str }));
+            [preview = rstd::move(preview)] {
+                return mat::tooltip_host({ .content = preview });
             },
     });
     return cx::with_locale(ui_locale(prefs.language), rstd::move(content));

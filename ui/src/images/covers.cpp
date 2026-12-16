@@ -714,14 +714,14 @@ auto cover_image(CoverSource source, vui::Scalar side, ArtworkRequest request) -
 
 auto artwork_frame(cx::Element content, vui::Scalar side, vui::Scalar radius) -> cx::Element {
     using namespace vui;
-    return cx::Stack { rstd::move(content) }.style(NodeStyleBuilder {}
-                                                       .width(side)
-                                                       .height(side)
-                                                       .clip({ true, { 0, 0, side, side }, radius })
-                                                       .horizontal(Alignment::Center)
-                                                       .vertical(Alignment::Center)
-                                                       .hit_test_visible(false)
-                                                       .build());
+    return cx::native(LayoutKind::Stack,
+                      { .style    = { .layout           = { .width      = Some(side),
+                                                            .height     = Some(side),
+                                                            .horizontal = Alignment::Center,
+                                                            .vertical   = Alignment::Center },
+                                      .hit_test_visible = false },
+                        .modifier = cx::Modifier {}.clip(radius) },
+                      cx::elements({ rstd::move(content) }));
 }
 
 [[vui::compose]]
@@ -732,13 +732,12 @@ auto image_art(CoverSource source, vui::Scalar side, cx::Element placeholder,
     if (! finite(side) || side <= 0) return placeholder;
     auto artwork = cover_image(rstd::move(source), side, request);
     if (artwork.image)
-        placeholder =
-            cx::image(rstd::move(artwork.image).unwrap(), ImageFit::Cover).width(side).height(side);
+        placeholder = cx::image(rstd::move(artwork.image).unwrap(), ImageFit::Cover)
+                          .modifier(cx::Modifier {}.size(side, side));
     else if (artwork.resident)
         placeholder =
             cx::resident_image(artwork.resident->image, artwork.resident->ticket, ImageFit::Cover)
-                .width(side)
-                .height(side);
+                .modifier(cx::Modifier {}.size(side, side));
     return artwork_frame(rstd::move(placeholder), side, corner_radius);
 }
 
@@ -794,16 +793,25 @@ auto cover_backdrop(MediaKey key, bool enabled) -> BackdropTarget {
     return target;
 }
 
+auto backdrop_layer(vui::Size size, vui::Color background, vui::Scalar opacity,
+                    cx::Modifier modifier = {}) -> cx::Element {
+    return cx::native(
+        vui::LayoutKind::Leaf,
+        { .style    = { .layout           = { .width = Some(size.width), .height = Some(size.height) },
+                        .background       = background,
+                        .opacity          = opacity,
+                        .hit_test_visible = false },
+          .modifier = rstd::move(modifier) },
+        {});
+}
+
 auto backdrop_layers(const BackdropFrame& frame, vui::Size size) -> Vec<cx::Element> {
-    using namespace vui;
-    const auto passive =
-        NodeStyleBuilder {}.width(size.width).height(size.height).hit_test_visible(false);
     Vec<cx::Element> layers;
-    const auto       append = [&](const PlayingBackdrop& cover, Scalar opacity) {
-        layers.push(cx::native(LayoutKind::Leaf)
-                        .style(NodeStyleBuilder(passive).opacity(opacity).build())
-                        .behavior(FrozenCover { cover.source })
-                        .key(cx::Key { cover.source.id() }));
+    const auto       append = [&](const PlayingBackdrop& cover, vui::Scalar opacity) {
+        layers.push(
+            backdrop_layer(
+                size, { 0, 0, 0, 0 }, opacity, cx::Modifier {}.then(FrozenCover { cover.source }))
+                .key(cx::Key { cover.source.id() }));
     };
     if (frame.current) append(*frame.current, 1);
     if (frame.incoming) append(*frame.incoming, frame.progress);
@@ -822,46 +830,44 @@ auto frame_colors(const BackdropFrame& frame) -> mat::ColorScheme {
 auto playback_bar_frame(const BackdropTarget& target, vui::Size size, cx::Content content)
     -> cx::Element {
     using namespace vui;
-    const auto frame   = remember_backdrop_transition(target);
-    auto       theme   = mat::current_theme();
-    const auto style   = NodeStyleBuilder {}.width(size.width).height(size.height);
-    const auto passive = NodeStyleBuilder(style).hit_test_visible(false);
-    const bool art     = bool(frame.current);
-    const auto tint    = art ? Color { 0, 0, 0, 0 } : theme.colors.surface_container.opacity(.72f);
+    const auto  frame  = remember_backdrop_transition(target);
+    auto        theme  = mat::current_theme();
+    const auto  bounds = cx::Modifier {}.size(size);
+    const Color clear { 0, 0, 0, 0 };
+    const bool  art  = bool(frame.current);
+    const auto  tint = art ? Color { 0, 0, 0, 0 } : theme.colors.surface_container.opacity(.72f);
     Vec<cx::Element> layers;
-    layers.push(cx::native(LayoutKind::Leaf)
-                    .style(passive.build())
-                    .behavior(PlaybackGlass { tint, theme.colors.surface_container })
-                    .key(cx::Key { "playbar-glass"_str }));
+    layers.push(
+        backdrop_layer(size,
+                       clear,
+                       1,
+                       cx::Modifier {}.then(PlaybackGlass { tint, theme.colors.surface_container }))
+            .key(cx::Key { "playbar-glass"_str }));
     if (art) {
         theme        = mat::dark_theme();
         theme.colors = frame_colors(frame);
         auto artwork = backdrop_layers(frame, size);
-        artwork.push(cx::native(LayoutKind::Leaf).style(passive.build()).behavior(PlayingMask {}));
-        layers.push(cx::stack(rstd::move(artwork))
-                        .style(NodeStyleBuilder(passive).opacity(.72).build())
+        artwork.push(backdrop_layer(size, clear, 1, cx::Modifier {}.then(PlayingMask {})));
+        layers.push(cx::native(LayoutKind::Stack,
+                               { .style    = { .opacity = .72f, .hit_test_visible = false },
+                                 .modifier = bounds },
+                               rstd::move(artwork))
                         .key(cx::Key { "playbar-art"_str }));
-        layers.push(cx::native(LayoutKind::Leaf)
-                        .style(NodeStyleBuilder(passive).background({ 0, 0, 0, .46f }).build())
-                        .key(cx::Key { "playbar-scrim"_str }));
+        layers.push(
+            backdrop_layer(size, { 0, 0, 0, .46f }, 1).key(cx::Key { "playbar-scrim"_str }));
     }
     const auto shadow  = theme.colors.shadow;
     const auto outline = theme.colors.outline;
     layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playbar-controls"_str }));
-    auto surface =
-        cx::stack(rstd::move(layers))
-            .key(cx::Key { "playbar-surface"_str })
-            .style(NodeStyleBuilder(style)
-                       .clip({ true, { 0, 0, size.width, size.height }, playbar_corner_radius })
-                       .build());
+    auto surface = cx::stack({ .modifier = bounds.clip(playbar_corner_radius) }, rstd::move(layers))
+                       .key(cx::Key { "playbar-surface"_str });
     // Draw the outer shadow after the glass so it is not part of the backdrop input.
-    auto elevation = cx::native(LayoutKind::Leaf)
-                         .key(cx::Key { "playbar-elevation"_str })
-                         .style(passive.build())
-                         .behavior(PlaybackElevation { shadow, outline });
-    return cx::Stack { rstd::move(surface), rstd::move(elevation) }.style(
-        NodeStyleBuilder(style).hit_self(false).build());
+    auto elevation =
+        backdrop_layer(size, clear, 1, cx::Modifier {}.then(PlaybackElevation { shadow, outline }))
+            .key(cx::Key { "playbar-elevation"_str });
+    return cx::stack({ .modifier = bounds, .hit_self = false },
+                     { rstd::move(surface), rstd::move(elevation) });
 }
 
 auto playback_bar_surface(MediaKey track, bool album_art, vui::Size size, cx::Content content)
@@ -878,23 +884,20 @@ auto playing_background_frame(const BackdropTarget& target, vui::Size window, cx
     const auto frame = remember_backdrop_transition(target);
     auto       theme = mat::dark_theme();
     theme.colors     = frame_colors(frame);
-    const auto passive =
-        NodeStyleBuilder {}.width(window.width).height(window.height).hit_test_visible(false);
-    auto layers = backdrop_layers(frame, window);
-    if (! frame.current)
-        layers.push(cx::native(LayoutKind::Leaf)
-                        .style(NodeStyleBuilder(passive)
-                                   .background(Color::from_srgba8(fallback_backdrop_channel,
-                                                                  fallback_backdrop_channel,
-                                                                  fallback_backdrop_channel)
-                                                   .unwrap())
-                                   .build())
-                        .key(cx::Key { "playing-background-fill"_str }));
-    auto mask = cx::native(LayoutKind::Leaf).style(passive.build()).behavior(PlayingMask {});
+    auto layers      = backdrop_layers(frame, window);
+    if (! frame.current) {
+        const auto fallback = Color::from_srgba8(fallback_backdrop_channel,
+                                                 fallback_backdrop_channel,
+                                                 fallback_backdrop_channel)
+                                  .unwrap();
+        layers.push(
+            backdrop_layer(window, fallback, 1).key(cx::Key { "playing-background-fill"_str }));
+    }
+    auto mask = backdrop_layer(window, { 0, 0, 0, 0 }, 1, cx::Modifier {}.then(PlayingMask {}));
     layers.push(rstd::move(mask).key(cx::Key { "playing-background-mask"_str }));
     layers.push(mat::with_theme({ .theme = rstd::move(theme), .content = rstd::move(content) })
                     .key(cx::Key { "playing-background-controls"_str }));
-    return cx::stack(rstd::move(layers)).width(window.width).height(window.height);
+    return cx::stack({ .modifier = cx::Modifier {}.size(window) }, rstd::move(layers));
 }
 
 auto playing_background(MediaKey key, vui::Size window, cx::Content content) -> cx::Element {

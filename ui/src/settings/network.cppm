@@ -525,30 +525,30 @@ auto click(Dispatch dispatch, Action action) -> mat::ClickAction {
     };
 }
 
+[[vui::compose]]
 auto label(ref<str> text, const mat::Theme& theme, bool heading = false, bool error = false)
     -> cx::Element {
-    auto format =
-        theme.typography
-            .get(heading ? mat::TypographyRole::TitleSmall : mat::TypographyRole::BodyMedium)
-            .format();
-    format.wrap = TextWrap::WordOrCharacter;
-    auto color  = error     ? theme.colors.error
-                  : heading ? theme.colors.on_surface
-                            : theme.colors.on_surface_variant;
-    return cx::text(text)
-        .format(format)
-        .color(color)
-        .align_x(Alignment::Stretch)
-        .hit_test_visible(false);
+    auto color = error     ? theme.colors.error
+                 : heading ? theme.colors.on_surface
+                           : theme.colors.on_surface_variant;
+    return mat::text({
+                         .value = String::make(text),
+                         .role  = heading ? mat::TypographyRole::TitleSmall
+                                          : mat::TypographyRole::BodyMedium,
+                         .color = Some(color),
+                         .wrap  = Some(TextWrap::WordOrCharacter),
+                     })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
 auto icon_button(String title, mat::VectorIcon icon, Dispatch dispatch, Action action, bool enabled,
                  bool busy = false) -> cx::Element {
-    auto button = mat::icon_button({
-        .label    = title.clone(),
+    return mat::icon_button({
+        .label    = rstd::move(title),
         .on_click = click(dispatch, action),
         .enabled  = enabled,
+        .tooltip  = mat::label_tooltip(),
         .content =
             [icon, busy](const mat::ButtonContentScope& scope) {
                 if (busy)
@@ -559,13 +559,6 @@ auto icon_button(String title, mat::VectorIcon icon, Dispatch dispatch, Action a
                 return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
             },
     });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [title = rstd::move(title)] {
-                return mat::plain_tooltip({ .label = title.clone() });
-            },
-    });
 }
 
 [[vui::compose]]
@@ -573,7 +566,7 @@ auto network_loading() -> cx::Element {
     return mat::circular_progress_indicator({ .extent    = Some(Scalar(24)),
                                               .thickness = Some(Scalar(2)),
                                               .label     = l10n::settings::network_loading() })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
+        .align_x(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -584,7 +577,7 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
     const auto& proxies = snapshot->proxies;
     if (! proxies || proxies->is_empty()) {
         if (snapshot->ready) rows.push(label(l10n::settings::proxy_none().as_str(), theme));
-        return cx::column(rstd::move(rows)).gap(12);
+        return cx::column({ .gap = 12 }, rstd::move(rows));
     }
 
     rows.push(label(l10n::settings::proxies().as_str(), theme, true));
@@ -628,8 +621,8 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
                 })
                 .key(key));
     }
-    rows.push(cx::column(rstd::move(items)).gap(mat::list_item_segment_gap()));
-    return cx::column(rstd::move(rows)).gap(12);
+    rows.push(cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(items)));
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -680,7 +673,7 @@ auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapsho
                       })
                       .key(key));
     }
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+    return cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -690,32 +683,31 @@ auto proxy_form(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot p
     if (! snapshot->draft) return {};
     const auto& draft    = *snapshot->draft;
     const bool  enabled  = snapshot->ready && ! snapshot->saving;
-    const auto  stretch  = NodeStyleBuilder {}.horizontal(Alignment::Stretch).build();
     auto        endpoint = draft.endpoint.is_empty()
                                ? String {}
                                : l10n::settings::proxy_saved_endpoint(draft.endpoint.as_str());
-    return cx::Column {
-        label(l10n::settings::proxy().as_str(), theme, true),
-        mat::text_field({
-                            .model   = draft.name.clone(),
-                            .label   = l10n::settings::proxy_name(),
-                            .enabled = enabled,
-                        })
-            .style(stretch),
-        mat::text_field({
-                            .model      = draft.url.clone(),
-                            .label      = l10n::settings::proxy_url(),
-                            .supporting = rstd::move(endpoint),
-                            .enabled    = enabled,
-                            .input      = { .secure = true },
-                        })
-            .style(stretch),
-        label(l10n::settings::proxy_url_help().as_str(), theme),
-        label(l10n::settings::proxy_providers().as_str(), theme, true),
-        label(l10n::settings::proxy_provider_help().as_str(), theme),
-        provider_rows(snapshot, providers, kinds, dispatch, theme, enabled),
-    }
-        .gap(12);
+    return cx::column({ .gap = 12 },
+                      {
+                          label(l10n::settings::proxy().as_str(), theme, true),
+                          mat::text_field({
+                                              .model   = draft.name.clone(),
+                                              .label   = l10n::settings::proxy_name(),
+                                              .enabled = enabled,
+                                          })
+                              .align_x(Alignment::Stretch),
+                          mat::text_field({
+                                              .model      = draft.url.clone(),
+                                              .label      = l10n::settings::proxy_url(),
+                                              .supporting = rstd::move(endpoint),
+                                              .enabled    = enabled,
+                                              .input      = { .secure = true },
+                                          })
+                              .align_x(Alignment::Stretch),
+                          label(l10n::settings::proxy_url_help().as_str(), theme),
+                          label(l10n::settings::proxy_providers().as_str(), theme, true),
+                          label(l10n::settings::proxy_provider_help().as_str(), theme),
+                          provider_rows(snapshot, providers, kinds, dispatch, theme, enabled),
+                      });
 }
 
 struct ProxyActions {
@@ -795,7 +787,7 @@ auto network_body(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot
             }));
     }
 
-    return cx::column(rstd::move(rows)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 } // namespace live_network
 

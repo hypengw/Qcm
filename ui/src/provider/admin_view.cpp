@@ -101,21 +101,19 @@ auto admin_click(AdminDispatch dispatch, ProviderAdminCommand command) -> mat::C
     };
 }
 
+[[vui::compose]]
 auto admin_text(ref<str> text, const mat::Theme& theme,
                 mat::TypographyRole role = mat::TypographyRole::BodyMedium, bool error = false,
                 bool centered = false) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = TextWrap::WordOrCharacter;
-    if (centered) format.alignment = TextAlignment::Center;
     auto color = error                                     ? theme.colors.error
                  : role == mat::TypographyRole::BodyMedium ? theme.colors.on_surface_variant
                                                            : theme.colors.on_surface;
-    return cx::with_semantics(cx::text(text)
-                                  .format(format)
-                                  .color(color)
-                                  .align_x(Alignment::Stretch)
-                                  .hit_test_visible(false),
-                              { .role = SemanticsRole::Text, .label = String::make(text) });
+    return mat::text({ .value     = String::make(text),
+                       .role      = role,
+                       .color     = Some(color),
+                       .alignment = centered ? Some(TextAlignment::Center) : None<TextAlignment>(),
+                       .wrap      = Some(TextWrap::WordOrCharacter) })
+        .align_x(Alignment::Stretch);
 }
 
 auto row_icon(mat::VectorIcon icon) -> mat::ListItemSlot {
@@ -127,18 +125,12 @@ auto row_icon(mat::VectorIcon icon) -> mat::ListItemSlot {
 [[vui::compose]]
 auto admin_icon_button(String label, mat::VectorIcon icon, mat::ClickAction click,
                        bool enabled = true) -> cx::Element {
-    auto button = mat::icon_button({
-        .label    = label.clone(),
+    return mat::icon_button({
+        .label    = rstd::move(label),
         .on_click = click,
         .enabled  = enabled,
+        .tooltip  = mat::label_tooltip(),
         .content  = mat::button_icon_slot(icon),
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [label = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = label.clone() });
-            },
     });
 }
 
@@ -192,7 +184,7 @@ auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminD
                       })
                       .key(key));
     }
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+    return cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -226,7 +218,7 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
                     })
                     .key(cx::Key { Serial(i) }));
         }
-        rows.push(cx::column(rstd::move(types)).gap(mat::list_item_segment_gap()));
+        rows.push(cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(types)));
     } else if (! snapshot->busy && ! error) {
         rows.push(admin_text(l10n::provider::no_provider_types().as_str(), theme));
     }
@@ -234,13 +226,12 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
     if (error && ! snapshot->busy)
         rows.push(admin_button(
             l10n::provider::retry(), dispatch, Reload, mat::ButtonVariant::Outlined, true));
-    return cx::column(rstd::move(rows)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 
 [[vui::compose]]
 auto admin_input(mat::TextFieldArgs args) -> cx::Element {
-    return mat::text_field(rstd::move(args))
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+    return mat::text_field(rstd::move(args)).align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -289,8 +280,7 @@ auto auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, Scalar
                       })
                       .key(cx::Key { Serial(i) }));
     }
-    return cx::column(rstd::move(rows))
-        .gap(mat::list_item_segment_gap())
+    return cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows))
         .align_x(Alignment::Stretch);
 }
 
@@ -310,9 +300,9 @@ auto edit_auth_selector(AdminForm owner, AdminDispatch dispatch, bool enabled, S
                        .key(cx::Key { Serial(i) }));
     }
     return cx::scroll_view(
-               cx::row(rstd::move(chips)).gap(8),
+               cx::row({ .gap = 8 }, rstd::move(chips)),
                { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
-        .layout(LayoutStyle { .width = Some(width), .height = Some<Scalar>(36) });
+        .modifier(cx::Modifier {}.size(width, 36));
 }
 
 [[vui::compose]]
@@ -324,19 +314,17 @@ auto qr_panel(AdminForm owner, Scalar width, const mat::Theme& theme) -> cx::Ele
     const auto side    = min(Scalar(200), width - 2 * padding);
     const auto extent  = side + 2 * padding;
 
-    auto tile = qr.phase == ProviderQrPhase::Loading
-                    ? mat::circular_progress_indicator(
-                          { .extent = Some(min(Scalar(32), side)),
-                            .color  = Some(Color(theme.colors.on_primary_fixed_variant)),
-                            .label  = l10n::provider::loading_qr_code() })
-                          .style(NodeStyleBuilder {}
-                                     .horizontal(Alignment::Center)
-                                     .vertical(Alignment::Center)
-                                     .build())
-                    : provider_qr_code(qr.url.as_str(), side);
-    auto panel =
-        cx::Stack { rstd::move(tile) }.width(extent).height(extent).padding(padding).hit_self(
-            false);
+    auto tile  = qr.phase == ProviderQrPhase::Loading
+                     ? mat::circular_progress_indicator(
+                           { .extent = Some(min(Scalar(32), side)),
+                             .color  = Some(Color(theme.colors.on_primary_fixed_variant)),
+                             .label  = l10n::provider::loading_qr_code() })
+                           .align_x(Alignment::Center)
+                           .align_y(Alignment::Center)
+                     : provider_qr_code(qr.url.as_str(), side);
+    auto panel = cx::stack(
+        { .modifier = cx::Modifier {}.size(extent, extent).padding(padding), .hit_self = false },
+        { rstd::move(tile) });
 
     auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
     style.shape             = mat::ShapeSpec::rounded(12);
@@ -350,7 +338,8 @@ auto qr_panel(AdminForm owner, Scalar width, const mat::Theme& theme) -> cx::Ele
                                  return panel;
                              },
                      })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Center).hit_self(false).build());
+        .align_x(Alignment::Center)
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -380,21 +369,15 @@ auto qr_auth(AdminForm owner, AdminDispatch dispatch, bool enabled, bool editing
         const auto icon_side = side / 2;
         auto       icon = mat::symbol(icons::person(), icon_side, theme.colors.on_surface_variant)
                               .unwrap()
-                              .style(NodeStyleBuilder {}
-                                         .width(icon_side)
-                                         .height(icon_side)
-                                         .horizontal(Alignment::Center)
-                                         .vertical(Alignment::Center)
-                                         .build());
-        rows.push(cx::Stack { avatar_art(qr.avatar_url.clone(), side, rstd::move(icon)) }.style(
-            NodeStyleBuilder {}
-                .width(side)
-                .height(side)
-                .horizontal(Alignment::Center)
-                .radius(side / 2)
-                .background(theme.colors.surface_container_highest)
-                .hit_test_visible(false)
-                .build()));
+                              .align_x(Alignment::Center)
+                              .align_y(Alignment::Center);
+        rows.push(cx::stack({ .modifier =
+                                  cx::Modifier {}
+                                      .size(side, side)
+                                      .background(theme.colors.surface_container_highest, side / 2),
+                              .hit_test_visible = false },
+                            { avatar_art(qr.avatar_url.clone(), side, rstd::move(icon)) })
+                      .align_x(Alignment::Center));
         if (! qr.name.is_empty())
             rows.push(
                 admin_text(qr.name.as_str(), theme, mat::TypographyRole::TitleSmall, false, true));
@@ -407,7 +390,9 @@ auto qr_auth(AdminForm owner, AdminDispatch dispatch, bool enabled, bool editing
         break;
     }
     }
-    return cx::column(rstd::move(rows)).width(width).gap(editing ? 12 : 8);
+    return cx::column(
+        { .modifier = cx::Modifier {}.width(width), .gap = editing ? Scalar(12) : Scalar(8) },
+        rstd::move(rows));
 }
 
 auto field_label(const ProviderAdminFieldView& field) -> ref<str> {
@@ -439,7 +424,7 @@ auto field_footer(AdminForm form, Index index, Color error_color) -> mat::Option
             lines.push(field_caption(field.description.as_str(), scope));
         if (! field.error.is_empty())
             lines.push(field_caption(field.error.as_str(), scope).color(error_color));
-        return cx::column(rstd::move(lines)).gap(4);
+        return cx::column({ .gap = 4 }, rstd::move(lines));
     };
 }
 
@@ -453,17 +438,17 @@ auto choice_trigger(ref<str> headline, String selected, cx::NodeRef anchor, mat:
                         .enabled  = available,
                         .variant  = mat::ButtonVariant::Outlined,
                         .size     = Some(mat::ButtonSize::Small),
+                        .modifier = cx::Modifier {}.width(width),
                         .trailing = mat::button_icon_slot(icons::expand_more()),
                         .content =
                             [label = selected.clone()](const mat::ButtonContentScope& scope) {
                                 auto format      = scope.text_style.view();
                                 format.max_lines = 1;
                                 format.overflow  = TextOverflow::Ellipsis;
-                                return cx::text(label.as_str()).format(format).color(scope.color);
+                                return scope.text(label.as_str()).format(format);
                             },
                     })
-            .reference(anchor)
-            .style(NodeStyleBuilder {}.width(width).build());
+            .reference(anchor);
     auto semantics  = Button::default_semantics();
     semantics.label = String::make(headline);
     semantics.value = rstd::move(selected);
@@ -596,45 +581,36 @@ auto settings_field(AdminForm form, Index index, AdminDispatch dispatch, bool en
                                        .is_error        = is_error,
                                        .focus_requester = Some(cx::FocusRequester(focus)),
                                    })
-                .style(NodeStyleBuilder {}.width(control_width).build());
+                .modifier(cx::Modifier {}.width(control_width));
         };
     }
     return mat::list_item(rstd::move(row));
 }
 
-auto provider_form_heading(const ProviderAdminFormView& form, Scalar width, const mat::Theme& theme)
-    -> cx::Element {
-    const auto side   = min(Scalar(42), width / 2);
-    const auto gap    = min(Scalar(8), width / 8);
-    auto       format = theme.typography.get(mat::TypographyRole::TitleLarge).format();
-    format.wrap       = TextWrap::WordOrCharacter;
-    format.max_lines  = 2;
-    format.overflow   = TextOverflow::Ellipsis;
-    auto name = cx::with_semantics(cx::text(form.type.as_str())
-                                       .format(format)
-                                       .color(theme.colors.on_surface)
-                                       .max_width(width - side - gap)
-                                       .align_y(Alignment::Center)
-                                       .hit_test_visible(false),
-                                   { .role = SemanticsRole::Text, .label = form.type.clone() });
-    return cx::Row { provider_logo(form.icon, side, theme.colors.on_surface), rstd::move(name) }
-        .gap(gap)
-        .align_x(Alignment::Center)
-        .hit_self(false);
+[[vui::compose]]
+auto provider_form_heading(AdminForm form, Scalar width, Color color) -> cx::Element {
+    const auto side = min(Scalar(42), width / 2);
+    const auto gap  = min(Scalar(8), width / 8);
+    auto       name = mat::text({ .value     = form->type.clone(),
+                                  .role      = mat::TypographyRole::TitleLarge,
+                                  .color     = Some(color),
+                                  .max_lines = Some(Index(2)),
+                                  .overflow  = Some(TextOverflow::Ellipsis),
+                                  .wrap      = Some(TextWrap::WordOrCharacter) })
+                          .max_width(width - side - gap);
+    return cx::row({ .gap = gap, .vertical = Some(Alignment::Center), .hit_self = false },
+                   { provider_logo(form->icon, side, color), rstd::move(name) })
+        .align_x(Alignment::Center);
 }
 
+[[vui::compose]]
 auto provider_section_title(ref<str> title, Scalar width, const mat::Theme& theme) -> cx::Element {
     const auto inset = min(Scalar(12), width / 4);
-    return cx::with_semantics(
-        cx::text(title)
-            .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
-            .color(theme.colors.primary)
-            .style(NodeStyleBuilder {}
-                       .max_width(width - 2 * inset)
-                       .transform({ .tx = inset })
-                       .hit_test_visible(false)
-                       .build()),
-        { .role = SemanticsRole::Text, .label = String::make(title) });
+    return mat::text({ .value    = String::make(title),
+                       .role     = mat::TypographyRole::TitleMedium,
+                       .color    = Some(Color(theme.colors.primary)),
+                       .modifier = cx::Modifier {}.padding(Insets { inset, 0, inset, 0 }) })
+        .max_width(width);
 }
 
 [[vui::compose]]
@@ -661,19 +637,15 @@ auto provider_sections(AdminForm form, AdminDispatch dispatch, bool enabled, Sca
                                        style)
                             .key(key));
         }
-        auto section = cx::column(rstd::move(fields)).gap(mat::list_item_segment_gap());
+        auto section = cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(fields));
         if (! name.is_empty()) {
-            auto format      = theme.typography.get(mat::TypographyRole::TitleMedium).format();
-            format.wrap      = TextWrap::WordOrCharacter;
-            const auto label = cx::text(name)
-                                   .format(format)
-                                   .color(theme.colors.primary)
-                                   .style(NodeStyleBuilder {}
-                                              .max_width(max(Scalar(0), width - 12))
-                                              .transform({ .tx = 12 })
-                                              .hit_test_visible(false)
-                                              .build());
-            section          = cx::Column { label, rstd::move(section) }.gap(8);
+            auto label = mat::text({ .value    = String::make(name),
+                                     .role     = mat::TypographyRole::TitleMedium,
+                                     .color    = Some(Color(theme.colors.primary)),
+                                     .modifier = cx::Modifier {}.padding(Insets { 12, 0, 0, 0 }),
+                                     .wrap     = Some(TextWrap::WordOrCharacter) })
+                             .max_width(width);
+            section    = cx::column({ .gap = 8 }, { rstd::move(label), rstd::move(section) });
         }
         rows.push(rstd::move(section).key(cx::Key { first_field.key.as_str() }));
         first = end;
@@ -693,7 +665,8 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
     const bool password = credentials && form->password;
 
     Vec<cx::Element> rows;
-    if (! form->type.is_empty() && width > 0) rows.push(provider_form_heading(*form, width, theme));
+    if (! form->type.is_empty() && width > 0)
+        rows.push(provider_form_heading(form, width, theme.colors.on_surface));
     if (form->name) {
         if (editing)
             rows.push(
@@ -737,9 +710,10 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
                          Save,
                          mat::ButtonVariant::Filled,
                          enabled)
-                .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build()));
+                .align_x(Alignment::Stretch));
     }
-    return cx::column(rstd::move(rows)).width(width).gap(12).align_x(Alignment::Center);
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 12 }, rstd::move(rows))
+        .align_x(Alignment::Center);
 }
 
 auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch dispatch)
@@ -756,14 +730,14 @@ auto provider_admin_actions(const ProviderAdminSnapshot& snapshot, AdminDispatch
     if (snapshot.route == ProviderAdminRoute::Edit && snapshot.form) {
         const bool ready = snapshot.form->settings_ready;
         return [dispatch, busy, ready](const mat::ButtonContentScope&) {
-            return cx::Row { admin_icon_button(l10n::provider::reset_changes(),
+            return cx::row({ admin_icon_button(l10n::provider::reset_changes(),
                                                icons::restart_alt(),
                                                admin_click(dispatch, { Reset }),
                                                ! busy),
                              admin_icon_button(l10n::provider::save(),
                                                icons::save(),
                                                admin_click(dispatch, { Save }),
-                                               ! busy && ready) };
+                                               ! busy && ready) });
         };
     }
     return {};
@@ -807,12 +781,13 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
                                Reload,
                                mat::ButtonVariant::Outlined,
                                true));
-    auto layers = cx::elements({ cx::column(rstd::move(rows)).width(width).gap(12) });
+    auto layers = cx::elements(
+        { cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 12 }, rstd::move(rows)) });
     if (snapshot->busy && width > 0 && viewport.height >= 4) {
         layers.push(mat::linear_progress_indicator(
             { .extent = Some(Scalar(width)), .label = l10n::provider::request_in_progress() }));
     }
-    return cx::stack(rstd::move(layers)).hit_self(false);
+    return cx::stack({ .hit_self = false }, rstd::move(layers));
 }
 
 struct WelcomeContentLayout {
@@ -926,43 +901,42 @@ auto welcome_content(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispa
                              true));
         rows.push(kind_rows(snapshot, dispatch, theme));
     }
-    auto content = cx::element(layout, rstd::move(rows)).width(width).hit_self(false);
-    auto body    = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
-                       .width(width)
-                       .height(layout.scroll_height)
-                       .align_x(Alignment::Center)
-                       .align_y(Alignment::Start);
+    auto content =
+        cx::element(layout,
+                    { .style = { .layout = { .width = Some(Scalar(width)) }, .hit_self = false } },
+                    rstd::move(rows));
+    auto       body   = cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } });
+    const auto bounds = cx::Modifier {}.size(width, layout.scroll_height);
     if (setup) {
         const auto scroll = cx::node();
-        body              = page_scrollbar(rstd::move(body).reference(scroll), scroll);
+        return page_scrollbar(rstd::move(body).reference(scroll), scroll, bounds)
+            .align_x(Alignment::Center);
     }
-    return body;
+    return rstd::move(body).modifier(bounds).align_x(Alignment::Center);
 }
 
 [[vui::compose]]
 auto welcome_body(const Rc<const ProviderAdminSnapshot>& snapshot, AdminDispatch dispatch,
                   WelcomeContentLayout layout, Scalar viewport_width, const WelcomeState& state)
     -> cx::Element {
-    Vec<cx::Element> layers;
-    if (state.loading) {
-        layers.push(cx::Stack {
-            mat::circular_progress_indicator(
-                { .extent = Some(Scalar(32)), .label = l10n::provider::loading_providers() }) }
-                        .align_x(Alignment::Center)
-                        .align_y(Alignment::Center)
-                        .hit_self(false));
-    } else if (layout.scroll_height > 0) {
-        auto group = cx::group(state.source);
-        layers.push(welcome_content(snapshot, dispatch, layout, state.setup));
-        if (snapshot->busy && layout.body_height >= 4)
-            layers.push(
-                mat::linear_progress_indicator({ .extent = Some(Scalar(viewport_width)),
-                                                 .label = l10n::provider::request_in_progress() }));
-    }
-    return cx::stack(rstd::move(layers))
-        .width(viewport_width)
-        .height(layout.body_height)
-        .hit_self(false);
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(viewport_width, layout.body_height), .hit_self = false },
+        [&](cx::StackScope& panel) {
+            if (state.loading) {
+                panel.add(cx::stack({ .modifier = panel.align(Alignment::Center, Alignment::Center),
+                                      .hit_self = false },
+                                    { mat::circular_progress_indicator(
+                                        { .extent = Some(Scalar(32)),
+                                          .label  = l10n::provider::loading_providers() }) }));
+            } else if (layout.scroll_height > 0) {
+                auto group = cx::group(state.source);
+                panel.add(welcome_content(snapshot, dispatch, layout, state.setup));
+                if (snapshot->busy && layout.body_height >= 4)
+                    panel.add(mat::linear_progress_indicator(
+                        { .extent = Some(Scalar(viewport_width)),
+                          .label  = l10n::provider::request_in_progress() }));
+            }
+        });
 }
 } // namespace
 
@@ -996,28 +970,25 @@ auto provider_welcome_page(Rc<const ProviderAdminSnapshot> snapshot, vui::Size v
     if (state.setup) page.push(welcome_bar(snapshot, dispatch));
     page.push(welcome_body(snapshot, dispatch, layout, viewport.width, state));
 
-    auto current = cx::column(rstd::move(page))
-                       .key(state.source)
-                       .width(viewport.width)
-                       .height(viewport.height)
-                       .hit_self(false);
+    auto current = cx::column({ .modifier = cx::Modifier {}.size(viewport), .hit_self = false },
+                              rstd::move(page))
+                       .key(state.source);
     auto pages   = cx::animated_content(state.source,
                                         [content = rstd::move(current)] {
                                           return content;
                                         },
                                         { .transition = Some(page_replacement_motion()) })
                        .key(cx::Key { "welcome-page-change"_str });
-    return cx::Stack { rstd::move(pages),
-                       cx::Stack { admin_icon_button(settings_title(SettingsRoute::Main),
-                                                     icons::settings(),
-                                                     open_settings) }
-                           .align_x(Alignment::Start)
-                           .align_y(Alignment::End)
-                           .padding(margin)
-                           .hit_self(false) }
-        .width(viewport.width)
-        .height(viewport.height)
-        .background(theme.colors.surface);
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(viewport).background(theme.colors.surface) },
+        [&](cx::StackScope& panel) {
+            panel.add(rstd::move(pages));
+            panel.add(cx::stack(
+                { .modifier = panel.align(Alignment::Start, Alignment::End).padding(margin),
+                  .hit_self = false },
+                { admin_icon_button(
+                    settings_title(SettingsRoute::Main), icons::settings(), open_settings) }));
+        });
 }
 
 } // namespace qcm::vui_ui

@@ -27,17 +27,9 @@ using namespace vui;
 
 auto radio_art(const mat::ListItemScope& scope, Color background) -> cx::Element {
     auto icon = mat::symbol(icons::radio(), scope.icon_size, scope.color).unwrap();
-    return cx::Stack {
-        rstd::move(icon).style(
-            NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Center).build())
-    }
-        .style(NodeStyleBuilder {}
-                   .width(36)
-                   .height(36)
-                   .radius(8)
-                   .background(background)
-                   .hit_test_visible(false)
-                   .build());
+    return cx::stack({ .modifier         = cx::Modifier {}.size(36, 36).background(background, 8),
+                       .hit_test_visible = false },
+                     { rstd::move(icon).align_x(Alignment::Center).align_y(Alignment::Center) });
 }
 
 [[vui::compose]]
@@ -83,25 +75,25 @@ auto radio_section(RadioCards radio, ActivateRadio activate, vui::Scalar width, 
     const bool show_icon     = inner_width >= 224;
     auto       format        = theme.typography.get(mat::TypographyRole::TitleLarge).format();
     format.character_spacing = 0;
-    format.max_lines         = 1;
-    format.overflow          = TextOverflow::Ellipsis;
-    auto heading             = cx::text(l10n::browse::radio().as_str())
-                                   .format(format)
-                                   .color(theme.colors.on_surface)
-                                   .height(32)
-                                   .align_x(Alignment::Stretch)
-                                   .hit_test_visible(false);
-    auto rows    = cx::Column { radio_row(RadioKind::Personal, radio, activate, show_icon),
-                                radio_row(RadioKind::Similar, radio, activate, show_icon) }
-                       .align_x(Alignment::Stretch)
-                       .gap(mat::list_item_segment_gap())
-                       .hit_self(false);
-    auto section = cx::with_semantics(cx::Column { rstd::move(heading), rstd::move(rows) }
-                                          .width(inner_width)
-                                          .align_x(Alignment::Center)
-                                          .gap(8)
-                                          .hit_self(false),
+    auto heading             = mat::text({
+        .value     = l10n::browse::radio(),
+        .color     = Some(Color(theme.colors.on_surface)),
+        .modifier  = cx::Modifier {}.height(32),
+        .max_lines = Some(Index(1)),
+        .overflow  = Some(TextOverflow::Ellipsis),
+        .style     = Some(TextFormatValue(format)),
+    });
+    auto rows    = cx::column({ .gap = mat::list_item_segment_gap(), .hit_self = false },
+                              { radio_row(RadioKind::Personal, radio, activate, show_icon),
+                                radio_row(RadioKind::Similar, radio, activate, show_icon) });
+    auto section = cx::with_semantics(cx::column({ .modifier   = cx::Modifier {}.width(inner_width),
+                                                   .gap        = 8,
+                                                   .horizontal = Some(Alignment::Stretch),
+                                                   .hit_self   = false },
+                                                 { rstd::move(heading), rstd::move(rows) })
+                                          .align_x(Alignment::Center),
                                       { .label = l10n::browse::radio() });
-    return cx::Stack { rstd::move(section) }.width(width).hit_self(false);
+    return cx::stack({ .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                     { rstd::move(section) });
 }
 } // namespace qcm::vui_ui

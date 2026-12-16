@@ -126,17 +126,18 @@ auto open_popup(PopupState popup, ArtistPopup kind, Option<cx::NodeRef> anchor =
     };
 }
 
-auto artist_title(ref<str> name, Scalar width, bool wide, const mat::Theme& theme) -> cx::Element {
-    auto format      = theme.typography.get(mat::TypographyRole::HeadlineMedium).format();
-    format.wrap      = TextWrap::WordOrCharacter;
-    format.max_lines = 2;
-    format.overflow  = TextOverflow::Ellipsis;
-    if (! wide) format.alignment = TextAlignment::Center;
-    return cx::text(name)
-        .format(format)
-        .color(theme.colors.on_background)
-        .width(width)
-        .hit_test_visible(false);
+[[vui::compose]]
+auto artist_title(ref<str> name, Scalar width, bool wide, Color color) -> cx::Element {
+    return mat::text({
+        .value     = String::make(name),
+        .role      = mat::TypographyRole::HeadlineMedium,
+        .color     = Some(color),
+        .modifier  = cx::Modifier {}.width(width),
+        .alignment = wide ? None<TextAlignment>() : Some(TextAlignment::Center),
+        .max_lines = Some(Index(2)),
+        .overflow  = Some(TextOverflow::Ellipsis),
+        .wrap      = Some(TextWrap::WordOrCharacter),
+    });
 }
 
 [[vui::compose]]
@@ -147,7 +148,8 @@ auto artist_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> 
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Center);
     auto placeholder =
-        cx::Stack { rstd::move(mark) }.width(side).height(side).hit_test_visible(false);
+        cx::stack({ .modifier = cx::Modifier {}.size(side, side), .hit_test_visible = false },
+                  { rstd::move(mark) });
     auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
     style.shape             = mat::ShapeSpec::rounded(side / 2);
     style.colors.container  = theme.colors.surface_container_highest;
@@ -174,27 +176,29 @@ auto artist_profile(ArtistDetailsData artist, Scalar width, bool wide, bool comp
     const auto side        = rstd::cmp::min(cover_extent, inner);
     const auto text_width  = rstd::cmp::max(Scalar(0), inner - (wide ? side + profile_gap : 0));
     const auto description = artist->description.as_str().trim();
-    auto words = cx::elements({ artist_title(artist->name.as_str(), text_width, wide, theme) });
+    auto       words       = cx::elements(
+        { artist_title(artist->name.as_str(), text_width, wide, theme.colors.on_background) });
     if (! description.is_empty()) {
         words.push(description_preview(description, [artist, open] {
                        open(String::make(artist->description.as_str().trim()));
                    }).align_x(Alignment::Stretch));
     }
-    auto metadata = cx::column(rstd::move(words))
-                        .width(text_width)
-                        .align_y(Alignment::Start)
-                        .gap(12)
-                        .hit_self(false);
-    return cx::Column {
-        cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
-                   cx::elements({ artist_cover(artist->key, side, theme), rstd::move(metadata) }))
-            .width(inner)
-            .align_x(Alignment::Center)
-            .gap(profile_gap)
-            .hit_self(false)
-
-    }
-        .style(detail_profile_style(theme, width, compact, 12).build());
+    auto metadata =
+        cx::column({ .modifier = cx::Modifier {}.width(text_width), .gap = 12, .hit_self = false },
+                   rstd::move(words));
+    auto parts    = cx::elements({ artist_cover(artist->key, side, theme), rstd::move(metadata) });
+    auto modifier = cx::Modifier {}.width(inner);
+    auto section = wide
+                       ? cx::row({ .modifier = modifier, .gap = profile_gap, .hit_self = false },
+                                 rstd::move(parts))
+                       : cx::column({ .modifier = modifier, .gap = profile_gap, .hit_self = false },
+                                    rstd::move(parts));
+    return detail_profile(theme,
+                          width,
+                          compact,
+                          false,
+                          cx::elements({ rstd::move(section).align_x(Alignment::Center) }),
+                          12);
 }
 
 [[vui::compose]]
@@ -203,14 +207,15 @@ auto favorite_button(Option<bool> favorite, bool pending, cx::Action<void()> tog
     const auto selected = favorite && *favorite;
     auto       label =
         selected ? l10n::browse::remove_from_favorites() : l10n::browse::add_to_favorites();
-    auto button = mat::icon_toggle_button({
-        .label   = label.clone(),
+    return mat::icon_toggle_button({
+        .label   = rstd::move(label),
         .checked = selected,
         .on_change =
             [toggle](bool) {
                 toggle();
             },
         .enabled = favorite.is_some() && ! pending,
+        .tooltip = mat::label_tooltip(),
         .content =
             [selected, pending](const mat::ButtonContentScope& scope) {
                 if (pending)
@@ -221,13 +226,6 @@ auto favorite_button(Option<bool> favorite, bool pending, cx::Action<void()> tog
                 return mat::symbol(
                            icons::favorite(), scope.icon_size, scope.color, selected ? 1 : 0)
                     .unwrap();
-            },
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [label = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = label.clone() });
             },
     });
 }
@@ -260,43 +258,42 @@ auto artist_toolbar(Scalar width, ArtistAlbumOrder order, LibraryDisplay display
             .reference(sort_anchor)
             .align_y(Alignment::Center);
     auto sort_slot =
-        cx::Stack { rstd::move(order_chip) }.width(sort_width).height(row_height).hit_self(false);
-    auto layout  = mat::icon_button(
-                       {
-                           .label    = l10n::browse::display_mode(),
-                           .on_click = open_popup(
-                               popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))),
-                           .content =
-                               [icon = library_display_icon(display.layout)](
-                                   const mat::ButtonContentScope& scope) {
-                                  return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
-                               },
-                       })
-                       .reference(display_anchor);
-    auto actions = cx::native(stack_actions ? LayoutKind::Column : LayoutKind::Row,
-                              cx::elements({
-                                  mat::tooltip_box({
-                                      .anchor = rstd::move(layout),
-                                      .content =
-                                          [] {
-                                              return mat::plain_tooltip(
-                                                  { .label = l10n::browse::change_display_mode() });
-                                          },
-                                  }),
-                                  favorite_button(artist->favorite, pending, toggle),
-                              }))
-                       .width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width)
-                       .gap(action_gap)
-                       .align_x(Alignment::End)
-                       .align_y(Alignment::Center)
-                       .hit_self(false);
-
-    return cx::native(stack_toolbar ? LayoutKind::Column : LayoutKind::Row,
-                      cx::elements({ rstd::move(sort_slot), rstd::move(actions) }))
-        .width(width)
-        .align_x(Alignment::Center)
-        .gap(toolbar_gap)
-        .hit_self(false);
+        cx::stack({ .modifier = cx::Modifier {}.size(sort_width, row_height), .hit_self = false },
+                  { rstd::move(order_chip) });
+    auto layout = mat::icon_button({
+        .label     = l10n::browse::display_mode(),
+        .on_click  = open_popup(popup, ArtistPopup::Display, Some(cx::NodeRef(display_anchor))),
+        .modifier  = mat::tooltip_trigger([] {
+            return mat::plain_tooltip({ .label = l10n::browse::change_display_mode() });
+        }),
+        .reference = Some(cx::NodeRef(display_anchor)),
+        .content =
+            [icon = library_display_icon(display.layout)](const mat::ButtonContentScope& scope) {
+                return mat::symbol(icon, scope.icon_size, scope.color).unwrap();
+            },
+    });
+    auto items =
+        cx::elements({ rstd::move(layout), favorite_button(artist->favorite, pending, toggle) });
+    auto width_limit =
+        cx::Modifier {}.width(stack_actions ? rstd::cmp::min(width, button_width) : actions_width);
+    auto actions =
+        stack_actions
+            ? cx::column({ .modifier = width_limit, .gap = action_gap, .hit_self = false },
+                         rstd::move(items))
+            : cx::row({ .modifier = width_limit, .gap = action_gap, .hit_self = false },
+                      rstd::move(items));
+    auto tools =
+        cx::elements({ rstd::move(sort_slot),
+                       rstd::move(actions).align_x(Alignment::End).align_y(Alignment::Center) });
+    auto toolbar = stack_toolbar ? cx::column({ .modifier = cx::Modifier {}.width(width),
+                                                .gap      = toolbar_gap,
+                                                .hit_self = false },
+                                              rstd::move(tools))
+                                 : cx::row({ .modifier = cx::Modifier {}.width(width),
+                                             .gap      = toolbar_gap,
+                                             .hit_self = false },
+                                           rstd::move(tools));
+    return rstd::move(toolbar).align_x(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -350,19 +347,18 @@ auto artist_controls(ArtistDetailsData artist, Scalar width, ArtistAlbumOrder or
     const auto sort_anchor   = cx::node();
     const auto layout_anchor = cx::node();
     observe_artist_menu_anchors(popup, sort_anchor, layout_anchor);
-    return cx::Stack {
-        artist_toolbar(rstd::cmp::max(Scalar(0), width - 2 * header_inset),
-                       order,
-                       display,
-                       artist,
-                       popup,
-                       sort_anchor,
-                       layout_anchor,
-                       toggle_favorite,
-                       favorite_pending),
-    }
-        .width(width)
-        .hit_self(false);
+    return cx::stack({ .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                     {
+                         artist_toolbar(rstd::cmp::max(Scalar(0), width - 2 * header_inset),
+                                        order,
+                                        display,
+                                        artist,
+                                        popup,
+                                        sort_anchor,
+                                        layout_anchor,
+                                        toggle_favorite,
+                                        favorite_pending),
+                     });
 }
 } // namespace
 

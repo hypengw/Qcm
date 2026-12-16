@@ -206,25 +206,24 @@ auto detail_pane_decoration(const mat::Theme& theme, bool compact, vui::Scalar t
              .trailing_outset = trailing_outset };
 }
 
-auto detail_profile_style(const mat::Theme& theme, vui::Scalar width, bool compact,
-                          vui::Scalar padding = 16) -> vui::NodeStyleBuilder {
-    return vui::NodeStyleBuilder {}
-        .width(width)
-        .padding(padding)
-        .gap(16)
-        .radius(compact ? 0 : mat::tokens::ShapeTokens::CornerValueLarge)
-        .background(theme.colors.background)
-        .hit_self(false);
+auto detail_profile(const mat::Theme& theme, vui::Scalar width, bool compact, bool wide,
+                    Vec<cx::Element> children, vui::Scalar padding = 16) -> cx::Element {
+    const auto radius = compact ? 0 : mat::tokens::ShapeTokens::CornerValueLarge;
+    auto       modifier =
+        cx::Modifier {}.width(width).background(theme.colors.background, radius).padding(padding);
+    if (wide)
+        return cx::row({ .modifier = modifier, .gap = 16, .hit_self = false },
+                       rstd::move(children));
+    return cx::column({ .modifier = modifier, .gap = 16, .hit_self = false }, rstd::move(children));
 }
 
 auto detail_metadata(cx::Element profile, vui::Scalar width, vui::Scalar item_spacing)
     -> cx::Element {
     using namespace vui;
     const auto gap = rstd::cmp::max(Scalar(0), Scalar(16) - item_spacing);
-    return cx::Column { rstd::move(profile),
-                        cx::native(LayoutKind::Leaf).height(gap).hit_test_visible(false) }
-        .width(width)
-        .hit_self(false);
+    return cx::column(
+        { .modifier = cx::Modifier {}.width(width), .hit_self = false },
+        { rstd::move(profile), cx::native(LayoutKind::Leaf).height(gap).hit_test_visible(false) });
 }
 } // namespace qcm::vui_ui
 

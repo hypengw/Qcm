@@ -36,10 +36,12 @@ namespace
 {
 using namespace vui;
 
+[[vui::compose]]
 auto dialog_label(ref<str> label, const mat::DialogContentStyle& style) -> cx::Element {
-    auto format = style.text.view();
-    format.wrap = TextWrap::WordOrCharacter;
-    return cx::text(label).format(format).color(style.color);
+    return mat::text({ .value = String::make(label),
+                       .color = Some(Color(style.color)),
+                       .wrap  = Some(TextWrap::WordOrCharacter),
+                       .style = Some(TextFormatValue(style.text)) });
 }
 
 auto valid_mix_name(const TextEditState& state) -> bool {
@@ -98,7 +100,7 @@ auto create_dialog(const MixManagementSnapshot& snapshot, cx::Action<void(String
                 error_style.color = mat::current_theme().colors.error;
                 parts.push(dialog_label(error->as_str(), error_style));
             }
-            return cx::column(rstd::move(parts)).align_x(Alignment::Stretch).gap(8);
+            return cx::column({ .gap = 8 }, rstd::move(parts)).align_x(Alignment::Stretch);
         },
         .dismiss_button = rstd::move(cancel),
         .confirm_button =

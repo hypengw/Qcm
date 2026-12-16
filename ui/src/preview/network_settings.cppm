@@ -287,19 +287,15 @@ auto network_click(NetworkActions send, NetworkCommand command) -> mat::ClickAct
     };
 }
 
+[[vui::compose]]
 auto network_label(ref<str> text, const mat::Theme& theme, bool heading = false) -> cx::Element {
-    auto format =
-        theme.typography
-            .get(heading ? mat::TypographyRole::TitleMedium : mat::TypographyRole::BodyMedium)
-            .format();
-    format.wrap = TextWrap::WordOrCharacter;
-    return cx::with_semantics(
-        cx::text(text)
-            .format(format)
-            .color(heading ? theme.colors.on_surface : theme.colors.on_surface_variant)
-            .align_x(Alignment::Stretch)
-            .hit_test_visible(false),
-        { .role = SemanticsRole::Text, .label = String::make(text) });
+    return mat::text({ .value = String::make(text),
+                       .role  = heading ? mat::TypographyRole::TitleMedium
+                                        : mat::TypographyRole::BodyMedium,
+                       .color = Some(Color(heading ? theme.colors.on_surface
+                                                   : theme.colors.on_surface_variant)),
+                       .wrap  = Some(TextWrap::WordOrCharacter) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -357,9 +353,9 @@ auto proxy_list(NetworkSnapshotRef snapshot, SettingsSnapshotRef settings, Netwo
                                      })
                           .key(cx::Key { Serial(proxy.id) }));
         }
-        body.push(cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap()));
+        body.push(cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows)));
     }
-    return cx::column(rstd::move(body)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(body));
 }
 
 [[vui::compose]]
@@ -405,9 +401,9 @@ auto proxy_form(NetworkSnapshotRef snapshot, ProxyDraftRef draft, SettingsSnapsh
                           })
                           .key(cx::Key { Serial(provider.id) }));
         }
-        body.push(cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap()));
+        body.push(cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows)));
     }
-    return cx::column(rstd::move(body)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(body));
 }
 
 [[vui::compose]]
@@ -454,7 +450,7 @@ auto network_settings_actions(const preview::NetworkPreview& state, NetworkActio
     if (draft->proxy)
         buttons.push(network_button(window_text::delete_action(), send, NetworkAction::Delete));
     buttons.push(network_button(window_text::save(), send, NetworkAction::Save, save));
-    return cx::row(rstd::move(buttons)).gap(0);
+    return cx::row(rstd::move(buttons));
 }
 
 export [[vui::compose]]
@@ -465,15 +461,14 @@ auto network_settings_view(const preview::NetworkPreview& state, SettingsSnapsho
     const auto draft = state.draft();
     auto       body  = draft ? proxy_form(state.snapshot(), draft, settings, send, theme)
                              : proxy_list(state.snapshot(), settings, send, theme);
-    return cx::scroll_view(cx::Column { rstd::move(body) }
-                               .width(rstd::cmp::min(settings_max_width, viewport.width))
-                               .align_x(Alignment::Center)
-                               .padding(settings_inset),
-                           { .motion = { .enabled = true } })
+    const auto width = rstd::cmp::min(settings_max_width, viewport.width);
+    auto content = cx::column({ .modifier = cx::Modifier {}.width(width).padding(settings_inset) },
+                              { rstd::move(body) })
+                       .align_x(Alignment::Center);
+    return cx::scroll_view(rstd::move(content), { .motion = { .enabled = true } })
         .key(cx::Key { ! draft        ? "proxy-list"_str
                        : draft->proxy ? "proxy-edit"_str
                                       : "proxy-add"_str })
-        .width(viewport.width)
-        .height(viewport.height);
+        .modifier(cx::Modifier {}.size(viewport));
 }
 } // namespace qcm::vui_ui

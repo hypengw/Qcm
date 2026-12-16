@@ -151,7 +151,7 @@ auto page_popup_face(PagePopupFaceArgs args) -> cx::Element {
         style.max_height(args.pane.height);
     else
         style.height(args.pane.height);
-    auto bar = mat::top_app_bar({
+    auto bar      = mat::top_app_bar({
         .title   = rstd::move(args.title),
         .options = { .overlap_fraction         = args.scrolled ? Scalar(1) : Scalar(0),
                      .container_color          = Some(Color(theme.colors.surface)),
@@ -166,13 +166,13 @@ auto page_popup_face(PagePopupFaceArgs args) -> cx::Element {
             },
         .actions = rstd::move(args.actions),
     });
-    auto face =
-        cx::Column { rstd::move(bar), rstd::move(args.content).key(cx::Key { "body"_str }) }.style(
-            style.build());
+    auto modifier = cx::Modifier {};
     if (args.animate_content_height && fit)
-        face = rstd::move(face).modifier(
-            cx::Modifier {}.animate_content_size(mat::page_dialog_height_animation()));
-    return face;
+        modifier = modifier.animate_content_size(mat::page_dialog_height_animation());
+    return cx::native(
+        LayoutKind::Column,
+        { .style = style.build(), .modifier = rstd::move(modifier) },
+        cx::elements({ rstd::move(bar), rstd::move(args.content).key(cx::Key { "body"_str }) }));
 }
 
 struct [[pmacro::derive("rstd::Clone")]] PagePopupArgs {
@@ -229,13 +229,13 @@ auto page_popup(PagePopupArgs args) -> cx::Element {
         .fit_content = args.fit_content,
     });
     if (centered) {
-        const auto radius = page_popup_corner_radius(args.window);
-        body =
-            cx::Stack { rstd::move(body) }
-                .modifier(cx::Modifier {}.clip(radius).animate_content_size(
-                    mat::page_dialog_height_animation()))
-                .style(NodeStyleBuilder {}.background(theme.colors.surface).radius(radius).build())
-                .key(cx::Key { "page-popup-height"_str });
+        const auto radius  = page_popup_corner_radius(args.window);
+        auto       surface = cx::Modifier {}
+                                 .background(theme.colors.surface, radius)
+                                 .clip(radius)
+                                 .animate_content_size(mat::page_dialog_height_animation());
+        body               = cx::stack({ .modifier = rstd::move(surface) }, { rstd::move(body) })
+                                 .key(cx::Key { "page-popup-height"_str });
     }
     body = cx::with_semantics(cx::focus_group(rstd::move(body)),
                               { .role = SemanticsRole::Dialog, .label = rstd::move(args.title) });

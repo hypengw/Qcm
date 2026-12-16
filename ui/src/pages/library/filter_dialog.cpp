@@ -383,37 +383,28 @@ auto filter_menu(const FilterMenu& menu, const LibraryRule& rule, Category categ
     });
 }
 
-auto caption(ref<str> text, const mat::Theme& theme, mat::TypographyRole role) -> cx::Element {
-    return cx::text(text)
-        .format(theme.typography.get(role).format())
-        .color(theme.colors.on_surface)
-        .align_y(Alignment::Center)
-        .hit_test_visible(false);
+[[vui::compose]]
+auto caption(ref<str> text, Color color, mat::TypographyRole role) -> cx::Element {
+    return mat::text({ .value = String::make(text), .role = role, .color = Some(color) })
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
 auto tool_icon(MessageLabel label, mat::VectorIcon icon, mat::ClickAction clicked,
                bool enabled = true, Alignment alignment = Alignment::Start, Scalar width = 40)
     -> cx::Element {
-    return mat::tooltip_box({
-                                .anchor = mat::icon_button({
-                                    .label    = (l10n::browse::messages().*label)(),
-                                    .on_click = clicked,
-                                    .enabled  = enabled,
-                                    .size     = mat::ButtonSize::ExtraSmall,
-                                    .content =
-                                        [icon](const mat::ButtonContentScope& scope) {
-                                            return mat::symbol(icon, 20, scope.color).unwrap();
-                                        },
-                                }),
+    return mat::icon_button({
+                                .label    = (l10n::browse::messages().*label)(),
+                                .on_click = clicked,
+                                .enabled  = enabled,
+                                .size     = mat::ButtonSize::ExtraSmall,
+                                .modifier = cx::Modifier {}.size(width, 40),
+                                .tooltip  = mat::label_tooltip(),
                                 .content =
-                                    [label] {
-                                        return mat::plain_tooltip(
-                                            { .label = (l10n::browse::messages().*label)() });
+                                    [icon](const mat::ButtonContentScope& scope) {
+                                        return mat::symbol(icon, 20, scope.color).unwrap();
                                     },
                             })
-        .width(width)
-        .height(40)
         .align_x(alignment)
         .align_y(Alignment::Center);
 }
@@ -463,14 +454,14 @@ auto group_heading(i32 group, Option<i32> previous, usize ordinal, Field first_f
             next.prune_links(group);
         });
     }));
-    const auto name  = l10n::browse::group_number(i64(ordinal.to_primitive()));
-    auto       title = caption(name.as_str(), theme, mat::TypographyRole::LabelMedium);
-    auto       tools = cx::row(rstd::move(controls)).align_x(Alignment::End).hit_self(false);
+    const auto name = l10n::browse::group_number(i64(ordinal.to_primitive()));
+    auto title = caption(name.as_str(), theme.colors.on_surface, mat::TypographyRole::LabelMedium);
+    auto tools = cx::row({ .hit_self = false }, rstd::move(controls)).align_x(Alignment::End);
     if (width < 290 && previous)
-        return cx::Column { rstd::move(title), rstd::move(tools) }
-            .align_x(Alignment::Stretch)
-            .hit_self(false);
-    return cx::Stack { rstd::move(title), rstd::move(tools) }.width(width).hit_self(false);
+        return cx::column({ .hit_self = false }, { rstd::move(title), rstd::move(tools) })
+            .align_x(Alignment::Stretch);
+    return cx::stack({ .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                     { rstd::move(title), rstd::move(tools) });
 }
 
 struct RuleValueEditor {
@@ -545,23 +536,18 @@ auto value_input(const RuleValueEditor& editor, const DraftRule& row, DraftState
                        .width(max(Scalar(0), extent - 16))
                        .align_x(Alignment::Center)
                        .align_y(Alignment::Stretch);
-    auto surface = cx::Stack { rstd::move(field) }.style(NodeStyleBuilder {}
-                                                             .horizontal(Alignment::Stretch)
-                                                             .vertical(Alignment::Stretch)
-                                                             .radius(7)
-                                                             .background(theme.colors.surface)
-                                                             .hit_self(false)
-                                                             .build());
-    auto face    = cx::Stack { rstd::move(surface) }.style(NodeStyleBuilder {}
-                                                               .width(extent)
-                                                               .height(32)
-                                                               .vertical(Alignment::Center)
-                                                               .padding(1)
-                                                               .radius(8)
-                                                               .background(ink)
-                                                               .hit_self(false)
-                                                               .build());
-    return cx::Stack { rstd::move(face) }.width(extent).height(48).hit_self(false);
+    auto surface = cx::stack({ .modifier = cx::Modifier {}.background(theme.colors.surface, 7),
+                               .hit_self = false },
+                             { rstd::move(field) })
+                       .align_x(Alignment::Stretch)
+                       .align_y(Alignment::Stretch);
+    auto face =
+        cx::stack({ .modifier = cx::Modifier {}.size(extent, 32).background(ink, 8).padding(1),
+                    .hit_self = false },
+                  { rstd::move(surface) })
+            .align_y(Alignment::Center);
+    return cx::stack({ .modifier = cx::Modifier {}.size(extent, 48), .hit_self = false },
+                     { rstd::move(face) });
 }
 
 [[vui::compose]]
@@ -628,14 +614,11 @@ auto rule_editor(const DraftRule& row, Category category, DraftState draft, Menu
                                               menu,
                                               body));
     }
-    return cx::Stack { chip_flow(rstd::move(selectors), body, gap), rstd::move(remove) }.style(
-        NodeStyleBuilder {}
-            .width(width)
-            .padding(padding)
-            .radius(8)
-            .background(theme.colors.surface)
-            .hit_self(false)
-            .build());
+    return cx::stack(
+        { .modifier =
+              cx::Modifier {}.width(width).background(theme.colors.surface, 8).padding(padding),
+          .hit_self = false },
+        { chip_flow(rstd::move(selectors), body, gap), rstd::move(remove) });
 }
 
 constexpr Scalar filter_gap = 8;
@@ -676,12 +659,12 @@ auto filter_toolbar(const FilterEditor& editor, Scalar inner, bool has_rows) -> 
             next.add_group(first_field);
         });
     });
-    return cx::Stack {
-        caption(l10n::browse::rule().as_str(), theme, mat::TypographyRole::TitleMedium),
-        cx::Row { rstd::move(clear), rstd::move(add_group) }.align_x(Alignment::End).hit_self(false)
-    }
-        .width(inner)
-        .hit_self(false);
+    return cx::stack({ .modifier = cx::Modifier {}.width(inner), .hit_self = false },
+                     { caption(l10n::browse::rule().as_str(),
+                               theme.colors.on_surface,
+                               mat::TypographyRole::TitleMedium),
+                       cx::row({ .hit_self = false }, { rstd::move(clear), rstd::move(add_group) })
+                           .align_x(Alignment::End) });
 }
 
 [[vui::compose]]
@@ -777,10 +760,9 @@ auto filter_actions(const FilterEditor& editor, bool dirty, bool can_apply,
         .enabled = can_apply,
         .variant = mat::ButtonVariant::Text,
     });
-    return cx::Row { rstd::move(reset), rstd::move(confirm) }
-        .align_x(Alignment::End)
-        .gap(filter_gap)
-        .hit_self(false);
+    return cx::row({ .gap = filter_gap, .hit_self = false },
+                   { rstd::move(reset), rstd::move(confirm) })
+        .align_x(Alignment::End);
 }
 
 } // namespace
@@ -809,32 +791,34 @@ auto library_filter_dialog(LibraryCategory category, LibraryRules applied,
     auto toolbar                  = filter_toolbar(editor, inner, ! rows.is_empty());
     auto actions                  = filter_actions(editor, dirty, can_apply, apply);
 
-    auto body = cx::elements(
-        { caption(l10n::browse::filter().as_str(), theme, mat::TypographyRole::HeadlineSmall),
-          rstd::move(toolbar) });
+    auto body = cx::elements({ caption(l10n::browse::filter().as_str(),
+                                       theme.colors.on_surface,
+                                       mat::TypographyRole::HeadlineSmall),
+                               rstd::move(toolbar) });
     if (! rows.is_empty()) {
         const auto list_node = cx::node();
         const auto list_height =
             min(Scalar(480), max(Scalar(0), size.height - 32 - 2 * padding - 152));
         auto list =
-            cx::scroll_view(cx::column(rstd::move(rows)).width(inner).gap(2).hit_self(false),
-                            { .motion          = { .enabled = true },
-                              .viewport_layout = { .fit_width = true, .fit_height = true } })
+            cx::scroll_view(
+                cx::column(
+                    { .modifier = cx::Modifier {}.width(inner), .gap = 2, .hit_self = false },
+                    rstd::move(rows)),
+                { .motion          = { .enabled = true },
+                  .viewport_layout = { .fit_width = true, .fit_height = true } })
                 .width(inner)
                 .max_height(list_height)
                 .reference(list_node);
         body.push(page_scrollbar(rstd::move(list), list_node));
     }
     body.push(rstd::move(actions));
-    auto surface = cx::column(rstd::move(body))
-                       .style(NodeStyleBuilder {}
-                                  .width(width)
-                                  .padding(padding)
-                                  .gap(filter_gap)
-                                  .radius(28)
-                                  .background(theme.colors.surface_container_high)
-                                  .hit_self(false)
-                                  .build());
+    auto surface = cx::column({ .modifier = cx::Modifier {}
+                                                .width(width)
+                                                .background(theme.colors.surface_container_high, 28)
+                                                .padding(padding),
+                                .gap      = filter_gap,
+                                .hit_self = false },
+                              rstd::move(body));
 
     return mat::basic_alert_dialog({
         .on_dismiss_request = dismiss,

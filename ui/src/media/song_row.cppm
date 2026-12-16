@@ -74,14 +74,15 @@ auto song_favorite_button(const SongRowModel& model, const SongRowAccess& action
     const bool selected = model.favorite && *model.favorite;
     auto       label =
         selected ? l10n::playback::remove_from_favorites() : l10n::playback::add_to_favorites();
-    auto button = mat::icon_toggle_button({
-        .label   = label.clone(),
+    return mat::icon_toggle_button({
+        .label   = rstd::move(label),
         .checked = selected,
         .on_change =
             [id = model.id, write = actions.set_favorite](bool value) {
                 write(id, value);
             },
         .enabled = model.enabled,
+        .tooltip = mat::label_tooltip(),
         .content =
             [selected, pending = model.pending](const mat::ButtonContentScope& style) {
                 if (pending)
@@ -91,13 +92,6 @@ auto song_favorite_button(const SongRowModel& model, const SongRowAccess& action
                 return mat::symbol(
                            icons::favorite(), style.icon_size, style.color, selected ? 1 : 0)
                     .unwrap();
-            },
-    });
-    return mat::tooltip_box({
-        .anchor = rstd::move(button),
-        .content =
-            [label = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = label.clone() });
             },
     });
 }
@@ -143,23 +137,20 @@ auto song_row_trailing(const SongRowModel& model, const MediaActionsHandle& acti
                        const mat::ListItemScope& scope, Option<MediaKey> source = {})
     -> cx::Element {
     using namespace vui;
-    Vec<cx::Element> controls;
-    if (wide) {
-        const auto duration = song_duration_text(model.duration);
-        const auto label    = duration.is_empty() ? fallback_duration : duration.as_str();
-        if (! label.is_empty())
-            controls.push(scope.text(label)
-                              .align_y(Alignment::Center)
-                              .hit_test_visible(false)
-                              .key(cx::Key { "duration"_str }));
-        if (actions && actions->song_rows)
-            controls.push(
-                song_favorite_button(model, *actions->song_rows).key(cx::Key { "favorite"_str }));
-    }
-    if (actions)
-        controls.push(media_actions_button(*actions, key, title, rstd::move(source))
-                          .key(cx::Key { "song-menu"_str }));
-    return cx::row(rstd::move(controls)).gap(4);
+    return cx::row({ .gap = 4, .vertical = Some(Alignment::Center) }, [&](cx::RowScope& row) {
+        if (wide) {
+            const auto duration = song_duration_text(model.duration);
+            const auto label    = duration.is_empty() ? fallback_duration : duration.as_str();
+            if (! label.is_empty())
+                row.add(scope.text(label).hit_test_visible(false).key(cx::Key { "duration"_str }));
+            if (actions && actions->song_rows)
+                row.add(song_favorite_button(model, *actions->song_rows)
+                            .key(cx::Key { "favorite"_str }));
+        }
+        if (actions)
+            row.add(media_actions_button(*actions, key, title, rstd::move(source))
+                        .key(cx::Key { "song-menu"_str }));
+    });
 }
 
 auto is_current_song(i64 current_song, i64 song_id) -> bool {
@@ -178,31 +169,25 @@ auto song_row_marker(vui::Index number, bool current, const mat::Theme& theme,
     using namespace vui;
 
     constexpr Scalar icon_size = 24;
-    auto             format    = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    format.alignment           = TextAlignment::Center;
-    format.max_lines           = 1;
-    format.overflow            = TextOverflow::Ellipsis;
-    return [number,
-            current,
-            width,
-            primary    = theme.colors.primary,
-            text_style = TextFormatValue(format)](const mat::ListItemScope& scope) {
-        Vec<cx::Element> children;
-        if (current) {
-            children.push(mat::symbol(icons::equalizer(), icon_size, primary).unwrap());
-        } else if (number) {
-            const auto label = rstd::format("{}", number);
-            children.push(cx::text(label.as_str())
-                              .format(text_style.view())
-                              .color(scope.color.opacity(.6f))
-                              .align_x(Alignment::Stretch)
-                              .align_y(Alignment::Center)
-                              .hit_test_visible(false));
-        }
-        return cx::stack(rstd::move(children))
-            .width(width)
-            .height(icon_size)
-            .hit_test_visible(false);
-    };
+    return
+        [number, current, width, primary = theme.colors.primary](const mat::ListItemScope& scope) {
+            return cx::stack(
+                { .modifier = cx::Modifier {}.size(width, icon_size), .hit_test_visible = false },
+                [&](cx::StackScope& marker) {
+                    if (current) {
+                        marker.add(mat::symbol(icons::equalizer(), icon_size, primary).unwrap());
+                    } else if (number) {
+                        marker.add(mat::text({
+                            .value     = rstd::format("{}", number),
+                            .role      = mat::TypographyRole::BodyMedium,
+                            .color     = Some(scope.color.opacity(.6f)),
+                            .modifier  = marker.align(Alignment::Stretch, Alignment::Center),
+                            .alignment = Some(TextAlignment::Center),
+                            .max_lines = Some(Index(1)),
+                            .overflow  = Some(TextOverflow::Ellipsis),
+                        }));
+                    }
+                });
+        };
 }
 } // namespace qcm::vui_ui

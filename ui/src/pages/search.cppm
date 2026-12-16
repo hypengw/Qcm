@@ -168,25 +168,25 @@ auto category_switch(SearchCategory category, SubmitSearch submit, Scalar width)
                        },
                    .options = { .show_default_icon = false },
                })
-        .style(NodeStyleBuilder {}.max_width(width).height(48).build());
+        .max_width(width)
+        .height(48);
 }
 
 [[vui::compose]]
 auto no_results(Size size) -> cx::Element {
     const auto theme   = mat::current_theme();
-    const auto message = l10n::browse::no_results();
-    auto       format  = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    format.alignment   = TextAlignment::Center;
-    format.max_lines   = 1;
-    format.overflow    = TextOverflow::Ellipsis;
-    auto label = cx::with_semantics(cx::text(message.as_str())
-                                        .format(format)
-                                        .color(theme.colors.on_surface_variant)
-                                        .align_x(Alignment::Center)
-                                        .align_y(Alignment::Center)
-                                        .hit_test_visible(false),
-                                    { .role = SemanticsRole::Text, .label = message.clone() });
-    return cx::Stack { rstd::move(label) }.width(size.width).height(size.height).hit_self(false);
+    return cx::stack({ .modifier = cx::Modifier {}.size(size), .hit_self = false },
+                     [&](cx::StackScope& box) {
+                         box.add(mat::text({
+                             .value     = l10n::browse::no_results(),
+                             .role      = mat::TypographyRole::BodyMedium,
+                             .color     = Some(Color(theme.colors.on_surface_variant)),
+                             .modifier  = box.align(Alignment::Center, Alignment::Center),
+                             .alignment = Some(TextAlignment::Center),
+                             .max_lines = Some(Index(1)),
+                             .overflow  = Some(TextOverflow::Ellipsis),
+                         }));
+                     });
 }
 
 [[vui::compose]]
@@ -248,13 +248,15 @@ auto search_results(SearchSource source, ref<str> query, SearchCategory category
                                  : rstd::move(item);
                 });
         });
-    return cx::lazy_column({ .state            = scroll,
-                             .padding          = { 0, 0, 0, 16 },
-                             .spacing          = mat::list_item_segment_gap(),
-                             .estimated_extent = 64 },
-                           rstd::move(content))
-        .width(size.width)
-        .height(size.height);
+    return cx::lazy_column(
+        {
+            .state            = scroll,
+            .padding          = { 0, 0, 0, 16 },
+            .spacing          = mat::list_item_segment_gap(),
+            .estimated_extent = 64,
+            .modifier         = cx::Modifier {}.size(size),
+        },
+        rstd::move(content));
 }
 
 constexpr Scalar filter_height = 32;
@@ -289,7 +291,7 @@ auto editable_search_bar(const TextEdit& edit, SearchCategory category, SubmitSe
                                                 submit(category);
                                             },
                                     })
-        .style(NodeStyleBuilder {}.width(width).build());
+        .width(width);
 }
 
 [[vui::compose]]
@@ -333,10 +335,9 @@ auto search_filters(SearchCategory category, SubmitSearch submit, Scalar width) 
         chips.push(mat::filter_chip(rstd::move(args)).key(cx::Key { Serial(next) }));
     }
     return cx::scroll_view(
-               cx::row(rstd::move(chips)).gap(4),
+               cx::row({ .gap = 4 }, rstd::move(chips)),
                { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
-        .width(width)
-        .height(filter_height);
+        .modifier(cx::Modifier {}.size(width, filter_height));
 }
 
 [[vui::compose]]
@@ -392,14 +393,12 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
         .leading =
             [key = row.key, theme](const mat::ListItemScope&) {
                 constexpr Scalar side = 48;
-                auto             placeholder =
-                    cx::Stack {}.style(NodeStyleBuilder {}
-                                           .width(side)
-                                           .height(side)
-                                           .radius(8)
-                                           .background(theme.colors.surface_container_highest)
-                                           .hit_test_visible(false)
-                                           .build());
+                auto             placeholder = cx::stack(
+                    { .modifier = cx::Modifier {}
+                                      .size(side, side)
+                                      .background(theme.colors.surface_container_highest, 8),
+                      .hit_test_visible = false },
+                    {});
                 return cover_art(key, side, rstd::move(placeholder));
             },
         .content =
@@ -408,10 +407,7 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
                 format.wrap      = TextWrap::WordOrCharacter;
                 format.max_lines = 2;
                 format.overflow  = TextOverflow::Ellipsis;
-                return cx::text(scope.headline())
-                    .format(format)
-                    .color(scope.color)
-                    .hit_test_visible(false);
+                return scope.text(scope.headline()).format(format).hit_test_visible(false);
             },
     };
     if (row.key.kind == MediaKind::Album && actions) {
@@ -428,36 +424,33 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
 [[vui::compose]]
 auto search_status(bool loading, ref<str> error, cx::Action<void()> retry) -> cx::Element {
     if (loading)
-        return cx::Stack { mat::circular_progress_indicator(
+        return cx::stack({ .modifier = cx::Modifier {}.padding(4), .hit_self = false },
+                         { mat::circular_progress_indicator(
                                { .extent = Some(Scalar(32)),
                                  .label  = l10n::browse::loading_search_results() })
-                               .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build()) }
-            .align_x(Alignment::Stretch)
-            .padding(4)
-            .hit_self(false);
+                               .align_x(Alignment::Center) })
+            .align_x(Alignment::Stretch);
 
     const auto theme  = mat::current_theme();
-    auto       format = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    format.alignment  = TextAlignment::Center;
-    format.wrap       = TextWrap::WordOrCharacter;
-    format.max_lines  = 3;
-    format.overflow   = TextOverflow::Ellipsis;
-    auto label        = cx::text(error)
-                            .format(format)
-                            .color(theme.colors.on_surface_variant)
-                            .align_x(Alignment::Stretch)
-                            .hit_test_visible(false);
-    auto button       = mat::button({
+    auto       label  = mat::text({
+                                      .value     = String::make(error),
+                                      .role      = mat::TypographyRole::BodyMedium,
+                                      .color     = Some(Color(theme.colors.on_surface_variant)),
+                                      .alignment = Some(TextAlignment::Center),
+                                      .max_lines = Some(Index(3)),
+                                      .overflow  = Some(TextOverflow::Ellipsis),
+                                      .wrap      = Some(TextWrap::WordOrCharacter),
+                                  })
+                            .align_x(Alignment::Stretch);
+    auto       button = mat::button({
                                         .label    = l10n::browse::retry(),
                                         .on_click = retry,
                                         .variant  = mat::ButtonVariant::FilledTonal,
                                     })
-                            .style(NodeStyleBuilder {}.horizontal(Alignment::Center).build());
-    return cx::Column { rstd::move(label), rstd::move(button) }
-        .align_x(Alignment::Stretch)
-        .padding(8)
-        .gap(4)
-        .hit_self(false);
+                            .align_x(Alignment::Center);
+    return cx::column({ .modifier = cx::Modifier {}.padding(8), .gap = 4, .hit_self = false },
+                      { rstd::move(label), rstd::move(button) })
+        .align_x(Alignment::Stretch);
 }
 
 struct SearchLayout {
@@ -537,26 +530,24 @@ auto live_results(SearchResultsArgs args) -> cx::Element {
                                   loading, error ? error->as_str() : ""_str, retry);
                           });
         });
-    auto list   = cx::lazy_column({ .state            = rstd::move(scroll),
-                                    .padding          = insets,
-                                    .content_padding  = content_padding,
-                                    .spacing          = mat::list_item_segment_gap(),
-                                    .estimated_extent = 72 },
-                                  rstd::move(content))
-                      .reference(viewport)
-                      .width(size.width)
-                      .height(size.height);
+    auto list = cx::lazy_column(
+        {
+            .state            = rstd::move(scroll),
+            .padding          = insets,
+            .content_padding  = content_padding,
+            .spacing          = mat::list_item_segment_gap(),
+            .estimated_extent = 72,
+            .modifier         = cx::Modifier {}.size(size),
+            .reference        = viewport,
+        },
+        rstd::move(content));
     auto layers = cx::elements({ page_scrollbar(rstd::move(list), viewport) });
     if (! has_status && page.submitted && ! count && ! page.has_more)
         layers.push(no_results(size).modifier(
             cx::Modifier {}.padding(content_padding).padding(Insets { .bottom = insets.bottom })));
-    return cx::stack(rstd::move(layers))
-        .style(NodeStyleBuilder {}
-                   .width(size.width)
-                   .height(size.height)
-                   .clip({ true, Rect { 0, 0, size.width, size.height } })
-                   .hit_self(false)
-                   .build());
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(size.width, size.height).clip(), .hit_self = false },
+        rstd::move(layers));
 }
 } // namespace
 
@@ -586,21 +577,21 @@ auto search_page(SearchPageArgs args) -> cx::Element {
     const auto body_height =
         viewport.height - 2 * padding - field_height - 2 * gap - category_height;
 
-    auto field =
-        mat::text_field(
-            {
-                .model = edit.clone(),
-                .label = (l10n::browse::messages().*categories[unsigned(category)].field_label)(),
-                .placeholder = category == SearchCategory::Artist
-                                   ? l10n::browse::search_artist_name()
-                                   : l10n::browse::title_or_artist(),
-                .on_submit =
-                    [category, submit](const TextEditState&) {
-                        submit(category);
-                    },
-                .input_action = TextInputAction::Search,
-            })
-            .style(NodeStyleBuilder {}.width(width).height(field_height).hit_self(false).build());
+    auto field    = mat::text_field({
+                                        .model       = edit.clone(),
+                                        .label       = (l10n::browse::messages().*
+                                                        categories[unsigned(category)].field_label)(),
+                                        .placeholder = category == SearchCategory::Artist
+                                                           ? l10n::browse::search_artist_name()
+                                                           : l10n::browse::title_or_artist(),
+                                        .on_submit =
+                                            [category, submit](const TextEditState&) {
+                                             submit(category);
+                                            },
+                                        .input_action = TextInputAction::Search,
+                                    })
+                        .modifier(cx::Modifier {}.size(width, field_height))
+                        .hit_self(false);
     auto children = cx::elements({ rstd::move(field) });
     if (body_height >= -gap) children.push(category_switch(category, submit, width));
     const auto needle = submitted.as_str()->trim_ascii();
@@ -613,12 +604,11 @@ auto search_page(SearchPageArgs args) -> cx::Element {
                                      scroll,
                                      focus));
 
-    return cx::column(rstd::move(children))
-        .width(viewport.width)
-        .height(viewport.height)
-        .padding(padding)
-        .gap(gap)
-        .hit_self(false);
+    return cx::column(
+        { .modifier = cx::Modifier {}.size(viewport.width, viewport.height).padding(padding),
+          .gap      = gap,
+          .hit_self = false },
+        rstd::move(children));
 }
 
 export struct [[pmacro::derive("rstd::Clone")]] LiveSearchPageArgs {
@@ -644,16 +634,16 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
     const auto [top, header, results, padding] = search_layout(size, context.margins);
     Vec<cx::Element> children;
     if (top > 0) children.push(cx::native(LayoutKind::Leaf).height(top).hit_test_visible(false));
-    children.push(
-        cx::Column { editable_search_bar(args.edit, args.category, args.submit, header.width),
-                     search_filters(args.category, args.submit, header.width) }
-            .style(NodeStyleBuilder {}
-                       .width(header.width)
-                       .height(header.height)
-                       .gap(header_gap)
-                       .transform({ .tx = padding.left })
-                       .hit_self(false)
-                       .build()));
+    children.push(cx::native(
+        LayoutKind::Column,
+        {
+            .style    = { .layout    = { .gap = header_gap },
+                          .transform = { .tx = padding.left },
+                          .hit_self  = false },
+            .modifier = cx::Modifier {}.size(header),
+        },
+        cx::elements({ editable_search_bar(args.edit, args.category, args.submit, header.width),
+                       search_filters(args.category, args.submit, header.width) })));
     if (results.height > 0) {
         children.push(cx::native(LayoutKind::Leaf).height(results_gap).hit_test_visible(false));
         children.push(live_results({ .page            = args.page,
@@ -668,6 +658,8 @@ auto live_search_page(LiveSearchPageArgs args) -> cx::Element {
                                      .actions         = rstd::move(args.actions),
                                      .focus           = rstd::move(args.focus) }));
     }
-    return cx::column(rstd::move(children)).width(size.width).height(size.height).hit_self(false);
+    return cx::column(
+        { .modifier = cx::Modifier {}.size(size.width, size.height), .hit_self = false },
+        rstd::move(children));
 }
 } // namespace qcm::vui_ui

@@ -311,8 +311,9 @@ auto nav_edge_back_decorator(const NavEdgeBack& adapter) -> cx::PageDecorator {
 auto nav_edge_back(const NavEdgeBack& adapter, Scalar width, bool mirrored, cx::Element content,
                    source_location source) -> cx::Element {
     cx::require(finite(width) && width >= 0, "invalid navigation edge gesture width"_str, source);
-    auto host = cx::stack({ rstd::move(content) }, source);
-    if (width == 0) return host;
-    return rstd::move(host).behavior(EdgeBehavior { adapter.registration_, width, mirrored });
+    auto modifier = cx::Modifier {};
+    if (width > 0)
+        modifier = modifier.then(EdgeBehavior { adapter.registration_, width, mirrored });
+    return cx::stack({ .modifier = rstd::move(modifier) }, { rstd::move(content) }, source);
 }
 } // namespace qcm::vui_ui

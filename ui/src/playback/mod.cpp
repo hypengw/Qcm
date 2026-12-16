@@ -76,17 +76,15 @@ auto ink(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Colo
          Alignment alignment = Alignment::Start, bool bold = false) -> Element {
     auto format              = theme.typography.get(role).format();
     format.character_spacing = 0;
-    format.max_lines         = 1;
-    format.overflow          = TextOverflow::Ellipsis;
     format.bold |= bold;
     if (alignment == Alignment::Center) format.alignment = TextAlignment::Center;
-    return with_semantics(text(value)
-                              .format(format)
-                              .color(color)
-                              .align_x(Alignment::Stretch)
-                              .align_y(Alignment::Center)
-                              .hit_self(false),
-                          { .role = SemanticsRole::Text, .label = String::make(value) });
+    return mat::text({ .value     = String::make(value),
+                       .color     = Some(Color(color)),
+                       .max_lines = Some(Index(1)),
+                       .overflow  = Some(TextOverflow::Ellipsis),
+                       .style     = Some(TextFormatValue(format)) })
+        .align_x(Alignment::Stretch)
+        .align_y(Alignment::Center);
 }
 
 auto draw_icon(ButtonIcon icon, Scalar size, Color color) -> Element {
@@ -94,7 +92,8 @@ auto draw_icon(ButtonIcon icon, Scalar size, Color color) -> Element {
     return text(icon.fallback)
         .format(TextFormat { .size = size * .8 })
         .color(color)
-        .layout({ .horizontal = Alignment::Center, .vertical = Alignment::Center })
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center)
         .hit_self(false);
 }
 
@@ -106,33 +105,22 @@ auto icon_slot(StableValue<ButtonIcon> icon) -> mat::ButtonSlot {
 }
 
 [[vui::compose]]
-auto icon_tooltip(Element button, String label, bool enabled) -> Element {
-    return mat::tooltip_box({
-        .anchor  = rstd::move(button),
-        .options = { .enabled = enabled },
-        .content =
-            [title = rstd::move(label)] {
-                return mat::plain_tooltip({ .label = title.clone() });
-            },
-    });
-}
-
-[[vui::compose]]
 auto icon_button(StableValue<ButtonIcon> icon, String label, bool enabled, mat::ClickAction click,
-                 bool filled = false, bool wide = false) -> Element {
+                 bool filled = false, bool wide = false, cx::Modifier modifier = {}) -> Element {
     const auto theme   = mat::current_theme();
     const auto variant = filled ? mat::IconButtonVariant::Filled : mat::IconButtonVariant::Standard;
     auto       style   = mat::icon_button_style(theme, variant);
     if (wide) style.minimum_width = wide_play_width;
-    auto button = mat::icon_button({
-        .label    = label.clone(),
+    return mat::icon_button({
+        .label    = rstd::move(label),
         .on_click = rstd::move(click),
         .enabled  = enabled,
         .variant  = variant,
         .style    = Some(style),
+        .modifier = rstd::move(modifier),
+        .tooltip  = mat::label_tooltip({ .enabled = enabled }),
         .content  = icon_slot(icon),
     });
-    return icon_tooltip(rstd::move(button), rstd::move(label), enabled);
 }
 
 [[vui::compose]]
@@ -216,10 +204,9 @@ auto play_button_progress(const PlaybackState& snapshot, const PlaybackPositionS
             return Ok(empty {});
         },
         timeline.refresh_keys());
-    return with_semantics(cx::Stack { rstd::move(ring) }
+    return with_semantics(cx::stack({ .hit_test_visible = false }, { rstd::move(ring) })
                               .align_x(Alignment::Center)
-                              .align_y(Alignment::Center)
-                              .hit_test_visible(false),
+                              .align_y(Alignment::Center),
                           { .exclude_subtree = true });
 }
 
@@ -244,8 +231,9 @@ auto play_button(const PlaybackState& snapshot, const PlaybackActions& actions,
                        : compact ? theme.colors.primary
                                  : theme.colors.on_primary;
 
-    return cx::Stack { rstd::move(button), play_button_progress(snapshot, position, Color(color)) }
-        .hit_self(false);
+    return cx::stack(
+        { .hit_self = false },
+        { rstd::move(button), play_button_progress(snapshot, position, Color(color)) });
 }
 
 [[vui::compose]]
@@ -254,17 +242,17 @@ auto shuffle_button(const PlaybackState& snapshot, const PlaybackActions& action
     const bool enabled = snapshot.connected && snapshot.can_change_order && actions.control;
     auto       label =
         snapshot.random_playback ? l10n::playback::random_playback() : l10n::playback::shuffle();
-    auto button = mat::icon_toggle_button({
-        .label   = label.clone(),
+    return mat::icon_toggle_button({
+        .label   = rstd::move(label),
         .checked = snapshot.shuffle,
         .on_change =
             [toggle = dispatch(actions, PlaybackControl::ToggleShuffle)](bool) {
                 toggle();
             },
         .enabled = enabled,
+        .tooltip = mat::label_tooltip({ .enabled = enabled }),
         .content = icon_slot(shuffle_icon.resolve(icons)),
     });
-    return icon_tooltip(rstd::move(button), rstd::move(label), enabled);
 }
 
 [[vui::compose]]
@@ -299,30 +287,33 @@ auto queue_button(const PlaybackActions& actions, const PlaybackIcons& icons) ->
 
 auto bar_control(Element content, Scalar width = target) -> Element {
     // Disabled controls are skipped by hit testing, but must still shield the expand target.
-    return cx::Stack { rstd::move(content) }.layout(
-        { .width = Some(width), .height = Some<Scalar>(target), .vertical = Alignment::Center });
+    return cx::stack({ .modifier = cx::Modifier {}.size(width, target) }, { rstd::move(content) })
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
 auto transport(const PlaybackState& snapshot, const PlaybackActions& actions,
-               const PlaybackIcons& icons, PlayButtonLayout layout) -> Element {
+               const PlaybackIcons& icons, PlayButtonLayout layout, cx::Modifier modifier = {})
+    -> Element {
     const bool wide = layout == PlayButtonLayout::Wide;
-    return cx::Row {
-        bar_control(shuffle_button(snapshot, actions, icons)),
-        bar_control(icon_button(previous_icon.resolve(icons),
-                                l10n::playback::previous(),
-                                snapshot.connected && snapshot.can_previous && actions.control,
-                                dispatch(actions, PlaybackControl::Previous))),
-        bar_control(play_button(snapshot, actions, icons, layout), wide ? wide_play_width : target),
-        bar_control(icon_button(next_icon.resolve(icons),
-                                l10n::playback::next(),
-                                snapshot.connected && snapshot.can_next && actions.control,
-                                dispatch(actions, PlaybackControl::Next))),
-        bar_control(mode_button(snapshot, actions, icons))
-    }
-        .gap(wide ? bar_transport_gap : control_gap)
-        .linear_layout({ .arrangement = MainAxisArrangement::Center })
-        .hit_self(false);
+    return cx::row(
+        { .modifier    = rstd::move(modifier),
+          .gap         = wide ? bar_transport_gap : control_gap,
+          .arrangement = MainAxisArrangement::Center,
+          .vertical    = Some(Alignment::Center),
+          .hit_self    = false },
+        { bar_control(shuffle_button(snapshot, actions, icons)),
+          bar_control(icon_button(previous_icon.resolve(icons),
+                                  l10n::playback::previous(),
+                                  snapshot.connected && snapshot.can_previous && actions.control,
+                                  dispatch(actions, PlaybackControl::Previous))),
+          bar_control(play_button(snapshot, actions, icons, layout),
+                      wide ? wide_play_width : target),
+          bar_control(icon_button(next_icon.resolve(icons),
+                                  l10n::playback::next(),
+                                  snapshot.connected && snapshot.can_next && actions.control,
+                                  dispatch(actions, PlaybackControl::Next))),
+          bar_control(mode_button(snapshot, actions, icons)) });
 }
 
 [[vui::compose]]
@@ -337,17 +328,14 @@ auto cover_view(const Rc<const PlaybackTrack>& track, const PlaybackIcons& icons
     if (track && ! track->cover)
         content = playback_cover_art(
             { MediaKind::Song, track->song_id }, edge, rstd::move(content), radius);
-    return cx::Stack { rstd::move(content) }.style(
-        NodeStyleBuilder {}
-            .width(edge)
-            .height(edge)
-            .radius(radius)
-            .clip({ true, { 0, 0, edge, edge }, radius })
-            .horizontal(Alignment::Center)
-            .vertical(Alignment::Center)
-            .hit_test_visible(false)
-            .background(theme.colors.surface_container_highest)
-            .build());
+    return cx::stack({ .modifier = cx::Modifier {}
+                                       .size(edge, edge)
+                                       .clip(radius)
+                                       .background(theme.colors.surface_container_highest, radius),
+                       .hit_test_visible = false },
+                     { rstd::move(content) })
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -380,17 +368,16 @@ auto seek_timestamp(rstd::uint64_t seconds, Scalar width, bool wavy, bool visibl
     const auto theme = mat::current_theme();
     const auto label =
         wavy ? time_label(seconds) : rstd::format("{:02}:{:02}", seconds / 60, seconds % 60);
-    return cx::Stack { ink(label.as_str(),
-                           theme,
-                           wavy ? mat::TypographyRole::LabelSmall : mat::TypographyRole::BodyMedium,
-                           wavy ? theme.colors.on_surface_variant : theme.colors.on_surface,
-                           Alignment::Center) }
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .opacity(visible ? 1 : 0)
-                   .vertical(Alignment::Center)
-                   .hit_self(false)
-                   .build());
+    auto stamp = ink(label.as_str(),
+                     theme,
+                     wavy ? mat::TypographyRole::LabelSmall : mat::TypographyRole::BodyMedium,
+                     wavy ? theme.colors.on_surface_variant : theme.colors.on_surface,
+                     Alignment::Center);
+    const NodeStyle style { .layout   = { .width    = Some(Scalar(width)),
+                                          .vertical = Alignment::Center },
+                            .opacity  = visible ? Scalar(1) : Scalar(0),
+                            .hit_self = false };
+    return cx::native(LayoutKind::Stack, { .style = style }, cx::elements({ rstd::move(stamp) }));
 }
 
 [[vui::compose]]
@@ -398,36 +385,6 @@ auto live_seek_timestamp(vui::state::Value<rstd::uint64_t> elapsed, Scalar width
                          bool visible) -> Element {
     const auto seconds = cx::read(elapsed);
     return seek_timestamp(wavy ? seconds : seconds % 3600, width, wavy, visible);
-}
-
-[[vui::compose]]
-auto observe_seek_drag(NodeRef reference, State<Option<SeekScrub>> scrub, mat::ValueAction seek)
-    -> void {
-    const auto submit = remember_action(seek);
-    effect({ reference },
-           [reference, scrub, submit](CommittedContext& context) -> ComposeResult<EffectLease> {
-               auto resolved = context.resolve(reference);
-               if (resolved.is_err()) return Err(resolved.unwrap_err());
-               auto& ui      = context.session().document();
-               auto  binding = Slider::on_drag_phase(
-                   ui, *resolved, [&ui, id = *resolved, scrub, submit](SliderDragPhase phase) {
-                       if (phase == SliderDragPhase::Started) {
-                           if (auto status = Slider::status(ui, id))
-                               (void)scrub.set(Some(SeekScrub { status->ratio }));
-                           return;
-                       }
-                       const auto current = vui::state::read(scrub.value());
-                       (void)scrub.set({});
-                       if (phase == SliderDragPhase::Finished && current && current->value() &&
-                           current->value()->changed)
-                           submit(current->value()->ratio);
-                   });
-               if (binding.is_err())
-                   return Err(ComposeError(ComposeStage::Effect, Some(binding.unwrap_err())));
-               return Ok(EffectLease([binding = binding.unwrap()]() mutable {
-                   binding.disconnect();
-               }));
-           });
 }
 
 struct SeekPositionUpdate {
@@ -456,12 +413,12 @@ struct SeekPositionUpdate {
 };
 
 struct SeekState {
-    NodeRef                reference;
-    mat::ValueAction       on_change;
-    SeekPositionUpdate     update;
-    Scalar                 ratio;
-    Option<PlaybackBuffer> buffer;
-    bool                   enabled, dragging, live;
+    mat::ValueAction               on_change;
+    cx::SliderInteractionCallbacks interaction;
+    SeekPositionUpdate             update;
+    Scalar                         ratio;
+    Option<PlaybackBuffer>         buffer;
+    bool                           enabled, dragging, live;
 };
 
 [[vui::compose]]
@@ -471,17 +428,14 @@ auto remember_seek_state(PlaybackTimeline timeline, const PlaybackPositionSource
     const auto draft = scrub.get();
     const auto sample =
         timeline.matching(source.has_live_value() && draft ? cx::read(source.live) : source.sample);
-    const auto       reference = node();
-    auto             send      = timeline.seek(actions);
-    const bool       enabled   = timeline.duration > 0 && timeline.entry.value && send;
+    auto             send    = timeline.seek(actions);
+    const bool       enabled = timeline.duration > 0 && timeline.entry.value && send;
     mat::ValueAction seek =
         [send = rstd::move(send), duration = timeline.duration, enabled](Scalar value) {
             if (enabled) (*send)(unit_value(value) * duration);
         };
-    observe_seek_drag(reference, scrub, seek);
 
     return {
-        .reference = reference,
         .on_change =
             [scrub, seek](Scalar value) {
                 if (auto current = vui::state::read(scrub.value()); current && current->value())
@@ -489,6 +443,21 @@ auto remember_seek_state(PlaybackTimeline timeline, const PlaybackPositionSource
                 else
                     seek(value);
             },
+        .interaction = {
+            .drag_phase =
+                [scrub, seek](SliderDragPhase phase) {
+                    if (phase == SliderDragPhase::Started) return;
+                    const auto current = vui::state::read(scrub.value());
+                    (void)scrub.set({});
+                    if (phase == SliderDragPhase::Finished && current && current->value() &&
+                        current->value()->changed)
+                        seek(current->value()->ratio);
+                },
+            .drag_started =
+                [scrub](Scalar ratio) {
+                    (void)scrub.set(Some(SeekScrub { ratio }));
+                },
+        },
         .update   = { timeline, cx::state(mat::ProgressValue {}), cx::state(rstd::uint64_t {}) },
         .ratio    = draft ? draft->ratio : timeline.ratio(sample.position),
         .buffer   = sample.buffer,
@@ -538,7 +507,7 @@ auto seek_track(const SeekState& seek, const mat::Theme& theme, bool wavy, bool 
         };
         auto visual = wavy ? mat::linear_wavy_progress_indicator(rstd::move(options))
                            : mat::linear_progress_indicator(rstd::move(options));
-        return with_semantics(cx::Stack { rstd::move(visual) }.hit_self(false),
+        return with_semantics(cx::stack({ .hit_self = false }, { rstd::move(visual) }),
                               { .exclude_subtree = true });
     };
 }
@@ -562,7 +531,7 @@ auto seek_slider_args(const SeekState& seek, const PlaybackPositionSource& sourc
         style.thumb_size = 0;
         style.gap        = 0;
         thumb            = [](const mat::SliderThumbScope&) {
-            return cx::Stack {};
+            return cx::stack({});
         };
     }
     return {
@@ -571,16 +540,20 @@ auto seek_slider_args(const SeekState& seek, const PlaybackPositionSource& sourc
         .on_change        = seek.on_change,
         .input            = { .keyboard_step = duration > 5 ? 5 / duration : 1 },
         .style            = Some(style),
-        .reference        = Some(NodeRef(seek.reference)),
         .variant          = variant,
         .label_visibility = mat::SliderLabelVisibility::Automatic,
         .format_value =
             [duration](Scalar value) {
                 return time_label(whole_seconds(unit_value(value) * duration));
             },
-        .enabled = seek.enabled,
-        .track   = seek_track(seek, theme, wavy, playing),
-        .thumb   = rstd::move(thumb),
+        .enabled     = seek.enabled,
+        .interaction = seek.interaction,
+        .track       = seek_track(seek, theme, wavy, playing),
+        .thumb       = rstd::move(thumb),
+        .modifier    = cx::Modifier {}.then(
+            cx::observe_node(seek.live ? source.live : vui::state::Value<PlaybackPosition> {},
+                             seek.update,
+                             seek.update.timeline.refresh_keys())),
     };
 }
 
@@ -596,28 +569,24 @@ auto seek_bar(const PlaybackState& snapshot, const PlaybackPositionSource& sourc
     const auto duration = timeline.duration;
     const auto layout   = seek_layout(width, wavy);
     auto       control  = mat::slider(seek_slider_args(seek, source, layout, snapshot.playing));
-    control = observe_node(rstd::move(control),
-                           seek.live ? source.live : vui::state::Value<PlaybackPosition> {},
-                           seek.update,
-                           timeline.refresh_keys());
-    auto slider =
-        (wavy ? bar_control(rstd::move(control), layout.slider_width)
-              : cx::Stack { rstd::move(control) }.width(layout.slider_width).hit_self(false))
-            .key(rstd::move(slider_key));
+    auto       slider  = (wavy ? bar_control(rstd::move(control), layout.slider_width)
+                               : cx::stack({ .modifier = cx::Modifier {}.width(layout.slider_width),
+                                             .hit_self = false },
+                                           { rstd::move(control) }))
+                             .key(rstd::move(slider_key));
     const auto current = whole_seconds(seek.ratio * duration);
     const auto total   = whole_seconds(duration);
     const bool visible = wavy || duration > 0;
-    return cx::Row {
-        seek.live
-            ? live_seek_timestamp(seek.update.elapsed.value(), layout.time_width, wavy, visible)
-            : seek_timestamp(wavy ? current : current % 3600, layout.time_width, wavy, visible),
-        rstd::move(slider),
-        seek_timestamp(wavy ? total : total % 3600, layout.time_width, wavy, visible)
-    }
-        .gap(layout.gap)
+    return cx::row(
+               { .gap = layout.gap, .hit_self = ! wavy },
+               { seek.live ? live_seek_timestamp(
+                                 seek.update.elapsed.value(), layout.time_width, wavy, visible)
+                           : seek_timestamp(
+                                 wavy ? current : current % 3600, layout.time_width, wavy, visible),
+                 rstd::move(slider),
+                 seek_timestamp(wavy ? total : total % 3600, layout.time_width, wavy, visible) })
         .align_x(Alignment::Center)
-        .align_y(Alignment::Center)
-        .hit_self(! wavy);
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -663,14 +632,13 @@ auto volume_control(const PlaybackState& snapshot, const PlaybackActions& action
                              } },
     });
     const auto level         = volume == 0 ? mute_icon : volume <= .5 ? quiet_icon : loud_icon;
-    auto icon = cx::Stack { draw_icon({ icons.*level.source, level.fallback }, icon_width, color) }
-                    .width(icon_width)
-                    .height(icon_width)
-                    .align_y(Alignment::Center)
-                    .hit_self(false);
-    return cx::Row { rstd::move(icon),
-                     cx::Stack { rstd::move(control) }.width(slider_width).hit_self(false) }
-        .gap(gap)
+    auto       icon =
+        cx::stack({ .modifier = cx::Modifier {}.size(icon_width, icon_width), .hit_self = false },
+                  { draw_icon({ icons.*level.source, level.fallback }, icon_width, color) });
+    auto slider = cx::stack({ .modifier = cx::Modifier {}.width(slider_width), .hit_self = false },
+                            { rstd::move(control) });
+    return cx::row({ .gap = gap, .vertical = Some(Alignment::Center) },
+                   { rstd::move(icon), rstd::move(slider) })
         .align_x(Alignment::Center)
         .align_y(Alignment::Center);
 }
@@ -703,9 +671,8 @@ auto bar_text_button(Element content, String label, mat::ClickAction click, cons
 auto bar_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
                Scalar width, Scalar height, String action_label,
                const OptionalAction<void()>& click) -> Element {
-    auto label = cx::Stack { ink(value, theme, role, color) }
-                     .layout({ .width = Some(width), .height = Some(height) })
-                     .hit_self(false);
+    auto label = cx::stack({ .modifier = cx::Modifier {}.size(width, height), .hit_self = false },
+                           { ink(value, theme, role, color) });
     if (! click) return label;
     return bar_text_button(with_semantics(rstd::move(label), { .exclude_subtree = true }),
                            rstd::move(action_label),
@@ -748,21 +715,21 @@ auto bar_metadata(const PlaybackState& snapshot, const PlaybackViewOptions& opti
                                                            snapshot.track->artist.as_str())
                                                      : String {},
                                   media.open_artists));
-        fields.push(
-            column(rstd::move(labels))
-                .layout(
-                    { .width = Some<Scalar>(text_width), .gap = 2, .vertical = Alignment::Center })
-                .hit_self(false));
+        fields.push(cx::column(
+            { .modifier = cx::Modifier {}.width(text_width), .gap = 2, .hit_self = false },
+            rstd::move(labels)));
     }
-    Vec<Element> metadata;
-    metadata.push(row(rstd::move(fields))
-                      .layout({ .gap = cover_gap, .vertical = Alignment::Center })
-                      .hit_self(false));
-    if (favorite)
-        metadata.push(bar_control(options.favorite->compose(vui::compose::Key { "favorite"_str })));
-    return row(rstd::move(metadata))
-        .layout({ .gap = favorite_gap, .vertical = Alignment::Center })
-        .hit_self(false);
+    auto fields_row =
+        cx::row({ .gap = cover_gap, .vertical = Some(Alignment::Center), .hit_self = false },
+                rstd::move(fields));
+    return cx::row({ .gap = favorite_gap, .vertical = Some(Alignment::Center), .hit_self = false },
+                   [&](cx::RowScope& metadata) {
+                       metadata.add(rstd::move(fields_row));
+                       if (favorite)
+                           metadata.add(
+                               bar_control(options.favorite->compose(cx::Key { "favorite"_str })));
+                   })
+        .align_y(Alignment::Center);
 }
 
 auto queue_move(const QueueRowList& entries, Index source, Index before) -> Option<MoveQueueEntry> {
@@ -1080,17 +1047,14 @@ auto queue_handle(QueueHandleInput input, PlaybackIcon source, ref<str> title) -
                              { .pointer_enabled = false,
                                .first_key       = vui::Key::Unknown,
                                .second_key      = vui::Key::Unknown })
-            .behavior(QueueHandle { rstd::move(input) })
-            .width(queue_handle_size)
-            .height(queue_handle_size)
-            .align_y(Alignment::Center);
-    return mat::tooltip_box({
-        .anchor = with_semantics(rstd::move(handle), rstd::move(semantics)),
-        .content =
-            [] {
-                return mat::plain_tooltip({ .label = l10n::playback::reorder_queue() });
-            },
-    });
+            .modifier(cx::Modifier {}
+                          .size(queue_handle_size, queue_handle_size)
+                          .then(QueueHandle { rstd::move(input) })
+                          .then(mat::tooltip_trigger([] {
+                              return mat::plain_tooltip(
+                                  { .label = l10n::playback::reorder_queue() });
+                          })));
+    return with_semantics(rstd::move(handle), rstd::move(semantics));
 }
 
 struct QueueRows {
@@ -1173,19 +1137,21 @@ auto queue_drop_target(const QueueList& queue) -> Option<QueueDropTarget> {
 
 [[vui::compose]]
 auto queue_displaced_row(Element row, const QueueList& queue, Index index) -> Element {
-    auto style =
-        NodeStyleBuilder {}.width(queue.rows.width).height(queue_row_height).hit_self(false);
+    NodeStyle style { .layout   = { .width  = Some(Scalar(queue.rows.width)),
+                                    .height = Some(Scalar(queue_row_height)) },
+                      .hit_self = false };
     if (const auto drop = queue_drop_target(queue)) {
         const auto source = drop->drag.source;
         if (index == source) {
-            style.visible(false).hit_test_visible(false);
+            style.visible          = false;
+            style.hit_test_visible = false;
         } else if (source < index && index < drop->before) {
-            style.transform({ .ty = -queue_row_height });
+            style.transform.ty = -queue_row_height;
         } else if (drop->before <= index && index < source) {
-            style.transform({ .ty = queue_row_height });
+            style.transform.ty = queue_row_height;
         }
     }
-    return cx::Stack { rstd::move(row) }.style(style.build());
+    return cx::native(LayoutKind::Stack, { .style = style }, cx::elements({ rstd::move(row) }));
 }
 
 constexpr Scalar queue_left_inset  = 16;
@@ -1221,20 +1187,19 @@ auto queue_track(const QueueRows& rows, Index index, const String& title,
                                   mat::TypographyRole::BodyMedium,
                                   theme.colors.on_surface.opacity(.6f),
                                   Alignment::Center);
-                return cx::Row { cx::Stack { rstd::move(marker) }
-                                     .width(marker_width)
-                                     .align_y(Alignment::Center)
-                                     .hit_test_visible(false),
-                                 cx::Stack { ink(scope.headline(),
+                return cx::row({ .gap              = gap,
+                                 .vertical         = Some(Alignment::Center),
+                                 .hit_test_visible = false },
+                               { cx::stack({ .modifier = cx::Modifier {}.width(marker_width),
+                                             .hit_test_visible = false },
+                                           { rstd::move(marker) }),
+                                 cx::stack({ .modifier         = cx::Modifier {}.width(title_width),
+                                             .hit_test_visible = false },
+                                           { ink(scope.headline(),
                                                  theme,
                                                  mat::TypographyRole::BodyMedium,
-                                                 theme.colors.on_surface) }
-                                     .width(title_width)
-                                     .align_y(Alignment::Center)
-                                     .hit_test_visible(false) }
-                    .min_height(target)
-                    .gap(gap)
-                    .hit_test_visible(false);
+                                                 theme.colors.on_surface) }) })
+                    .min_height(target);
             },
     });
 }
@@ -1242,24 +1207,21 @@ auto queue_track(const QueueRows& rows, Index index, const String& title,
 [[vui::compose]]
 auto queue_remove_button(QueueEntryId id, ref<str> title, PlaybackIcon source,
                          const cx::OptionalAction<void(QueueEntryId)>& remove_entry) -> Element {
-    auto remove = mat::icon_button({
+    return mat::icon_button({
         .label = l10n::playback::remove_track_from_queue(title),
         .on_click =
             [remove_entry, id] {
                 if (remove_entry) (*remove_entry)(id);
             },
-        .enabled = bool(remove_entry),
+        .enabled  = bool(remove_entry),
+        .modifier = mat::tooltip_trigger(
+            [] {
+                return mat::plain_tooltip({ .label = l10n::playback::remove_from_queue() });
+            },
+            { .enabled = bool(remove_entry) }),
         .content =
             [source](const mat::ButtonContentScope& s) {
                 return draw_icon({ source, remove_icon.fallback }, s.icon_size, s.color);
-            },
-    });
-    return mat::tooltip_box({
-        .anchor  = rstd::move(remove),
-        .options = { .enabled = bool(remove_entry) },
-        .content =
-            [] {
-                return mat::plain_tooltip({ .label = l10n::playback::remove_from_queue() });
             },
     });
 }
@@ -1279,30 +1241,23 @@ auto queue_row(const QueueRows& rows, Index index, const QueueRowActions& action
                                            24,
                                            mat::current_theme().colors.on_surface);
     auto remove = queue_remove_button(id, title.as_str(), rows.remove_icon, actions.remove);
-    return cx::Stack { cx::Stack { rstd::move(item) }
-                           .align_x(Alignment::Stretch)
-                           .align_y(Alignment::Stretch)
-                           .hit_self(false),
-                       cx::Stack { rstd::move(handle) }.style(
-                           NodeStyleBuilder {}
-                               .width(queue_handle_size)
-                               .height(queue_handle_size)
-                               .vertical(Alignment::Center)
-                               .transform(Transform { .tx = queue_left_inset })
-                               .hit_self(false)
-                               .build()),
-                       cx::Stack { rstd::move(remove) }.style(
-                           NodeStyleBuilder {}
-                               .width(target)
-                               .height(target)
-                               .horizontal(Alignment::End)
-                               .vertical(Alignment::Center)
-                               .transform(Transform { .tx = -queue_right_inset })
-                               .hit_self(false)
-                               .build()) }
-        .width(rows.width)
-        .height(queue_row_height)
-        .hit_self(false);
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(rows.width, queue_row_height), .hit_self = false },
+        [&](cx::StackScope& frame) {
+            frame.add(cx::stack({ .modifier = frame.align(Alignment::Stretch, Alignment::Stretch),
+                                  .hit_self = false },
+                                { rstd::move(item) }));
+            frame.add(cx::stack({ .modifier = frame.align(Alignment::Start, Alignment::Center)
+                                                  .padding(Insets { .left = queue_left_inset })
+                                                  .size(queue_handle_size, queue_handle_size),
+                                  .hit_self = false },
+                                { rstd::move(handle) }));
+            frame.add(cx::stack({ .modifier = frame.align(Alignment::End, Alignment::Center)
+                                                  .padding(Insets { .right = queue_right_inset })
+                                                  .size(target, target),
+                                  .hit_self = false },
+                                { rstd::move(remove) }));
+        });
 }
 
 [[vui::compose]]
@@ -1312,17 +1267,16 @@ auto queue_drag_preview(const QueueList& queue) -> Element {
     const auto  theme = mat::current_theme();
     const auto& drag  = drop->drag;
     auto        row   = queue_row(queue.rows, drag.source, {});
-    return with_semantics(cx::Stack { rstd::move(row) }.style(
-                              NodeStyleBuilder {}
-                                  .width(queue.rows.width)
-                                  .height(queue_row_height)
-                                  .background(theme.colors.surface_container_highest)
-                                  .radius(8)
-                                  .transform({ .ty = drag.point.y - drag.grab_offset })
-                                  .enabled(false)
-                                  .hit_test_visible(false)
-                                  .build()),
-                          { .exclude_subtree = true });
+    NodeStyle   style { .layout           = { .width  = Some(Scalar(queue.rows.width)),
+                                              .height = Some(Scalar(queue_row_height)) },
+                        .background       = theme.colors.surface_container_highest,
+                        .radius           = 8,
+                        .transform        = { .ty = drag.point.y - drag.grab_offset },
+                        .hit_test_visible = false,
+                        .enabled          = false };
+    return with_semantics(
+        cx::native(LayoutKind::Stack, { .style = style }, cx::elements({ rstd::move(row) })),
+        { .exclude_subtree = true });
 }
 
 [[vui::compose]]
@@ -1448,11 +1402,11 @@ auto play_bar_auxiliary(const PlaybackState& snapshot, const PlaybackPositionSou
     if (layout.show_more)
         auxiliary.push(bar_control(media.more->compose(vui::compose::Key { "more"_str }))
                            .key(vui::compose::Key { "bar-more"_str }));
-    return row(rstd::move(auxiliary))
-        .layout({ .width    = Some<Scalar>(layout.auxiliary_width),
-                  .height   = Some<Scalar>(target),
-                  .vertical = Alignment::Center })
-        .hit_self(false)
+    return cx::row({ .modifier = cx::Modifier {}.size(layout.auxiliary_width, target),
+                     .vertical = Some(Alignment::Center),
+                     .hit_self = false },
+                   rstd::move(auxiliary))
+        .align_y(Alignment::Center)
         .key(vui::compose::Key { "bar-auxiliary"_str });
 }
 } // namespace
@@ -1476,14 +1430,20 @@ auto mini_play_bar(PlaybackState snapshot, PlaybackPositionSource position, Play
                           .key(vui::compose::Key { "bar-metadata"_str }));
     if (layout.wide)
         sections.push(
-            cx::Column { transport(snapshot, actions, options.icons, PlayButtonLayout::Wide)
-                             .height(bar_transport_height)
-                             .align_x(Alignment::Stretch),
-                         seek_bar(snapshot, position, actions, layout.transport_width, true) }
-                .layout({ .width    = Some<Scalar>(layout.transport_width),
-                          .height   = Some(bar_transport_height + target),
-                          .vertical = Alignment::End })
-                .hit_self(false)
+            cx::column(
+                { .modifier =
+                      cx::Modifier {}.size(layout.transport_width, bar_transport_height + target),
+                  .hit_self = false },
+                [&](cx::ColumnScope& column) {
+                    column.add(
+                        transport(snapshot,
+                                  actions,
+                                  options.icons,
+                                  PlayButtonLayout::Wide,
+                                  column.align(Alignment::Stretch).height(bar_transport_height)));
+                    column.add(seek_bar(snapshot, position, actions, layout.transport_width, true));
+                })
+                .align_y(Alignment::End)
                 .key(vui::compose::Key { "bar-transport"_str }));
     sections.push(play_bar_auxiliary(snapshot, position, actions, options, media, layout));
 
@@ -1502,19 +1462,17 @@ auto mini_play_bar(PlaybackState snapshot, PlaybackPositionSource position, Play
                                              { .hover = Some(CursorShape::PointingHand) })
                         .key(cx::Key { "bar-expand"_str }));
     }
-    layers.push(row(rstd::move(sections))
-                    .style(NodeStyleBuilder {}
-                               .width(layout.inner_width)
-                               .height(layout.size.height)
-                               .gap(layout.gap)
-                               .transform({ .tx = PlayBarLayout::leading_inset })
-                               .hit_self(false)
-                               .build())
+    layers.push(cx::row({ .modifier = cx::Modifier {}
+                                          .padding(Insets { .left = PlayBarLayout::leading_inset })
+                                          .size(layout.inner_width, layout.size.height),
+                          .gap      = layout.gap,
+                          .hit_self = false },
+                        rstd::move(sections))
                     .key(vui::compose::Key { "bar-sections"_str }));
-    auto bar_style =
-        NodeStyleBuilder {}.width(layout.size.width).height(layout.size.height).radius(8);
-    if (! options.transparent_background) bar_style.background(theme.colors.surface_container);
-    return stack(rstd::move(layers)).style(bar_style.build());
+    auto bar = cx::Modifier {}.size(layout.size);
+    if (! options.transparent_background)
+        bar = rstd::move(bar).background(theme.colors.surface_container, 8);
+    return cx::stack({ .modifier = rstd::move(bar) }, rstd::move(layers));
 }
 
 auto mini_play_bar(PlaybackSnapshot snapshot, PlaybackActions actions, PlaybackViewOptions options,
@@ -1578,32 +1536,33 @@ auto playing_layout(const PlaybackState& snapshot, const PlaybackViewOptions& op
 [[vui::compose]]
 auto playing_header(const PlayingLayout& layout, const PlaybackActions& actions,
                     const PlaybackViewOptions& options) -> Element {
-    Vec<Element> header;
-    header.push(icon_button(collapse_icon.resolve(options.icons),
-                            layout.lyrics_only ? l10n::playback::back_to_playback()
-                                               : l10n::playback::collapse_now_playing(),
-                            actions.control.is_some(),
-                            dispatch(actions,
-                                     layout.lyrics_only ? PlaybackControl::HideLyrics
-                                                        : PlaybackControl::Collapse))
-                    .align_y(Alignment::End));
-    if (! layout.wide && ! layout.lyrics_only && options.show_lyrics) {
-        mat::OptionalButtonSlot leading;
-        if (options.lyrics_icon) leading = mat::button_icon_slot(options.lyrics_icon());
-        header.push(mat::button({
-                                    .label    = l10n::playback::lyrics(),
-                                    .on_click = dispatch(actions, PlaybackControl::ShowLyrics),
-                                    .enabled  = actions.control.is_some(),
-                                    .variant  = mat::ButtonVariant::Text,
-                                    .leading  = rstd::move(leading),
-                                })
-                        .align_x(Alignment::End)
-                        .align_y(Alignment::End));
-    }
-
-    return stack(rstd::move(header))
-        .width(layout.header.width)
-        .height(layout.header.height)
+    return cx::stack({ .modifier = cx::Modifier {}.size(layout.header) },
+                     [&](cx::StackScope& header) {
+                         header.add(icon_button(
+                             collapse_icon.resolve(options.icons),
+                             layout.lyrics_only ? l10n::playback::back_to_playback()
+                                                : l10n::playback::collapse_now_playing(),
+                             actions.control.is_some(),
+                             dispatch(actions,
+                                      layout.lyrics_only ? PlaybackControl::HideLyrics
+                                                         : PlaybackControl::Collapse),
+                             false,
+                             false,
+                             header.align(Alignment::Start, Alignment::End)));
+                         if (! layout.wide && ! layout.lyrics_only && options.show_lyrics) {
+                             mat::OptionalButtonSlot leading;
+                             if (options.lyrics_icon)
+                                 leading = mat::button_icon_slot(options.lyrics_icon());
+                             header.add(mat::button({
+                                 .label    = l10n::playback::lyrics(),
+                                 .on_click = dispatch(actions, PlaybackControl::ShowLyrics),
+                                 .enabled  = actions.control.is_some(),
+                                 .variant  = mat::ButtonVariant::Text,
+                                 .modifier = header.align(Alignment::End, Alignment::End),
+                                 .leading  = rstd::move(leading),
+                             }));
+                         }
+                     })
         .align_x(Alignment::Center);
 }
 
@@ -1618,15 +1577,15 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
     if (layout.cover_edge > 0)
         detail.push(cover_view(snapshot.track, options.icons, theme, layout.cover_edge, 16));
     const auto title = track_title(snapshot.track);
-    detail.push(cx::Stack { ink(title.as_str(),
-                                theme,
-                                mat::TypographyRole::TitleLarge,
-                                theme.colors.on_surface,
-                                Alignment::Center,
-                                true) }
-                    .width(layout.content_width)
-                    .height(layout.title_height)
-                    .hit_self(false));
+    detail.push(
+        cx::stack({ .modifier = cx::Modifier {}.size(layout.content_width, layout.title_height),
+                    .hit_self = false },
+                  { ink(title.as_str(),
+                        theme,
+                        mat::TypographyRole::TitleLarge,
+                        theme.colors.on_surface,
+                        Alignment::Center,
+                        true) }));
     for (const auto label : { album, artist })
         if (! label.is_empty())
             detail.push(ink(label,
@@ -1638,11 +1597,10 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
                     .align_x(Alignment::Center));
     if (layout.content_width > 0) {
         const auto seek_width = min(layout.content_width, playback_detail::seek_row_width);
-        detail.push(cx::Stack { seek_bar(snapshot, position, actions, seek_width) }
-                        .width(seek_width)
-                        .height(target)
-                        .align_x(Alignment::Center)
-                        .hit_self(false));
+        detail.push(
+            cx::stack({ .modifier = cx::Modifier {}.size(seek_width, target), .hit_self = false },
+                      { seek_bar(snapshot, position, actions, seek_width) })
+                .align_x(Alignment::Center));
     }
     Vec<Element> detail_actions;
     if (options.favorite)
@@ -1653,11 +1611,15 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
             options.detail_actions->compose(vui::compose::Key { "track-actions"_str }));
 
     detail.push(
-        cx::Stack { row(rstd::move(detail_actions)).align_x(Alignment::End).gap(control_gap) }
-            .width(min(control_width, layout.content_width))
-            .height(target)
-            .align_x(Alignment::Center)
-            .hit_self(false));
+        cx::stack(
+            { .modifier = cx::Modifier {}.size(min(control_width, layout.content_width), target),
+              .hit_self = false },
+            [&](cx::StackScope& frame) {
+                frame.add(cx::row({ .modifier = frame.align(Alignment::End, Alignment::Start),
+                                    .gap      = control_gap },
+                                  rstd::move(detail_actions)));
+            })
+            .align_x(Alignment::Center));
     Vec<Element> body;
     if (options.show_lyrics && ! layout.wide && ! layout.lyrics_only && actions.control) {
         // Secondary pointer target; the visible Lyrics button owns keyboard and semantics.
@@ -1670,27 +1632,27 @@ auto playing_controls(const PlayingLayout& layout, const PlaybackState& snapshot
                                  { .exclude_subtree = true })
                       .key(vui::compose::Key { "lyrics-tap-target"_str }));
     }
-    body.push(column(rstd::move(detail))
-                  .width(layout.content_width)
-                  .gap(layout.spacing)
+    body.push(cx::column({ .modifier = cx::Modifier {}.width(layout.content_width),
+                           .gap      = layout.spacing,
+                           .hit_self = false },
+                         rstd::move(detail))
                   .align_x(Alignment::Center)
                   .align_y(Alignment::Center)
-                  .hit_self(false)
                   .key(vui::compose::Key { "playback-controls"_str }));
-    auto playback_body = stack(rstd::move(body))
-                             .width(layout.pane.width)
-                             .min_height(layout.pane.height)
-                             .padding(layout.pane_padding);
+    auto playback_body =
+        cx::native(LayoutKind::Stack,
+                   { .style = { .layout = { .width      = Some(Scalar(layout.pane.width)),
+                                            .padding    = layout.pane_padding,
+                                            .min_height = layout.pane.height } } },
+                   rstd::move(body));
     // A scroll view without overflow still competes with the player's dismiss drag.
     if (layout.scroll)
         playback_body = scroll_view(rstd::move(playback_body), { .motion = { .enabled = true } });
-    return cx::Stack { rstd::move(playback_body) }.style(NodeStyleBuilder {}
-                                                             .width(layout.pane.width)
-                                                             .height(layout.pane.height)
-                                                             .horizontal(Alignment::Start)
-                                                             .visible(! layout.lyrics_only)
-                                                             .hit_test_visible(! layout.lyrics_only)
-                                                             .build());
+    return cx::native(
+        LayoutKind::Stack,
+        { .style    = { .visible = ! layout.lyrics_only, .hit_test_visible = ! layout.lyrics_only },
+          .modifier = cx::Modifier {}.size(layout.pane) },
+        cx::elements({ rstd::move(playback_body) }));
 }
 
 } // namespace
@@ -1710,14 +1672,13 @@ auto now_playing_page(PlaybackState snapshot, PlaybackPositionSource position,
                         layout.wide || layout.lyrics_only,
                         snapshot.track ? rstd::move(options.lyrics_feedback) : LyricsFeedback {})
             .align_x(Alignment::End);
-    auto page = cx::Column { rstd::move(header),
-                             cx::Stack { rstd::move(controls), rstd::move(lyrics) }
-                                 .width(layout.page.width)
-                                 .height(layout.pane.height) }
-                    .width(layout.page.width)
-                    .height(layout.page.height);
+    auto page = cx::Modifier {}.size(layout.page);
     if (! options.transparent_background) page = rstd::move(page).background(theme.colors.surface);
-    return page;
+    return cx::column(
+        { .modifier = rstd::move(page) },
+        { rstd::move(header),
+          cx::stack({ .modifier = cx::Modifier {}.size(layout.page.width, layout.pane.height) },
+                    { rstd::move(controls), rstd::move(lyrics) }) });
 }
 
 auto now_playing_page(PlaybackSnapshot snapshot, PlaybackActions actions,
@@ -1742,7 +1703,7 @@ auto play_queue_actions(const QueueSnapshot& snapshot, const PlaybackActions& ac
                            snapshot.connected && snapshot.can_remove && actions.control &&
                                snapshot.entries && ! snapshot.entries->is_empty(),
                            dispatch(actions, PlaybackControl::ClearQueue)));
-    return row(rstd::move(items)).gap(0);
+    return cx::row({}, rstd::move(items));
 }
 
 auto queue_content_height(const QueueSnapshot& snapshot) -> Scalar {
@@ -1771,25 +1732,20 @@ auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOption
                       theme.colors.on_surface_variant,
                       Alignment::Center)
                       .key(vui::compose::Key { "queue-status"_str })
-                      .width(width)
-                      .height(status_height));
-    const auto list_height = max(Scalar(0), viewport_height - status_height);
-    const auto viewport    = vui::compose::node();
-    auto       list        = lazy_column({ .state            = queue.scroll,
-                                           .padding          = { 0, inset, 0, inset },
-                                           .estimated_extent = queue_row_height },
-                                         remember_queue_items(queue))
-                                 .key(cx::Key { "queue-viewport"_str })
-                                 .reference(viewport)
-                                 .width(width)
-                                 .height(list_height);
-    auto area = cx::Stack { page_scrollbar(rstd::move(list), viewport), queue_drag_preview(queue) }
-                    .key(vui::compose::Key { "queue-list"_str })
-                    .style(NodeStyleBuilder {}
-                               .width(width)
-                               .height(list_height)
-                               .clip({ true, { 0, 0, width, list_height }, 0 })
-                               .build());
+                      .modifier(cx::Modifier {}.size(width, status_height)));
+    const auto list_height   = max(Scalar(0), viewport_height - status_height);
+    const auto viewport      = vui::compose::node();
+    auto       list          = lazy_column({ .state            = queue.scroll,
+                                             .padding          = { 0, inset, 0, inset },
+                                             .estimated_extent = queue_row_height,
+                                             .reference        = viewport },
+                                           remember_queue_items(queue))
+                                   .key(cx::Key { "queue-viewport"_str });
+    auto       viewport_size = cx::Modifier {}.size(width, list_height);
+    auto       area = cx::stack({ .modifier = viewport_size.clip() },
+                                { page_scrollbar(rstd::move(list), viewport, viewport_size),
+                                  queue_drag_preview(queue) })
+                          .key(vui::compose::Key { "queue-list"_str });
     // The ScrollView starts its own pan when it gains capture. Capture on its wrapper instead.
     if (queue.actions.move)
         area = focusable(rstd::move(area))
@@ -1800,6 +1756,6 @@ auto play_queue(QueueSnapshot snapshot, PlaybackActions actions, QueueViewOption
                                          queue.preview,
                                          *queue.actions.move });
     body.push(rstd::move(area));
-    return column(rstd::move(body)).width(width).height(height);
+    return cx::column({ .modifier = cx::Modifier {}.size(width, height) }, rstd::move(body));
 }
 } // namespace qcm::vui_ui

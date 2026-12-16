@@ -133,12 +133,14 @@ auto settings_detail(Rc<const SettingsPanelPage> model, vui::Size card, bool fit
     using namespace vui;
     auto header = detail_header(model, rstd::move(back), show_back, locked);
     auto body   = model->content.compose(cx::Key { "settings-page-body"_str }, card);
-    auto style  = NodeStyleBuilder {}.width(card.width);
-    if (! fit_height) style.min_height(card.height);
-    return cx::Column { rstd::move(header),
-                        cx::Column { rstd::move(body) }.width(card.width).padding(settings_inset) }
-        .style(style.build())
-        .modifier(detail_surface(mat::current_theme()));
+    auto detail = cx::column(
+        { .modifier =
+              cx::Modifier {}.width(card.width).then(detail_surface(mat::current_theme())) },
+        { rstd::move(header),
+          cx::column({ .modifier = cx::Modifier {}.width(card.width).padding(settings_inset) },
+                     { rstd::move(body) }) });
+    if (! fit_height) return rstd::move(detail).min_height(card.height);
+    return detail;
 }
 
 [[vui::compose]]
@@ -241,13 +243,13 @@ auto settings_panel(SettingsPanelArgs args) -> cx::Element {
             .expanded = wide,
             .placeholder =
                 [] {
-                    return cx::stack({})
+                    return cx::stack({ .modifier = cx::Modifier {}
+                                                       .padding(split_detail_padding)
+                                                       .then(detail_surface(mat::current_theme())),
+                                       .hit_self = false },
+                                     {})
                         .align_x(Alignment::Stretch)
-                        .align_y(Alignment::Stretch)
-                        .hit_self(false)
-                        .modifier(cx::Modifier {}
-                                      .padding(split_detail_padding)
-                                      .then(detail_surface(mat::current_theme())));
+                        .align_y(Alignment::Stretch);
                 },
             .resizable = false,
         }),

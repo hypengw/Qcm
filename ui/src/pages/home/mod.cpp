@@ -32,17 +32,19 @@ constexpr Scalar heading_gap    = 8;
 constexpr Scalar caption_height = 100;
 constexpr Scalar card_gap       = 12;
 
-auto media_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color)
+[[vui::compose]]
+auto media_label(ref<str> value, mat::TypographyRole role, Color color, cx::Modifier modifier = {})
     -> cx::Element {
-    auto format              = theme.typography.get(role).format();
+    const auto theme         = mat::current_theme();
+    auto       format        = theme.typography.get(role).format();
     format.character_spacing = 0;
-    format.max_lines         = 1;
-    format.overflow          = TextOverflow::Ellipsis;
-    return cx::text(value)
-        .format(format)
-        .color(color)
-        .align_x(Alignment::Stretch)
-        .hit_test_visible(false);
+    return mat::text({ .value     = String::make(value),
+                       .color     = Some(color),
+                       .modifier  = rstd::move(modifier),
+                       .max_lines = Some(Index(1)),
+                       .overflow  = Some(TextOverflow::Ellipsis),
+                       .style     = Some(TextFormatValue(format)) })
+        .align_x(Alignment::Stretch);
 }
 
 auto cover_placeholder(MediaKind kind, Scalar side, const mat::Theme& theme) -> cx::Element {
@@ -52,17 +54,12 @@ auto cover_placeholder(MediaKind kind, Scalar side, const mat::Theme& theme) -> 
     auto mark =
         mat::symbol(icon, rstd::cmp::min(side / 4, Scalar(40)), theme.colors.on_surface_variant)
             .unwrap();
-    return cx::Stack {
-        rstd::move(mark).style(
-            NodeStyleBuilder {}.horizontal(Alignment::Center).vertical(Alignment::Center).build())
-    }
-        .style(NodeStyleBuilder {}
-                   .width(side)
-                   .height(side)
-                   .radius(cover_radius)
-                   .background(theme.colors.surface_container_highest)
-                   .hit_test_visible(false)
-                   .build());
+    return cx::stack(
+        { .modifier         = cx::Modifier {}
+                                  .size(side, side)
+                                  .background(theme.colors.surface_container_highest, cover_radius),
+          .hit_test_visible = false },
+        { rstd::move(mark).align_x(Alignment::Center).align_y(Alignment::Center) });
 }
 
 auto media_click(const MediaActivation& target, ActivateMedia activate) -> mat::ClickAction {
@@ -77,21 +74,18 @@ auto home_card(BrowseRows rows, Index index, unsigned section, Scalar side, Acti
     const auto&           entry = (*rows.get())[usize(index)];
     const MediaActivation origin { .key = entry.key, .section = section };
     const auto            theme = mat::current_theme();
-    auto                  title = cx::with_semantics(
-        media_label(
-            entry.title.as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
-        { .role = SemanticsRole::Text, .label = String::make(entry.title.as_str()) });
-    const auto subtitle         = browse_subtitle(entry);
-    auto       caption          = cx::Column { rstd::move(title),
-                                               media_label(subtitle.as_str(),
-                                                           theme,
-                                                           mat::TypographyRole::BodySmall,
-                                                           theme.colors.on_surface_variant) }
-                                      .align_x(Alignment::Stretch)
-                                      .height(caption_height)
-                                      .padding(12)
-                                      .gap(4)
-                                      .hit_self(false);
+    auto                  title =
+        media_label(entry.title.as_str(), mat::TypographyRole::BodyMedium, theme.colors.on_surface);
+    const auto subtitle = browse_subtitle(entry);
+    auto caption = cx::column({ .modifier = cx::Modifier {}.height(caption_height).padding(12),
+                                .gap      = 4,
+                                .hit_self = false },
+                              { rstd::move(title),
+                                media_label(subtitle.as_str(),
+                                            mat::TypographyRole::BodySmall,
+                                            theme.colors.on_surface_variant,
+                                            cx::Modifier {}.then(cx::clear_and_set_semantics())) })
+                       .align_x(Alignment::Stretch);
     const auto target           = cx::node();
     auto       appearance       = mat::card_style(theme);
     appearance.shape            = mat::ShapeSpec::rounded(cover_radius);
@@ -105,11 +99,10 @@ auto home_card(BrowseRows rows, Index index, unsigned section, Scalar side, Acti
                     [key = entry.key, side, theme, target, caption = rstd::move(caption)] {
                         auto artwork =
                             cover_art(key, side, cover_placeholder(key.kind, side, theme), 0);
-                        return cx::Column { card_hover_artwork(
-                                                rstd::move(artwork), target, side, cover_radius),
-                                            caption }
-                            .width(side)
-                            .hit_self(false);
+                        return cx::column(
+                            { .modifier = cx::Modifier {}.width(side), .hit_self = false },
+                            { card_hover_artwork(rstd::move(artwork), target, side, cover_radius),
+                              caption });
                     },
             })
             .reference(target);
@@ -168,26 +161,21 @@ auto shelf_arrow(bool forward, bool enabled, cx::LazyState scroll, Index count) 
 [[vui::compose]]
 auto shelf_heading(const String& title, Scalar inner, cx::LazyState scroll, Index count,
                    bool arrows, Scalar offset = 0) -> cx::Element {
-    const auto       theme = mat::current_theme();
-    Vec<cx::Element> labels;
-    labels.push(
-        media_label(
-            title.as_str(), theme, mat::TypographyRole::HeadlineMedium, theme.colors.on_surface)
-            .weight(1));
-    if (arrows) {
-        const auto availability =
-            cx::read(cx::require(scroll.scroll_availability_value(), cx::state_error));
-        labels.push(shelf_arrow(false, availability.can_scroll_backward, scroll, count));
-        labels.push(shelf_arrow(true, availability.can_scroll_forward, scroll, count));
-    }
-    return cx::Row { rstd::move(labels) }
-        .style(NodeStyleBuilder {}
-                   .width(inner)
-                   .height(heading_height)
-                   .transform({ .tx = offset })
-                   .hit_self(false)
-                   .build())
-        .linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
+    const auto theme    = mat::current_theme();
+    auto       modifier = cx::Modifier {}.size(inner, heading_height);
+    if (offset > 0) modifier = cx::Modifier {}.padding(Insets { .left = offset }).then(modifier);
+    return cx::row({ .modifier = modifier, .vertical = Some(Alignment::Center), .hit_self = false },
+                   [&](cx::RowScope& row) {
+                       row.add(media_label(title.as_str(),
+                                           mat::TypographyRole::HeadlineMedium,
+                                           theme.colors.on_surface,
+                                           row.weight(1).then(cx::clear_and_set_semantics())));
+                       if (! arrows) return;
+                       const auto availability = cx::read(
+                           cx::require(scroll.scroll_availability_value(), cx::state_error));
+                       row.add(shelf_arrow(false, availability.can_scroll_backward, scroll, count));
+                       row.add(shelf_arrow(true, availability.can_scroll_forward, scroll, count));
+                   });
 }
 
 [[vui::compose]]
@@ -212,18 +200,20 @@ auto home_shelf(HomeData home, usize shelf_index, Scalar width, Scalar side, cx:
                            return home_card(rows, index, section, side, open, focus);
                        });
         });
-    auto row = cx::lazy_row({ .state            = scroll,
-                              .padding          = { 4, 0, 12, 0 },
-                              .spacing          = card_gap,
-                              .estimated_extent = side },
-                            rstd::move(content))
-                   .width(width)
-                   .height(side + caption_height);
-    return cx::with_semantics(cx::Column { rstd::move(heading), rstd::move(row) }
-                                  .width(width)
-                                  .gap(heading_gap)
-                                  .hit_self(false),
-                              { .label = rstd::move(title) });
+    auto row = cx::lazy_row(
+        {
+            .state            = scroll,
+            .padding          = { 4, 0, 12, 0 },
+            .spacing          = card_gap,
+            .estimated_extent = side,
+            .modifier         = cx::Modifier {}.size(width, side + caption_height),
+        },
+        rstd::move(content));
+    return cx::with_semantics(
+        cx::column(
+            { .modifier = cx::Modifier {}.width(width), .gap = heading_gap, .hit_self = false },
+            { rstd::move(heading), rstd::move(row) }),
+        { .label = rstd::move(title) });
 }
 
 auto home_scroll_padding(Insets margins) -> Insets {
@@ -292,14 +282,10 @@ auto home_page(HomePageArgs args) -> cx::Element {
                 list.item([] {
                     const auto theme   = mat::current_theme();
                     const auto message = l10n::browse::no_home_media();
-                    return cx::with_semantics(
-                        cx::Stack { media_label(message.as_str(),
-                                                theme,
-                                                mat::TypographyRole::BodyMedium,
-                                                theme.colors.on_surface_variant) }
-                            .padding(16)
-                            .hit_self(false),
-                        { .role = SemanticsRole::Text, .label = message.clone() });
+                    return cx::stack({ .modifier = cx::Modifier {}.padding(16), .hit_self = false },
+                                     { media_label(message.as_str(),
+                                                   mat::TypographyRole::BodyMedium,
+                                                   theme.colors.on_surface_variant) });
                 });
             }
             list.item({ .key = Some(cx::Key { "home-radio"_str }) },
@@ -308,14 +294,15 @@ auto home_page(HomePageArgs args) -> cx::Element {
                       });
         });
     return cx::lazy_column(
-               { .state            = scroll,
-                 .padding          = home_scroll_padding(page.margins),
-                 .content_padding  = page.content_padding,
-                 .spacing          = 0,
-                 .estimated_extent = heading_height + heading_gap + side + caption_height },
-               rstd::move(content))
-        .width(width)
-        .height(viewport.height);
+        {
+            .state            = scroll,
+            .padding          = home_scroll_padding(page.margins),
+            .content_padding  = page.content_padding,
+            .spacing          = 0,
+            .estimated_extent = heading_height + heading_gap + side + caption_height,
+            .modifier         = cx::Modifier {}.size(width, viewport.height),
+        },
+        rstd::move(content));
 }
 
 namespace
@@ -454,38 +441,29 @@ auto card_placeholder(const LiveHomeCard& entry, Scalar side, const mat::Theme& 
     if (! entry.radio_artwork) return cover_placeholder(entry.placeholder_kind, side, theme);
     const auto extent = rstd::cmp::min(48.0, side / 2);
     auto icon = mat::symbol(icons::shuffle(), extent, theme.colors.on_surface_variant).unwrap();
-    return cx::Stack { rstd::move(icon)
-                           .width(extent)
-                           .height(extent)
-                           .align_x(Alignment::Center)
-                           .align_y(Alignment::Center) }
-        .style(NodeStyleBuilder {}
-                   .width(side)
-                   .height(side)
-                   .radius(cover_radius)
-                   .background(theme.colors.surface_container_highest)
-                   .hit_test_visible(false)
-                   .build());
+    return cx::stack(
+        { .modifier         = cx::Modifier {}
+                                  .size(side, side)
+                                  .background(theme.colors.surface_container_highest, cover_radius),
+          .hit_test_visible = false },
+        { rstd::move(icon)
+              .width(extent)
+              .height(extent)
+              .align_x(Alignment::Center)
+              .align_y(Alignment::Center) });
 }
 
-auto card_caption(const LiveHomeCard& entry, Scalar side, const mat::Theme& theme) -> cx::Element {
-    auto labels = cx::elements({ cx::with_semantics(
-        media_label(
-            entry.title.as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.on_surface),
-        { .role = SemanticsRole::Text, .label = String::make(entry.title.as_str()) }) });
-    if (! entry.detail.is_empty())
-        labels.push(cx::with_semantics(
-            media_label(entry.detail.as_str(),
-                        theme,
-                        mat::TypographyRole::BodySmall,
-                        theme.colors.on_surface.opacity(.6f)),
-            { .role = SemanticsRole::Text, .label = String::make(entry.detail.as_str()) }));
-    return cx::column(rstd::move(labels))
-        .align_x(Alignment::Center)
-        .width(rstd::cmp::max(Scalar(0), side - 8))
-        .padding(8)
-        .gap(4)
-        .hit_self(false);
+[[vui::compose]]
+auto card_caption(ref<str> title, ref<str> detail, Scalar side, Color color) -> cx::Element {
+    auto labels = cx::elements({ media_label(title, mat::TypographyRole::BodyMedium, color) });
+    if (! detail.is_empty())
+        labels.push(media_label(detail, mat::TypographyRole::BodySmall, color.opacity(.6f)));
+    return cx::column(
+               { .modifier = cx::Modifier {}.width(rstd::cmp::max(Scalar(0), side - 8)).padding(8),
+                 .gap      = 4,
+                 .hit_self = false },
+               rstd::move(labels))
+        .align_x(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -494,37 +472,33 @@ auto home_card_overlays(const LiveHomeCard& entry, Scalar side) -> cx::Element {
     const auto       theme = mat::current_theme();
     Vec<cx::Element> layers;
     if (entry.pending) {
-        layers.push(cx::Stack {
-            mat::circular_progress_indicator(
-                { .extent = Some(Scalar(24)), .label = l10n::browse::loading_radio() }) }
-                        .style(NodeStyleBuilder {}
-                                   .horizontal(Alignment::Center)
-                                   .vertical(Alignment::Center)
-                                   .padding(8)
-                                   .radius(20)
-                                   .background(theme.colors.surface)
-                                   .hit_test_visible(false)
-                                   .build())
-                        .key(cx::Key { "home-radio-loading"_str }));
+        layers.push(
+            cx::stack({ .modifier = cx::Modifier {}.background(theme.colors.surface, 20).padding(8),
+                        .hit_test_visible = false },
+                      { mat::circular_progress_indicator(
+                          { .extent = Some(Scalar(24)), .label = l10n::browse::loading_radio() }) })
+                .align_x(Alignment::Center)
+                .align_y(Alignment::Center)
+                .key(cx::Key { "home-radio-loading"_str }));
     }
     if (! entry.badge.is_empty()) {
-        layers.push(cx::Stack { media_label(entry.badge.as_str(),
-                                            theme,
-                                            mat::TypographyRole::LabelSmall,
-                                            theme.colors.on_surface) }
-                        .style(NodeStyleBuilder {}
-                                   .max_width(rstd::cmp::max(Scalar(0), side - 16))
-                                   .horizontal(Alignment::Start)
-                                   .vertical(Alignment::Start)
-                                   .transform({ .tx = 8, .ty = 8 })
-                                   .padding(4)
-                                   .radius(4)
-                                   .background(theme.colors.surface)
-                                   .hit_test_visible(false)
-                                   .build())
-                        .key(cx::Key { "home-badge"_str }));
+        layers.push(
+            cx::native(
+                LayoutKind::Stack,
+                {
+                    .style    = { .layout    = { .max_width =
+                                                     Some(rstd::cmp::max(Scalar(0), side - 16)) },
+                                  .transform = { .tx = 8, .ty = 8 },
+                                  .hit_test_visible = false },
+                    .modifier = cx::Modifier {}.background(theme.colors.surface, 4).padding(4),
+                },
+                cx::elements({ media_label(entry.badge.as_str(),
+                                           mat::TypographyRole::LabelSmall,
+                                           theme.colors.on_surface) }))
+                .key(cx::Key { "home-badge"_str }));
     }
-    return cx::stack(rstd::move(layers)).width(side).height(side).hit_test_visible(false);
+    return cx::stack({ .modifier = cx::Modifier {}.size(side, side), .hit_test_visible = false },
+                     rstd::move(layers));
 }
 
 [[vui::compose]]
@@ -532,32 +506,32 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, const MediaFocusTarg
     -> cx::Element {
     const auto theme       = mat::current_theme();
     auto       placeholder = card_placeholder(entry, side, theme);
-    auto       caption     = card_caption(entry, side, theme);
-    const auto target      = cx::node();
-    auto       appearance  = mat::card_style(theme, mat::CardVariant::Elevated);
-    appearance.shape       = mat::ShapeSpec::rounded(cover_radius);
-    auto card              = mat::card({
-                                           .on_click = entry.primary,
-                                           .variant  = mat::CardVariant::Elevated,
-                                           .style    = Some(appearance),
-                                           .content =
-                                               [cover       = entry.cover.clone(),
-                                                placeholder = rstd::move(placeholder),
-                                                caption     = rstd::move(caption),
-                                                target,
-                                                side] {
-                                      auto artwork = cover ? cover_art(*cover, side, placeholder, 0)
-                                                           : placeholder;
-                                      return cx::Column { card_hover_artwork(rstd::move(artwork),
-                                                                             target,
-                                                                             side,
-                                                                             cover_radius),
-                                                          caption }
-                                          .width(side)
-                                          .hit_self(false);
-                                               },
-                                       })
-                                 .reference(target);
+    auto       caption =
+        card_caption(entry.title.as_str(), entry.detail.as_str(), side, theme.colors.on_surface);
+    const auto target     = cx::node();
+    auto       appearance = mat::card_style(theme, mat::CardVariant::Elevated);
+    appearance.shape      = mat::ShapeSpec::rounded(cover_radius);
+    auto card =
+        mat::card(
+            {
+                .on_click = entry.primary,
+                .variant  = mat::CardVariant::Elevated,
+                .style    = Some(appearance),
+                .content =
+                    [cover       = entry.cover.clone(),
+                     placeholder = rstd::move(placeholder),
+                     caption     = rstd::move(caption),
+                     target,
+                     side] {
+                        auto artwork =
+                            cover ? cover_art(*cover, side, placeholder, 0) : placeholder;
+                        return cx::column(
+                            { .modifier = cx::Modifier {}.width(side), .hit_self = false },
+                            { card_hover_artwork(rstd::move(artwork), target, side, cover_radius),
+                              caption });
+                    },
+            })
+            .reference(target);
     if (focus && entry.origin) {
         const auto& origin = *entry.origin;
         card               = focus->attach(origin.key.kind,
@@ -567,8 +541,8 @@ auto live_home_card(const LiveHomeCard& entry, Scalar side, const MediaFocusTarg
                                            true,
                                            origin.item_key);
     }
-    return cx::Stack { rstd::move(card), home_card_overlays(entry, side) }.width(side).hit_self(
-        false);
+    return cx::stack({ .modifier = cx::Modifier {}.width(side), .hit_self = false },
+                     { rstd::move(card), home_card_overlays(entry, side) });
 }
 
 struct LiveHomeActions {
@@ -659,8 +633,9 @@ auto live_shelf_key(const LiveShelfRows& source, Index index) -> cx::Key {
 }
 
 auto home_inset(cx::Element content, Scalar width, Scalar left) -> cx::Element {
-    auto start = cx::native(LayoutKind::Leaf).width(left).hit_test_visible(false);
-    return cx::Row { rstd::move(start), rstd::move(content) }.width(width).hit_self(false);
+    return cx::row({ .modifier = cx::Modifier {}.width(width).padding(Insets { .left = left }),
+                     .hit_self = false },
+                   { rstd::move(content) });
 }
 
 struct ShelfLayout {
@@ -696,21 +671,22 @@ auto live_home_shelf(String title, const LiveShelf& item, ShelfLayout layout, cx
                            return live_shelf_card(rows, index, section, side, actions, focus);
                        });
         });
-    auto shelf = cx::lazy_row({ .state            = scroll,
-                                .padding          = { left, 0, right, 0 },
-                                .spacing          = card_gap,
-                                .estimated_extent = side,
-                                .cross_alignment  = Alignment::Start },
-                              rstd::move(content))
-                     .width(width)
-                     .height(side + caption_height);
+    auto shelf = cx::lazy_row(
+        {
+            .state            = scroll,
+            .padding          = { left, 0, right, 0 },
+            .spacing          = card_gap,
+            .estimated_extent = side,
+            .cross_alignment  = Alignment::Start,
+            .modifier         = cx::Modifier {}.size(width, side + caption_height),
+        },
+        rstd::move(content));
     auto heading =
         shelf_heading(title, width - left - right, scroll, count, width - left - right >= 152);
     return cx::with_semantics(
-        cx::Column { home_inset(rstd::move(heading), width, left), rstd::move(shelf) }
-            .width(width)
-            .gap(heading_gap)
-            .hit_self(false),
+        cx::column(
+            { .modifier = cx::Modifier {}.width(width), .gap = heading_gap, .hit_self = false },
+            { home_inset(rstd::move(heading), width, left), rstd::move(shelf) }),
         { .label = rstd::move(title) });
 }
 
@@ -751,30 +727,29 @@ auto home_feed_label(const HomeFeedStatus& status) -> String {
 
 [[vui::compose]]
 auto live_home_status(const HomeFeedStatus& status, ShelfLayout layout) -> cx::Element {
-    const auto message = home_feed_label(status);
+    auto       message = home_feed_label(status);
     const auto theme   = mat::current_theme();
-    auto       format  = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-    format.wrap        = TextWrap::WordOrCharacter;
-    Vec<cx::Element> content;
-    if (status.loading)
-        content.push(cx::Stack {
-            mat::circular_progress_indicator(
-                { .extent = Some(Scalar(20)), .label = l10n::browse::loading_recommendations() }) }
-                         .align_y(Alignment::Center)
-                         .hit_self(false));
-    if (! message.is_empty())
-        content.push(cx::with_semantics(
-            cx::text(message.as_str())
-                .format(format)
-                .color(status.failed() ? theme.colors.error : theme.colors.on_surface_variant)
-                .hit_test_visible(false)
-                .weight(1),
-            { .role = SemanticsRole::Text, .label = message.clone() }));
-    auto row = cx::Row { rstd::move(content) }
-                   .width(layout.width - layout.left - layout.right)
-                   .gap(12)
-                   .hit_self(false)
-                   .linear_layout({ .cross_axis_alignment = Some(Alignment::Center) });
+    auto       row     = cx::row(
+        { .modifier = cx::Modifier {}.width(layout.width - layout.left - layout.right),
+          .gap      = 12,
+          .vertical = Some(Alignment::Center),
+          .hit_self = false },
+        [&](cx::RowScope& items) {
+            if (status.loading)
+                items.add(cx::stack({ .hit_self = false },
+                                    { mat::circular_progress_indicator(
+                                        { .extent = Some(Scalar(20)),
+                                          .label  = l10n::browse::loading_recommendations() }) }));
+            if (! message.is_empty())
+                items.add(mat::text({
+                    .value    = rstd::move(message),
+                    .role     = mat::TypographyRole::BodyMedium,
+                    .color    = Some(Color(status.failed() ? theme.colors.error
+                                                           : theme.colors.on_surface_variant)),
+                    .modifier = items.weight(1),
+                    .wrap     = Some(TextWrap::WordOrCharacter),
+                }));
+        });
     return home_inset(rstd::move(row), layout.width, layout.left);
 }
 
@@ -894,15 +869,16 @@ auto live_home_page(LiveHomePageArgs args) -> cx::Element {
     auto       shelves = remember_home_shelves(args, layout);
     // The scrollbar measures the viewport, not the padded scroll content.
     const auto scroll = cx::node();
-    auto list = cx::lazy_column({ .state           = args.scrolling->page,
-                                  .padding         = home_scroll_padding(page.margins),
-                                  .content_padding = page.content_padding,
-                                  .estimated_extent =
-                                      heading_height + heading_gap + layout.side + caption_height },
-                                rstd::move(shelves))
-                    .width(layout.width)
-                    .height(viewport.height)
-                    .reference(scroll);
+    auto       list   = cx::lazy_column(
+        {
+            .state            = args.scrolling->page,
+            .padding          = home_scroll_padding(page.margins),
+            .content_padding  = page.content_padding,
+            .estimated_extent = heading_height + heading_gap + layout.side + caption_height,
+            .modifier         = cx::Modifier {}.size(layout.width, viewport.height),
+            .reference        = scroll,
+        },
+        rstd::move(shelves));
     return page_scrollbar(rstd::move(list), scroll);
 }
 } // namespace qcm::vui_ui

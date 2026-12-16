@@ -176,37 +176,40 @@ auto playback_presence_progress(PlaybackBarMode mode) -> vui::Scalar {
 export [[vui::compose]]
 auto playback_presence_surface(vui::Size size, vui::Scalar travel, PlaybackBarMode mode,
                                vui::Scalar progress, Option<cx::Element> live) -> cx::Element {
-    const bool available = mode == PlaybackBarMode::Available;
-    const bool visible   = progress > 0;
-    const bool active    = available && visible && live;
-    const bool mounted   = live.is_some();
-    auto       face      = cx::node();
-    const auto frame =
-        NodeStyleBuilder {}.width(size.width).height(size.height).hit_self(false).build();
-    Vec<cx::Element> face_children;
-    if (live) face_children.push(rstd::move(*live));
-    Vec<cx::Element> children;
-    children.push(
-        cx::element(PlaybackPictureHost { size, mode, visible, mounted, face }, {})
-            .key(cx::Key { "playback-presence-picture"_str })
-            .style(NodeStyleBuilder { frame }.enabled(false).hit_test_visible(false).build()));
-    children.push(cx::stack(rstd::move(face_children))
-                      .key(cx::Key { "playback-presence-live"_str })
-                      .reference(face)
-                      .style(frame));
-    auto posed   = cx::stack(rstd::move(children))
-                       .style(NodeStyleBuilder { frame }
-                                  .visible(visible)
-                                  .enabled(active)
-                                  .hit_test_visible(active)
-                                  .opacity(progress)
-                                  .transform({ .ty = (1 - progress) * travel })
-                                  .build());
-    auto surface = cx::Stack { rstd::move(posed) }
-                       .key(cx::Key { "playback-presence"_str })
-                       .style(NodeStyleBuilder { frame }
-                                  .clip({ true, { 0, 0, size.width, size.height }, 0 })
-                                  .build());
+    const bool        available = mode == PlaybackBarMode::Available;
+    const bool        visible   = progress > 0;
+    const bool        active    = available && visible && live;
+    const bool        mounted   = live.is_some();
+    auto              face      = cx::node();
+    const LayoutStyle bounds { .width  = Some(Scalar(size.width)),
+                               .height = Some(Scalar(size.height)) };
+    auto picture = cx::element(PlaybackPictureHost { size, mode, visible, mounted, face },
+                               { .style = { .layout           = bounds,
+                                            .hit_test_visible = false,
+                                            .enabled          = false,
+                                            .hit_self         = false } },
+                               {})
+                       .key(cx::Key { "playback-presence-picture"_str });
+    auto content = cx::stack({ .modifier  = cx::Modifier {}.size(size),
+                               .hit_self  = false,
+                               .reference = Some(cx::NodeRef(face)) },
+                             [&](cx::StackScope& slot) {
+                                 if (live) slot.add(rstd::move(*live));
+                             })
+                       .key(cx::Key { "playback-presence-live"_str });
+    const NodeStyle pose { .layout           = bounds,
+                           .transform        = { .ty = (1 - progress) * travel },
+                           .opacity          = progress,
+                           .visible          = visible,
+                           .hit_test_visible = active,
+                           .enabled          = active,
+                           .hit_self         = false };
+    auto            posed = cx::native(LayoutKind::Stack,
+                                       { .style = pose },
+                                       cx::elements({ rstd::move(picture), rstd::move(content) }));
+    auto surface = cx::stack({ .modifier = cx::Modifier {}.size(size).clip(), .hit_self = false },
+                             { rstd::move(posed) })
+                       .key(cx::Key { "playback-presence"_str });
     return cx::with_semantics(rstd::move(surface), { .exclude_subtree = ! active });
 }
 } // namespace qcm::vui_ui

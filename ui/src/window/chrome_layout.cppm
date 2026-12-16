@@ -100,6 +100,6 @@ auto main_chrome_layout(MainChromeArgs args) -> cx::Element {
     if (args.rail) children.push(rstd::move(args.rail).unwrap());
     children.push(
         cx::provide({ page_context.provides(cx::StableValue { page }) }, rstd::move(args.body)));
-    return cx::element(layout, rstd::move(children)).hit_self(false);
+    return cx::element(layout, { .style = { .hit_self = false } }, rstd::move(children));
 }
 } // namespace qcm::vui_ui

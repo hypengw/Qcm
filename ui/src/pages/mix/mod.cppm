@@ -51,17 +51,16 @@ constexpr Scalar wide_width      = 608;
 constexpr Scalar profile_padding = 16;
 constexpr Scalar track_margin    = 16;
 
-auto mix_text(ref<str> text, mat::TypographyRole role, Color color, const mat::Theme& theme,
-              Index lines = 1, bool centered = false) -> cx::Element {
-    auto format      = theme.typography.get(role).format();
-    format.max_lines = lines;
-    format.overflow  = TextOverflow::Ellipsis;
-    if (centered) format.alignment = TextAlignment::Center;
-    return cx::text(text)
-        .format(format)
-        .color(color)
-        .align_x(Alignment::Stretch)
-        .hit_test_visible(false);
+[[vui::compose]]
+auto mix_text(ref<str> text, mat::TypographyRole role, Color color, Index lines = 1,
+              bool centered = false) -> cx::Element {
+    return mat::text({ .value     = String::make(text),
+                       .role      = role,
+                       .color     = Some(color),
+                       .alignment = centered ? Some(TextAlignment::Center) : None<TextAlignment>(),
+                       .max_lines = Some(lines),
+                       .overflow  = Some(TextOverflow::Ellipsis) })
+        .align_x(Alignment::Stretch);
 }
 
 struct MixInfoLayout {
@@ -125,15 +124,14 @@ auto mix_info(const MixDetailsData& profile, bool centered, const mat::Theme& th
     constexpr auto role  = mat::TypographyRole::BodyMedium;
     const auto     color = theme.colors.on_surface_variant;
     const auto     count = l10n::browse::song_count(i64(profile->track_count));
-    if (profile->updated.is_empty())
-        return mix_text(count.as_str(), role, color, theme, 1, centered);
+    if (profile->updated.is_empty()) return mix_text(count.as_str(), role, color, 1, centered);
 
     const auto date = l10n::browse::mix_updated_on(profile->updated.as_str());
-    return cx::element(MixInfoLayout { centered },
-                       cx::elements({ mix_text(count.as_str(), role, color, theme),
-                                      mix_text(date.as_str(), role, color, theme, 2) }))
-        .align_x(Alignment::Stretch)
-        .hit_self(false);
+    return cx::element(
+        MixInfoLayout { centered },
+        { .style = { .layout = { .horizontal = Alignment::Stretch }, .hit_self = false } },
+        cx::elements(
+            { mix_text(count.as_str(), role, color), mix_text(date.as_str(), role, color, 2) }));
 }
 
 [[vui::compose]]
@@ -144,7 +142,8 @@ auto mix_cover(const MediaKey& key, Scalar side, const mat::Theme& theme) -> cx:
                     .align_x(Alignment::Center)
                     .align_y(Alignment::Center);
     auto placeholder =
-        cx::Stack { rstd::move(mark) }.width(side).height(side).hit_test_visible(false);
+        cx::stack({ .modifier = cx::Modifier {}.size(side, side), .hit_test_visible = false },
+                  { rstd::move(mark) });
     auto style              = mat::card_style(theme, mat::CardVariant::Elevated);
     style.shape             = mat::ShapeSpec::rounded(cover_radius);
     style.colors.container  = theme.colors.surface_container_highest;
@@ -174,7 +173,6 @@ auto mix_profile(MixDetailsData profile, Scalar width, bool wide, bool compact,
         { mix_text(profile->name.as_str(),
                    wide ? mat::TypographyRole::HeadlineLarge : mat::TypographyRole::HeadlineMedium,
                    theme.colors.on_surface,
-                   theme,
                    2,
                    ! wide),
           mix_info(profile, ! wide, theme) });
@@ -184,21 +182,22 @@ auto mix_profile(MixDetailsData profile, Scalar width, bool wide, bool compact,
             description(String::make(profile->description.as_str().trim()));
         }));
     }
-    auto metadata = cx::column(rstd::move(words))
-                        .width(metadata_width)
-                        .align_y(Alignment::Start)
-                        .gap(12)
-                        .hit_self(false);
-    return cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
-                      cx::elements({ mix_cover(profile->key, cover, theme), rstd::move(metadata) }))
-        .style(detail_profile_style(theme, width, compact).build());
+    auto metadata = cx::column(
+        { .modifier = cx::Modifier {}.width(metadata_width), .gap = 12, .hit_self = false },
+        rstd::move(words));
+    return detail_profile(
+        theme,
+        width,
+        compact,
+        wide,
+        cx::elements({ mix_cover(profile->key, cover, theme), rstd::move(metadata) }));
 }
 
-auto mix_notice(ref<str> label, Color color, const mat::Theme& theme) -> cx::Element {
-    return cx::Stack { mix_text(label, mat::TypographyRole::BodyMedium, color, theme, 2, true) }
-        .align_x(Alignment::Stretch)
-        .padding(16)
-        .hit_self(false);
+[[vui::compose]]
+auto mix_notice(ref<str> label, Color color) -> cx::Element {
+    return cx::stack({ .modifier = cx::Modifier {}.padding(16), .hit_self = false },
+                     { mix_text(label, mat::TypographyRole::BodyMedium, color, 2, true) })
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -229,9 +228,8 @@ auto mix_controls(MixDetailsData profile, Scalar width, bool playable, bool song
     }
     if (comments)
         controls.push(media_comments_button(*comments, profile->key, profile->name.as_str()));
-    return cx::Stack { cx::row(rstd::move(controls)).align_x(Alignment::Center).gap(4) }
-        .width(width)
-        .hit_self(false);
+    return cx::stack({ .modifier = cx::Modifier {}.width(width), .hit_self = false },
+                     { cx::row({ .gap = 4 }, rstd::move(controls)).align_x(Alignment::Center) });
 }
 
 [[vui::compose]]
@@ -284,16 +282,14 @@ auto mix_track(MixTracks rows, Index index, i64 song_id, Index count, bool show_
 [[vui::compose]]
 auto mix_footer(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Element {
     if (status == AlbumLibraryFooter::Loading)
-        return cx::Stack { mat::circular_progress_indicator(
-                               { .extent = Some(Scalar(24)),
-                                 .label  = l10n::browse::loading_songs() })
-                               .align_x(Alignment::Center) }
-            .align_x(Alignment::Stretch)
-            .padding(16)
-            .hit_self(false);
+        return cx::stack(
+                   { .modifier = cx::Modifier {}.padding(16), .hit_self = false },
+                   { mat::circular_progress_indicator(
+                         { .extent = Some(Scalar(24)), .label = l10n::browse::loading_songs() })
+                         .align_x(Alignment::Center) })
+            .align_x(Alignment::Stretch);
     const auto theme = mat::current_theme();
-    auto       message =
-        mix_notice(l10n::browse::could_not_load_songs().as_str(), theme.colors.error, theme);
+    auto message = mix_notice(l10n::browse::could_not_load_songs().as_str(), theme.colors.error);
     if (! retry) return message;
     auto button = mat::button({
                                   .label    = l10n::browse::retry(),
@@ -301,9 +297,8 @@ auto mix_footer(AlbumLibraryFooter status, RetryAlbumAppend retry) -> cx::Elemen
                                   .variant  = mat::ButtonVariant::FilledTonal,
                               })
                       .align_x(Alignment::Center);
-    return cx::Column { rstd::move(message), rstd::move(button) }
-        .align_x(Alignment::Stretch)
-        .hit_self(false);
+    return cx::column({ .hit_self = false }, { rstd::move(message), rstd::move(button) })
+        .align_x(Alignment::Stretch);
 }
 
 struct MixTrackState {
@@ -381,19 +376,19 @@ void declare_mix_tracks(cx::LazyListScope& items, const MixDetailArgs& args, Ind
                  profile       = args.profile,
                  current_song  = args.current_song.clone()](Index i, const AlbumTrack& track) {
                     const auto width = rstd::cmp::max(Scalar(0), content_width - 2 * track_margin);
-                    return cx::Stack { mix_track(rows,
-                                                 i,
-                                                 track.song_id,
-                                                 count,
-                                                 show_duration,
-                                                 play_track,
-                                                 actions,
-                                                 profile,
-                                                 current_song)
-                                           .width(width)
-                                           .align_x(Alignment::Center) }
-                        .width(content_width)
-                        .hit_self(false);
+                    return cx::stack(
+                        { .modifier = cx::Modifier {}.width(content_width), .hit_self = false },
+                        { mix_track(rows,
+                                    i,
+                                    track.song_id,
+                                    count,
+                                    show_duration,
+                                    play_track,
+                                    actions,
+                                    profile,
+                                    current_song)
+                              .width(width)
+                              .align_x(Alignment::Center) });
                 });
 }
 
@@ -410,8 +405,7 @@ void declare_mix_footer(cx::LazyListScope& list, const MixDetailArgs& args, MixT
                   [] {
                       const auto theme = mat::current_theme();
                       return mix_notice(l10n::browse::no_songs().as_str(),
-                                        theme.colors.on_surface_variant,
-                                        theme);
+                                        theme.colors.on_surface_variant);
                   });
 }
 
@@ -501,24 +495,27 @@ auto mix_detail(MixDetailArgs args) -> cx::Element {
     const auto can_play_playlist = state.playable && args.play_playlist.is_some();
     auto       content  = remember_mix_content(args, state, content_width, spacing, margins.bottom);
     const auto viewport = cx::node();
-    auto       page     = cx::lazy_column({ .state            = args.scroll,
-                                            .padding          = margins + Insets { .bottom = 16 },
-                                            .content_padding  = context.content_padding,
-                                            .spacing          = spacing,
-                                            .estimated_extent = 72,
-                                            .max_materialized = 160,
-                                            .retained_slots_per_type = 4 },
-                                          rstd::move(content))
-                              .key(cx::Key { "mix-tracks"_str })
-                              .reference(viewport)
-                              .width(size.width)
-                              .height(size.height);
+    auto       page     = cx::lazy_column(
+                              {
+                                  .state                   = args.scroll,
+                                  .padding                 = margins + Insets { .bottom = 16 },
+                                  .content_padding         = context.content_padding,
+                                  .spacing                 = spacing,
+                                  .estimated_extent        = 72,
+                                  .max_materialized        = 160,
+                                  .retained_slots_per_type = 4,
+                                  .modifier                = cx::Modifier {}.size(size),
+                                  .reference               = viewport,
+                              },
+                              rstd::move(content))
+                              .key(cx::Key { "mix-tracks"_str });
     auto       layers   = cx::elements({ page_scrollbar(rstd::move(page), viewport) });
     if (can_play_playlist) {
         layers.push(detail_play_button(
             l10n::browse::play_playlist().as_str(), *args.play_playlist, args.scroll));
     }
-    return cx::stack(rstd::move(layers)).width(size.width).height(size.height);
+    return cx::stack({ .modifier = cx::Modifier {}.size(size.width, size.height) },
+                     rstd::move(layers));
 }
 
 } // namespace qcm::vui_ui

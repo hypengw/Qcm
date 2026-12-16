@@ -347,27 +347,26 @@ auto language_page(UiLanguage selected, PreferencesActions send, const mat::Them
                       })
                       .key(cx::Key { choice.id }));
     }
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+    return cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows));
 }
 
-auto text(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color)
-    -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = TextWrap::WordOrCharacter;
-    return cx::with_semantics(cx::text(value)
-                                  .format(format)
-                                  .color(color)
-                                  .align_x(Alignment::Stretch)
-                                  .hit_test_visible(false),
-                              { .role = SemanticsRole::Text, .label = String::make(value) });
+[[vui::compose]]
+auto text(ref<str> value, mat::TypographyRole role, Color color) -> cx::Element {
+    return mat::text({ .value = String::make(value),
+                       .role  = role,
+                       .color = Some(color),
+                       .wrap  = Some(TextWrap::WordOrCharacter) })
+        .align_x(Alignment::Stretch);
 }
 
+[[vui::compose]]
 auto title(ref<str> value, const mat::Theme& theme) -> cx::Element {
-    return text(value, theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface);
+    return text(value, mat::TypographyRole::TitleMedium, theme.colors.on_surface);
 }
 
+[[vui::compose]]
 auto support(ref<str> value, const mat::Theme& theme) -> cx::Element {
-    return text(value, theme, mat::TypographyRole::BodySmall, theme.colors.on_surface_variant);
+    return text(value, mat::TypographyRole::BodySmall, theme.colors.on_surface_variant);
 }
 
 constexpr Insets grouped_row_padding { 16, 8, 16, 8 };
@@ -402,7 +401,7 @@ auto theme_control_row(String headline, cx::Element control, mat::ListItemSegmen
     return grouped_row({ .headline = rstd::move(headline),
                          .content =
                              [control = rstd::move(control)](const mat::ListItemScope& scope) {
-                                 return cx::Column { scope.text(scope.headline()), control };
+                                 return cx::column({ scope.text(scope.headline()), control });
                              } },
                        segment,
                        theme);
@@ -465,25 +464,23 @@ auto theme_choice_row(T selected, PreferencesActions send, Scalar width,
             });
             chips.push(rstd::move(chip).key(cx::Key { Serial(choice.value) }));
         }
-        choices = cx::row(rstd::move(chips)).gap(8);
+        choices = cx::row({ .gap = 8 }, rstd::move(chips));
     }
-    auto strip =
-        cx::scroll_view(
-            rstd::move(choices),
-            { .axes = { .horizontal = true, .vertical = false }, .motion = { .enabled = true } })
-            .layout(LayoutStyle { .width = Some(width), .height = Some<Scalar>(choice_height) });
+    auto strip = cx::scroll_view(rstd::move(choices),
+                                 { .axes   = { .horizontal = true, .vertical = false },
+                                   .motion = { .enabled = true } })
+                     .modifier(cx::Modifier {}.size(width, choice_height));
     return theme_control_row((messages.*options.label)(), rstd::move(strip), segment, theme)
         .key(cx::Key { Serial(options.action) });
 }
 
 auto swatch_disk(Scalar diameter, Color color, Vec<cx::Element> children = {}) -> cx::Element {
-    return cx::stack(rstd::move(children))
-        .style(NodeStyle { .background = color, .radius = diameter / 2 })
-        .layout(LayoutStyle { .width      = Some(diameter),
-                              .height     = Some(diameter),
-                              .horizontal = Alignment::Center,
-                              .vertical   = Alignment::Center })
-        .hit_test_visible(false);
+    return cx::stack({ .modifier =
+                           cx::Modifier {}.size(diameter, diameter).background(color, diameter / 2),
+                       .hit_test_visible = false },
+                     rstd::move(children))
+        .align_x(Alignment::Center)
+        .align_y(Alignment::Center);
 }
 
 auto accent_swatch_face(Color color, Color surface, bool checked) -> cx::Element {
@@ -532,13 +529,13 @@ auto custom_accent(Color selected, PreferencesActions send, Scalar width, const 
                                     return accent_swatch_face(color, surface, checked);
                                 },
                         })
-                .layout(LayoutStyle { .horizontal = Alignment::Center });
-        swatches.push(cx::Stack { cx::with_semantics(rstd::move(button), rstd::move(semantics)) }
-                          .layout(LayoutStyle { .width = Some<Scalar>(slot_width) })
-                          .hit_self(false)
-                          .key(cx::Key { Serial(choice.value) }));
+                .align_x(Alignment::Center);
+        swatches.push(
+            cx::stack({ .modifier = cx::Modifier {}.width(slot_width), .hit_self = false },
+                      { cx::with_semantics(rstd::move(button), rstd::move(semantics)) })
+                .key(cx::Key { Serial(choice.value) }));
     }
-    auto row = cx::row(rstd::move(swatches)).layout(LayoutStyle { .width = Some(width) });
+    auto row = cx::row({ .modifier = cx::Modifier {}.width(width) }, rstd::move(swatches));
     return theme_control_row(l10n::settings::custom_accent_color(),
                              rstd::move(row),
                              mat::ListItemSegment::Middle,
@@ -561,7 +558,7 @@ auto theme_page(const Preferences& model, PreferencesActions send, Scalar width,
     if (model.accent_mode == AccentMode::Custom)
         rows.push(custom_accent(model.accent_color, send, content_width, theme));
     rows.push(theme_choice_row<palette_options>(model.palette, send, content_width, Last, theme));
-    return cx::column(rstd::move(rows)).gap(mat::list_item_segment_gap());
+    return cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -591,7 +588,7 @@ auto preview_fade_setting(unsigned value, bool enabled, PreferencesActions send,
     constexpr auto variant = mat::SliderVariant::Legacy;
     auto           style   = mat::slider_style(theme, variant);
     style.length           = width;
-    return cx::Column { title(l10n::settings::fade_duration(i64(value)).as_str(), theme),
+    return cx::column({ title(l10n::settings::fade_duration(i64(value)).as_str(), theme),
                         number_slider(l10n::settings::fade_label(),
                                       value,
                                       fade_range,
@@ -599,7 +596,7 @@ auto preview_fade_setting(unsigned value, bool enabled, PreferencesActions send,
                                       send,
                                       style,
                                       variant,
-                                      enabled) };
+                                      enabled) });
 }
 
 [[vui::compose]]
@@ -627,9 +624,9 @@ auto live_fade_setting(unsigned value, bool enabled, PreferencesActions send, Sc
 
 auto menu_trailing(String label) -> mat::OptionalListItemSlot {
     return [label = rstd::move(label)](const mat::ListItemScope& scope) {
-        return cx::Row { scope.text(label.as_str()),
-                         mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap() }
-            .gap(4)
+        return cx::row({ .gap = 4 },
+                       { scope.text(label.as_str()),
+                         mat::symbol(icons::expand_more(), scope.icon_size, scope.color).unwrap() })
             .align_y(Alignment::Center);
     };
 }
@@ -689,13 +686,13 @@ auto quality_menu(StreamingQuality current, PreferencesActions send, SettingsMen
 [[vui::compose]]
 auto audio_page(const Preferences& model, PreferencesActions send, Scalar width,
                 const mat::Theme& theme, SettingsPresentation presentation) -> cx::Element {
-    return cx::Column { live_fade_setting(
-                            model.fade_ms, presentation.fade_enabled, send, width, theme),
-                        grouped_row({ .headline   = l10n::settings::streaming_quality(),
-                                      .supporting = l10n::settings::quality_managed_by_provider() },
-                                    mat::ListItemSegment::Last,
-                                    theme) }
-        .gap(mat::list_item_segment_gap());
+    return cx::column(
+        { .gap = mat::list_item_segment_gap() },
+        { live_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme),
+          grouped_row({ .headline   = l10n::settings::streaming_quality(),
+                        .supporting = l10n::settings::quality_managed_by_provider() },
+                      mat::ListItemSegment::Last,
+                      theme) });
 }
 
 [[vui::compose]]
@@ -704,12 +701,11 @@ auto preview_audio_page(const Preferences& model, PreferencesActions send, Size 
     const auto width = settings_body_width(viewport);
     auto fade = preview_fade_setting(model.fade_ms, presentation.fade_enabled, send, width, theme);
     const auto menu = remember_settings_menu();
-    auto       body =
-        cx::Column {
-            rstd::move(fade),
-            quality_setting(model.streaming_quality, menu, theme),
-        }
-            .gap(8);
+    auto       body = cx::column({ .gap = 8 },
+                                 {
+                                     rstd::move(fade),
+                                     quality_setting(model.streaming_quality, menu, theme),
+                                 });
     return cx::window_popup_host(settings_scroll(SettingsRoute::Audio, rstd::move(body), viewport),
                                  { quality_menu(model.streaming_quality, send, menu) });
 }
@@ -767,64 +763,65 @@ auto cache_setting(String caption, String label, String help, unsigned value, Ra
 [[vui::compose]]
 auto performance_page(const Preferences& model, PreferencesActions send, Scalar width,
                       const mat::Theme& theme, bool gpu_enabled) -> cx::Element {
-    auto heading = cx::Stack { text(l10n::settings::image_memory_cache().as_str(),
-                                    theme,
+    auto heading = cx::stack({ .modifier = cx::Modifier {}.padding(Insets { 16, 8, 16, 0 }) },
+                             { text(l10n::settings::image_memory_cache().as_str(),
                                     mat::TypographyRole::LabelLarge,
-                                    theme.colors.primary) }
-                       .align_x(Alignment::Stretch)
-                       .modifier(cx::Modifier {}.padding(Insets { 16, 8, 16, 0 }));
+                                    theme.colors.primary) })
+                       .align_x(Alignment::Stretch);
     auto image_cache =
-        cx::Column {
-            rstd::move(heading),
-            cache_setting(l10n::settings::decode_cache_capacity(i64(model.decode_cache_mib)),
-                          l10n::settings::decode_cache(),
-                          l10n::settings::decode_cache_help(),
-                          model.decode_cache_mib,
-                          image_cache_range,
-                          PreferencesAction::SetDecodeCache,
-                          send,
-                          width,
-                          mat::ListItemSegment::First,
-                          theme),
-            mat::horizontal_divider({ .color = Some(theme.colors.outline_variant.opacity(.55f)) }),
-            cache_setting(l10n::settings::gpu_cache_capacity(i64(model.gpu_cache_mib)),
-                          l10n::settings::gpu_cache(),
-                          l10n::settings::gpu_cache_help(),
-                          model.gpu_cache_mib,
-                          image_cache_range,
-                          PreferencesAction::SetGpuCache,
-                          send,
-                          width,
-                          mat::ListItemSegment::Last,
-                          theme,
-                          gpu_enabled),
-        }
-            .align_x(Alignment::Stretch)
-            .modifier(cx::Modifier {}
-                          .background(settings_item_colors(theme).normal.container,
-                                      theme.shapes.medium.radii.top_left)
-                          .clip(theme.shapes.medium.radii.top_left));
+        cx::column(
+            { .modifier = cx::Modifier {}
+                              .background(settings_item_colors(theme).normal.container,
+                                          theme.shapes.medium.radii.top_left)
+                              .clip(theme.shapes.medium.radii.top_left) },
+            {
+                rstd::move(heading),
+                cache_setting(l10n::settings::decode_cache_capacity(i64(model.decode_cache_mib)),
+                              l10n::settings::decode_cache(),
+                              l10n::settings::decode_cache_help(),
+                              model.decode_cache_mib,
+                              image_cache_range,
+                              PreferencesAction::SetDecodeCache,
+                              send,
+                              width,
+                              mat::ListItemSegment::First,
+                              theme),
+                mat::horizontal_divider(
+                    { .color = Some(theme.colors.outline_variant.opacity(.55f)) }),
+                cache_setting(l10n::settings::gpu_cache_capacity(i64(model.gpu_cache_mib)),
+                              l10n::settings::gpu_cache(),
+                              l10n::settings::gpu_cache_help(),
+                              model.gpu_cache_mib,
+                              image_cache_range,
+                              PreferencesAction::SetGpuCache,
+                              send,
+                              width,
+                              mat::ListItemSegment::Last,
+                              theme,
+                              gpu_enabled),
+            })
+            .align_x(Alignment::Stretch);
 
     const auto enabled = model.diagnostics_enabled;
-    return cx::Column {
-        rstd::move(image_cache),
-        mat::toggleable_list_item({
-            .headline   = l10n::settings::diagnostics_panel(),
-            .supporting = l10n::settings::diagnostics_panel_help(),
-            .checked    = enabled,
-            .on_change =
-                [send](bool value) {
-                    send({ PreferencesAction::SetDiagnostics, unsigned(value) });
-                },
-            .segment = mat::ListItemSegment::Single,
-            .colors  = Some(settings_item_colors(theme)),
-            .trailing =
-                [enabled] {
-                    return mat::switch_control({ .checked = enabled });
-                },
-        }),
-    }
-        .gap(8);
+    return cx::column({ .gap = 8 },
+                      {
+                          rstd::move(image_cache),
+                          mat::toggleable_list_item({
+                              .headline   = l10n::settings::diagnostics_panel(),
+                              .supporting = l10n::settings::diagnostics_panel_help(),
+                              .checked    = enabled,
+                              .on_change =
+                                  [send](bool value) {
+                                      send({ PreferencesAction::SetDiagnostics, unsigned(value) });
+                                  },
+                              .segment = mat::ListItemSegment::Single,
+                              .colors  = Some(settings_item_colors(theme)),
+                              .trailing =
+                                  [enabled] {
+                                      return mat::switch_control({ .checked = enabled });
+                                  },
+                          }),
+                      });
 }
 
 [[vui::compose]]
@@ -928,7 +925,7 @@ auto cache_pane(Option<u64> bytes, u64 limit, bool loading, PreferencesActions s
                      theme)
                      .reference(menu.anchor);
     return cx::fragment({
-        cx::Column { rstd::move(usage), rstd::move(row) }.gap(mat::list_item_segment_gap()),
+        cx::column({ .gap = mat::list_item_segment_gap() }, { rstd::move(usage), rstd::move(row) }),
         cache_limit_menu<options>(limit, send, menu),
     });
 }
@@ -942,11 +939,9 @@ auto storage_page(StorageUsage usage, PreferencesActions send, SettingsPresentat
                          : total ? pretty_bytes(double(total->to_primitive()))
                                  : l10n::settings::storage_unavailable();
     auto       rows    = cx::elements({
-        cx::Column { support(l10n::settings::storage_used_space().as_str(), theme),
-                     text(value.as_str(),
-                          theme,
-                          mat::TypographyRole::HeadlineSmall,
-                          theme.colors.on_surface) },
+        cx::column(
+            { support(l10n::settings::storage_used_space().as_str(), theme),
+              text(value.as_str(), mat::TypographyRole::HeadlineSmall, theme.colors.on_surface) }),
         cache_pane<media_options>(
             usage.media_bytes, usage.media_limit_bytes, presentation.storage_loading, send, theme),
         cache_pane<image_options>(usage.image_bytes,
@@ -961,20 +956,19 @@ auto storage_page(StorageUsage usage, PreferencesActions send, SettingsPresentat
                           theme),
     });
     if (presentation.storage_error || presentation.image_storage_error) {
-        const auto add_error = [&](const rstd::rc::Rc<const String>& error) {
+        const rstd::rc::Rc<const String> errors[] { presentation.storage_error,
+                                                    presentation.image_storage_error };
+        for (const auto& error : errors)
             if (error)
-                rows.push(text(
-                    error->as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.error));
-        };
-        add_error(presentation.storage_error);
-        add_error(presentation.image_storage_error);
+                rows.push(
+                    text(error->as_str(), mat::TypographyRole::BodyMedium, theme.colors.error));
         rows.push(mat::button({
             .label    = l10n::settings::retry(),
             .on_click = pick(send, PreferencesAction::ReloadStorage, 0),
             .variant  = mat::ButtonVariant::Outlined,
         }));
     }
-    return cx::column(rstd::move(rows)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 } // namespace
 

@@ -98,13 +98,12 @@ auto lyric_text(ref<str> label, bool current) -> Element {
     auto       style = theme.typography.get(mat::TypographyRole::TitleLarge);
     style.weight     = 600;
     style.tracking   = 0;
-    auto format      = style.format();
-    format.max_lines = 0;
-    format.wrap      = TextWrap::WordOrCharacter;
-    format.alignment = TextAlignment::Center;
-    return text(label)
-        .format(format)
-        .color(theme.colors.on_surface.opacity(current ? 1.f : .8f))
+    return mat::text({ .value     = String::make(label),
+                       .color     = Some(theme.colors.on_surface.opacity(current ? 1.f : .8f)),
+                       .alignment = Some(TextAlignment::Center),
+                       .max_lines = Some(Index(0)),
+                       .wrap      = Some(TextWrap::WordOrCharacter),
+                       .style     = Some(TextFormatValue(style.format())) })
         .align_x(Alignment::Stretch);
 }
 
@@ -131,40 +130,35 @@ auto lyric_row(const LyricLine& line, Index index, const SeekAction& seek) -> El
 }
 
 [[vui::compose]]
-auto lyric_status(const LyricsFeedback& feedback) -> Element {
-    const auto   theme = mat::current_theme();
-    Vec<Element> items;
-    if (feedback.loading) {
-        items.push(cx::Stack {
-            mat::circular_progress_indicator(
-                { .extent = Some(Scalar(32)), .label = l10n::playback::loading_lyrics() }) }
-                       .align_x(Alignment::Center));
-    } else {
-        auto label       = ! feedback.error ? l10n::playback::no_lyrics_available()
-                           : ! feedback.error->detail.is_empty()
-                               ? String::make(feedback.error->detail.as_str())
-                           : feedback.error->kind == LyricsErrorKind::Unsupported
-                               ? l10n::playback::lyrics_not_supported()
-                               : l10n::playback::could_not_load_lyrics();
-        auto format      = theme.typography.get(mat::TypographyRole::BodyMedium).format();
-        format.alignment = TextAlignment::Center;
-        auto status      = text(label.as_str())
-                               .format(format)
-                               .color(theme.colors.on_surface_variant)
-                               .align_x(Alignment::Center);
-        items.push(with_semantics(rstd::move(status),
-                                  { .role = SemanticsRole::Text, .label = rstd::move(label) }));
-        if (feedback.error && feedback.retry)
-            items.push(mat::button({ .label    = l10n::playback::retry(),
-                                     .on_click = *feedback.retry,
-                                     .variant  = mat::ButtonVariant::Text })
-                           .align_x(Alignment::Center));
-    }
-    return cx::Stack { column(rstd::move(items))
-                           .align_x(Alignment::Center)
-                           .align_y(Alignment::Center)
-                           .gap(8)
-                           .padding(16) };
+auto lyric_status(const LyricsFeedback& feedback, Size size) -> Element {
+    const auto theme = mat::current_theme();
+    return cx::stack({ .modifier = cx::Modifier {}.size(size) }, [&](cx::StackScope& frame) {
+        frame.add(cx::column(
+            { .modifier   = frame.align(Alignment::Center, Alignment::Center).padding(16),
+              .gap        = 8,
+              .horizontal = Some(Alignment::Center) },
+            [&](cx::ColumnScope& items) {
+                if (feedback.loading) {
+                    items.add(mat::circular_progress_indicator(
+                        { .extent = Some(Scalar(32)), .label = l10n::playback::loading_lyrics() }));
+                    return;
+                }
+                auto label = ! feedback.error ? l10n::playback::no_lyrics_available()
+                             : ! feedback.error->detail.is_empty()
+                                 ? String::make(feedback.error->detail.as_str())
+                             : feedback.error->kind == LyricsErrorKind::Unsupported
+                                 ? l10n::playback::lyrics_not_supported()
+                                 : l10n::playback::could_not_load_lyrics();
+                items.add(mat::text({ .value     = rstd::move(label),
+                                      .role      = mat::TypographyRole::BodyMedium,
+                                      .color     = Some(Color(theme.colors.on_surface_variant)),
+                                      .alignment = Some(TextAlignment::Center) }));
+                if (feedback.error && feedback.retry)
+                    items.add(mat::button({ .label    = l10n::playback::retry(),
+                                            .on_click = *feedback.retry,
+                                            .variant  = mat::ButtonVariant::Text }));
+            }));
+    });
 }
 
 struct LyricFollowGeometry {
@@ -230,11 +224,9 @@ auto lyric_list(const LyricsData& lyrics, const LyricsState& state, NodeRef view
     return lazy_column({ .state            = state.scroll,
                          .padding          = { 0, padding, 0, padding },
                          .spacing          = 4,
-                         .estimated_extent = 56 },
-                       rstd::move(rows))
-        .reference(viewport)
-        .width(size.width)
-        .height(size.height);
+                         .estimated_extent = 56,
+                         .reference        = viewport },
+                       rstd::move(rows));
 }
 } // namespace
 
@@ -242,12 +234,11 @@ auto lyrics_pane(LyricsData lyrics, cx::Key entry, Scalar position, Size size, b
                  LyricSeek seek, LyricsFeedback feedback, bool playback_busy) -> Element {
     auto       track_scope = group(rstd::move(entry));
     const auto state       = remember_lyrics_state(lyrics);
-    if (! visible) return cx::Stack {};
+    if (! visible) return cx::stack({});
 
     size.height = rstd::cmp::max(Scalar(0), size.height);
-    if (state.count == 0 || feedback.loading || feedback.error)
-        return cx::Stack { lyric_status(feedback).width(size.width).height(size.height) };
-    if (size.width <= 0 || size.height <= 0) return cx::Stack {};
+    if (state.count == 0 || feedback.loading || feedback.error) return lyric_status(feedback, size);
+    if (size.width <= 0 || size.height <= 0) return cx::stack({});
 
     const auto current  = current_lyric_index(state, lyrics, position, playback_busy);
     const auto viewport = node();
@@ -259,13 +250,11 @@ auto lyrics_pane(LyricsData lyrics, cx::Key entry, Scalar position, Size size, b
     const auto activate     = remember_action([seek = rstd::move(seek)](Scalar seconds) {
         if (seek) (*seek)(seconds);
     });
-    return cx::Stack { provide({ lyric_presentation.provides(StableValue { presentation }) },
-                               [lyrics, state, viewport, size, activate] {
-                                   return page_scrollbar(
-                                       lyric_list(lyrics, state, viewport, size, activate),
-                                       viewport);
-                               })
-                           .width(size.width)
-                           .height(size.height) };
+    return provide({ lyric_presentation.provides(StableValue { presentation }) },
+                   [lyrics, state, viewport, size, activate] {
+                       return page_scrollbar(lyric_list(lyrics, state, viewport, size, activate),
+                                             viewport,
+                                             cx::Modifier {}.size(size));
+                   });
 }
 } // namespace qcm::vui_ui

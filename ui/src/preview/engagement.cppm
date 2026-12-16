@@ -78,38 +78,43 @@ auto usable(Size size) -> bool {
 }
 
 auto content_viewport(Vec<cx::Element> content, Size viewport) -> cx::Element {
-    auto list = cx::column(rstd::move(content)).width(viewport.width).padding(page_inset).gap(8);
+    auto list = cx::column(
+        { .modifier = cx::Modifier {}.width(viewport.width).padding(page_inset), .gap = 8 },
+        rstd::move(content));
     return cx::scroll_view(rstd::move(list), { .motion = { .enabled = true } })
-        .width(viewport.width)
-        .height(viewport.height);
+        .modifier(cx::Modifier {}.size(viewport));
 }
 
-auto label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color,
-           Index lines = 0) -> cx::Element {
-    auto format      = theme.typography.get(role).format();
-    format.max_lines = lines;
-    if (lines) format.overflow = TextOverflow::Ellipsis;
-    return cx::with_semantics(cx::text(value).format(format).color(color),
-                              { .role = SemanticsRole::Text, .label = String::make(value) });
+[[vui::compose]]
+auto label(ref<str> value, mat::TypographyRole role, Color color, Index lines = 0,
+           cx::Modifier modifier = {}) -> cx::Element {
+    return mat::text({ .value     = String::make(value),
+                       .role      = role,
+                       .color     = Some(color),
+                       .modifier  = modifier,
+                       .max_lines = Some(lines),
+                       .overflow  = lines ? Some(TextOverflow::Ellipsis) : None<TextOverflow>() });
 }
 
-auto comment_row(const CommentRow& row, const mat::Theme& theme) -> cx::Element {
-    auto content = cx::elements({
+[[vui::compose]]
+auto comment_row(CommentSnapshotRef data, usize index) -> cx::Element {
+    const auto& row     = data->rows[index];
+    const auto  theme   = mat::current_theme();
+    auto        content = cx::elements({
         label(row.author.is_empty() ? "Unknown user"_str : row.author.as_str(),
-              theme,
               mat::TypographyRole::LabelLarge,
               theme.colors.on_surface,
               2),
     });
     if (! row.timestamp.is_empty())
         content.push(label(row.timestamp.as_str(),
-                           theme,
                            mat::TypographyRole::LabelSmall,
                            theme.colors.on_surface_variant,
                            1));
     content.push(
-        label(row.body.as_str(), theme, mat::TypographyRole::BodyMedium, theme.colors.on_surface));
-    return cx::column(rstd::move(content)).align_x(Alignment::Stretch).padding(8).gap(4);
+        label(row.body.as_str(), mat::TypographyRole::BodyMedium, theme.colors.on_surface));
+    return cx::column({ .modifier = cx::Modifier {}.padding(8), .gap = 4 }, rstd::move(content))
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -124,21 +129,17 @@ auto sync_row(SyncSnapshotRef snapshot, usize index, Scalar width, RequestProvid
         const auto& counts = row.counts;
         const auto  text   = rstd::format(
             "Albums: {}   Artists: {}   Songs: {}", counts.albums, counts.artists, counts.songs);
-        content.push(cx::Stack { label(text.as_str(),
-                                       theme,
-                                       mat::TypographyRole::LabelMedium,
-                                       theme.colors.on_primary_container) }
-                         .style(NodeStyleBuilder {}
-                                    .horizontal(Alignment::Stretch)
-                                    .padding(8)
-                                    .background(theme.colors.primary_container)
-                                    .radius(8)
-                                    .build()));
+        content.push(
+            cx::stack(
+                { .modifier =
+                      cx::Modifier {}.background(theme.colors.primary_container, 8).padding(8) },
+                { label(text.as_str(),
+                        mat::TypographyRole::LabelMedium,
+                        theme.colors.on_primary_container) })
+                .align_x(Alignment::Stretch));
     }
 
-    auto name = label(
-        row.name.as_str(), theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface, 2);
-    auto             sync_button  = mat::button({
+    auto             sync_button   = mat::button({
         .label = busy ? "Syncing..."_Str : "Sync"_Str,
         .on_click =
             [id = row.id, sync] {
@@ -147,37 +148,39 @@ auto sync_row(SyncSnapshotRef snapshot, usize index, Scalar width, RequestProvid
         .enabled = ! busy && row.id.value != 0,
         .variant = mat::ButtonVariant::Outlined,
     });
-    constexpr Scalar action_width = 112;
-    constexpr Scalar gap          = 8;
-    const auto       name_width   = width - Scalar(24) - action_width - gap;
-    if (name_width >= 64) {
-        content.push(cx::Row { rstd::move(name).width(name_width).align_y(Alignment::Center),
-                               cx::Stack { rstd::move(sync_button) }.width(action_width) }
-                         .gap(gap));
+    constexpr Scalar action_width  = 112;
+    constexpr Scalar gap           = 8;
+    const auto       name_width    = width - Scalar(24) - action_width - gap;
+    const bool       inline_button = name_width >= 64;
+    auto name = label(row.name.as_str(),
+                      mat::TypographyRole::TitleMedium,
+                      theme.colors.on_surface,
+                      2,
+                      inline_button ? cx::Modifier {}.width(name_width) : cx::Modifier {});
+    if (inline_button) {
+        content.push(cx::row({ .gap = gap, .vertical = Some(Alignment::Center) },
+                             { rstd::move(name),
+                               cx::stack({ .modifier = cx::Modifier {}.width(action_width) },
+                                         { rstd::move(sync_button) }) }));
     } else {
         content.push(rstd::move(name));
         content.push(rstd::move(sync_button));
     }
 
     if (row.status == ProviderSyncStatus::Finished)
-        content.push(label("Sync complete"_str,
-                           theme,
-                           mat::TypographyRole::BodyMedium,
-                           theme.colors.on_surface_variant));
+        content.push(label(
+            "Sync complete"_str, mat::TypographyRole::BodyMedium, theme.colors.on_surface_variant));
     else if (row.status == ProviderSyncStatus::Error)
         content.push(label(row.error.is_empty() ? "Sync failed"_str : row.error.as_str(),
-                           theme,
                            mat::TypographyRole::BodyMedium,
                            theme.colors.error));
 
-    return cx::column(rstd::move(content))
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .padding(12)
-                   .gap(8)
-                   .background(theme.colors.surface_container)
-                   .radius(8)
-                   .build());
+    return cx::column({ .modifier = cx::Modifier {}
+                                        .width(width)
+                                        .background(theme.colors.surface_container, 8)
+                                        .padding(12),
+                        .gap      = 8 },
+                      rstd::move(content));
 }
 } // namespace
 
@@ -189,25 +192,18 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
     const auto       theme    = mat::current_theme();
     Vec<cx::Element> content;
     if (! snapshot.title.is_empty())
-        content.push(label(snapshot.title.as_str(),
-                           theme,
-                           mat::TypographyRole::TitleMedium,
-                           theme.colors.on_surface,
-                           2));
+        content.push(label(
+            snapshot.title.as_str(), mat::TypographyRole::TitleMedium, theme.colors.on_surface, 2));
 
     if (snapshot.status == CommentStatus::Loading) {
-        content.push(
-            cx::Stack { mat::circular_progress_indicator(
-                            { .extent = Some(Scalar(24)), .label = "Loading comments"_Str }) }
-                .align_x(Alignment::Center));
+        content.push(mat::circular_progress_indicator(
+                         { .extent = Some(Scalar(24)), .label = "Loading comments"_Str })
+                         .align_x(Alignment::Center));
     } else if (snapshot.status == CommentStatus::Error) {
-        content.push(label("Couldn't load comments"_str,
-                           theme,
-                           mat::TypographyRole::BodyMedium,
-                           theme.colors.error));
+        content.push(label(
+            "Couldn't load comments"_str, mat::TypographyRole::BodyMedium, theme.colors.error));
         if (! snapshot.error.is_empty())
             content.push(label(snapshot.error.as_str(),
-                               theme,
                                mat::TypographyRole::BodyMedium,
                                theme.colors.on_surface_variant));
         content.push(mat::button({
@@ -218,11 +214,11 @@ auto comments_content(CommentSnapshotRef data, mat::ClickAction retry, vui::Size
                          .align_x(Alignment::Start));
     } else if (snapshot.status == CommentStatus::Empty || snapshot.rows.is_empty()) {
         content.push(label("No comments yet"_str,
-                           theme,
                            mat::TypographyRole::BodyMedium,
                            theme.colors.on_surface_variant));
     } else {
-        for (const auto& row : snapshot.rows) content.push(comment_row(row, theme));
+        for (usize index {}; index < snapshot.rows.len(); ++index)
+            content.push(comment_row(data, index));
     }
     return content_viewport(rstd::move(content), viewport);
 }
@@ -235,10 +231,8 @@ auto sync_content(SyncSnapshotRef snapshot, RequestProviderSync sync, vui::Size 
     Vec<cx::Element> content;
     if (! snapshot || snapshot->providers.is_empty()) {
         const auto theme = mat::current_theme();
-        content.push(label("No providers"_str,
-                           theme,
-                           mat::TypographyRole::BodyMedium,
-                           theme.colors.on_surface_variant));
+        content.push(label(
+            "No providers"_str, mat::TypographyRole::BodyMedium, theme.colors.on_surface_variant));
     } else {
         for (usize index; index < snapshot->providers.len(); ++index) {
             const auto id   = snapshot->providers[index].id.value;

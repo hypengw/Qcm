@@ -44,23 +44,23 @@ auto issue_label(const ProviderSyncIssue& issue) -> String {
     rstd::unreachable();
 }
 
-auto status_text(ref<str> text, const mat::Theme& theme, mat::TypographyRole role, Color color,
-                 Scalar width, Alignment horizontal = Alignment::Start) -> cx::Element {
-    auto format = theme.typography.get(role).format();
-    format.wrap = TextWrap::WordOrCharacter;
-    auto label  = cx::text(text)
-                      .format(format)
-                      .color(color)
-                      .width(width)
-                      .align_x(horizontal)
-                      .align_y(Alignment::Center)
-                      .hit_test_visible(false);
-    return cx::with_semantics(rstd::move(label),
-                              { .role = SemanticsRole::Text, .label = String::make(text) });
+[[vui::compose]]
+auto status_text(ref<str> text, mat::TypographyRole role, Color color, Scalar width,
+                 Alignment horizontal = Alignment::Start) -> cx::Element {
+    return mat::text({ .value    = String::make(text),
+                       .role     = role,
+                       .color    = Some(color),
+                       .modifier = cx::Modifier {}.width(width),
+                       .wrap     = Some(TextWrap::WordOrCharacter) })
+        .align_x(horizontal)
+        .align_y(Alignment::Center);
 }
 
 auto vertical_space(Scalar height) -> cx::Element {
-    return cx::native(LayoutKind::Leaf).height(height).hit_test_visible(false);
+    return cx::native(
+        LayoutKind::Leaf,
+        { .style = { .hit_test_visible = false }, .modifier = cx::Modifier {}.height(height) },
+        {});
 }
 
 struct SyncCountsSurface {
@@ -101,19 +101,21 @@ auto sync_counts(ProviderStatusSnapshot providers, Index index, Scalar width) ->
                                                            i64(provider.artists.to_primitive()),
                                                            i64(provider.songs.to_primitive()));
                            const auto inset = min(card_padding, width / 4);
-                           return cx::Stack { status_text(counts.as_str(),
-                                                          theme,
-                                                          mat::TypographyRole::LabelMedium,
-                                                          theme.colors.on_primary,
-                                                          width - 2 * inset,
-                                                          Alignment::Center) }
-                               .width(width)
-                               .padding(min(Scalar(4), inset))
-                               .hit_self(false)
-                               .behavior(SyncCountsSurface { theme.colors.primary });
+                           return cx::stack(
+                               { .modifier = cx::Modifier {}
+                                                 .width(width)
+                                                 .then(SyncCountsSurface { theme.colors.primary })
+                                                 .padding(min(Scalar(4), inset)),
+                                 .hit_self = false },
+                               { status_text(counts.as_str(),
+                                             mat::TypographyRole::LabelMedium,
+                                             theme.colors.on_primary,
+                                             width - 2 * inset,
+                                             Alignment::Center) });
                        },
                })
-        .style(NodeStyleBuilder {}.width(width).hit_self(false).build());
+        .modifier(cx::Modifier {}.width(width))
+        .hit_self(false);
 }
 
 [[vui::compose]]
@@ -132,16 +134,14 @@ auto sync_button(i64 id, bool busy, Scalar width, cx::Action<void(i64)> sync) ->
                                [sync, id] {
                                    sync(id);
                                },
-                           .enabled = ! busy,
-                           .variant = mat::ButtonVariant::Outlined,
-                           .size    = Some(mat::ButtonSize::ExtraSmall),
-                           .content = rstd::move(progress),
+                           .enabled  = ! busy,
+                           .variant  = mat::ButtonVariant::Outlined,
+                           .size     = Some(mat::ButtonSize::ExtraSmall),
+                           .modifier = cx::Modifier {}.width(width),
+                           .content  = rstd::move(progress),
                        })
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .horizontal(Alignment::End)
-                   .vertical(Alignment::Center)
-                   .build());
+        .align_x(Alignment::End)
+        .align_y(Alignment::Center);
 }
 
 [[vui::compose]]
@@ -185,21 +185,28 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
     const auto  title_width        = inline_button ? inner - button_width - header_gap : inner;
     const bool  inline_logo        = title_width >= inline_title_width;
 
+    const auto header_line = [](bool horizontal, Scalar width, Vec<cx::Element> parts) {
+        auto modifier = cx::Modifier {}.width(width);
+        if (horizontal)
+            return cx::row(
+                { .modifier = rstd::move(modifier), .gap = header_gap, .hit_self = false },
+                rstd::move(parts));
+        return cx::column(
+            { .modifier = rstd::move(modifier), .gap = header_gap, .hit_self = false },
+            rstd::move(parts));
+    };
+
     Vec<cx::Element> title;
     if (title_width >= logo_extent)
         title.push(provider_logo(provider_kind_icon(kinds, provider.type.as_str()),
                                  logo_extent,
                                  theme.colors.on_surface));
     title.push(status_text(provider.name.as_str(),
-                           theme,
                            mat::TypographyRole::TitleMedium,
                            theme.colors.on_surface,
                            inline_logo ? title_width - logo_extent - header_gap : title_width));
-    auto title_layout = (inline_logo ? cx::row(rstd::move(title)) : cx::column(rstd::move(title)))
-                            .width(title_width)
-                            .gap(header_gap)
-                            .align_y(Alignment::Center)
-                            .hit_self(false);
+    auto title_layout =
+        header_line(inline_logo, title_width, rstd::move(title)).align_y(Alignment::Center);
 
     Vec<cx::Element> header;
     header.push(rstd::move(title_layout));
@@ -207,46 +214,36 @@ auto provider_card(ProviderStatusSnapshot providers, const ProviderKinds& kinds,
         sync_button(provider.id, provider.syncing || provider.sync_pending, button_width, sync));
 
     Vec<cx::Element> content;
-    content.push((inline_button ? cx::row(rstd::move(header)) : cx::column(rstd::move(header)))
-                     .width(inner)
-                     .gap(header_gap)
-                     .hit_self(false)
+    content.push(header_line(inline_button, inner, rstd::move(header))
                      .key(cx::Key { "provider-header"_str }));
 
     if (! provider.syncing && ! provider.error.is_empty()) {
         constexpr Scalar icon_size = 16;
-        content.push(cx::Row { mat::symbol(icons::info(), icon_size, theme.colors.error)
+        content.push(cx::row({ .gap = 8, .vertical = Some(Alignment::Center), .hit_self = false },
+                             { mat::symbol(icons::info(), icon_size, theme.colors.error)
                                    .unwrap()
-                                   .align_y(Alignment::Center)
                                    .hit_test_visible(false),
                                status_text(issue_label(provider.error).as_str(),
-                                           theme,
                                            mat::TypographyRole::BodyMedium,
                                            theme.colors.error,
-                                           max(Scalar(0), inner - icon_size - 8)) }
-                         .gap(8)
-                         .hit_self(false)
+                                           max(Scalar(0), inner - icon_size - 8)) })
                          .key(cx::Key { "provider-error"_str }));
     }
     if (! provider.libraries.is_empty())
         content.push(library_chips(providers, index, inner, toggle_library)
                          .key(cx::Key { "provider-libraries"_str }));
 
-    auto body = cx::column(rstd::move(content))
-                    .width(inner)
-                    .align_x(Alignment::Center)
-                    .gap(4)
-                    .hit_self(false);
-    return cx::Column { sync_counts(providers, index, width),
+    auto body =
+        cx::column({ .modifier = cx::Modifier {}.width(inner), .gap = 4, .hit_self = false },
+                   rstd::move(content))
+            .align_x(Alignment::Center);
+    return cx::column({ .modifier = cx::Modifier {}.width(width).background(
+                            theme.colors.surface_container, card_padding),
+                        .hit_self = false },
+                      { sync_counts(providers, index, width),
                         vertical_space(provider.syncing ? Scalar(8) : card_padding),
                         rstd::move(body),
-                        vertical_space(card_padding) }
-        .style(NodeStyleBuilder {}
-                   .width(width)
-                   .radius(card_padding)
-                   .background(theme.colors.surface_container)
-                   .hit_self(false)
-                   .build());
+                        vertical_space(card_padding) });
 }
 
 [[vui::compose]]
@@ -276,13 +273,11 @@ auto provider_list(ProviderStatusSnapshot providers, ProviderKinds kinds, Size s
     auto       list     = cx::lazy_column({ .state            = rstd::move(scroll),
                                             .padding          = { list_margin, 8, list_margin, 8 },
                                             .spacing          = 8,
-                                            .estimated_extent = 120 },
+                                            .estimated_extent = 120,
+                                            .reference        = viewport },
                                           rstd::move(content))
-                              .width(size.width)
-                              .height(size.height)
-                              .key(cx::Key { "provider-sync-list"_str })
-                              .reference(viewport);
-    return page_scrollbar(rstd::move(list), viewport);
+                              .key(cx::Key { "provider-sync-list"_str });
+    return page_scrollbar(rstd::move(list), viewport, cx::Modifier {}.size(size));
 }
 
 auto provider_pane(Size viewport, usize count, const cx::LazyLayoutInfo& layout) -> Size {

@@ -243,18 +243,15 @@ auto click(SettingsActions send, SettingsCommand command) -> mat::ClickAction {
     };
 }
 
-auto label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role, Color color)
-    -> cx::Element {
-    return cx::with_semantics(cx::text(value)
-                                  .format(theme.typography.get(role).format())
-                                  .color(color)
-                                  .align_x(Alignment::Stretch)
-                                  .hit_test_visible(false),
-                              { .role = SemanticsRole::Text, .label = String::make(value) });
+[[vui::compose]]
+auto label(ref<str> value, mat::TypographyRole role, Color color) -> cx::Element {
+    return mat::text({ .value = String::make(value), .role = role, .color = Some(color) })
+        .align_x(Alignment::Stretch);
 }
 
+[[vui::compose]]
 auto heading(ref<str> value, const mat::Theme& theme) -> cx::Element {
-    return label(value, theme, mat::TypographyRole::TitleMedium, theme.colors.on_surface);
+    return label(value, mat::TypographyRole::TitleMedium, theme.colors.on_surface);
 }
 
 [[vui::compose]]
@@ -318,7 +315,7 @@ auto provider_list(SettingsRoute route, SettingsSnapshotRef snapshot, SettingsAc
         }
         if (! count) rows.push(heading(l10n::settings::no_providers().as_str(), theme));
     }
-    return cx::column(rstd::move(rows)).gap(4);
+    return cx::column({ .gap = 4 }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -332,7 +329,7 @@ auto text_input(const TextEdit& edit, String caption, String help, String error)
                                .variant    = mat::TextFieldVariant::Filled,
                                .is_error   = invalid,
                            })
-        .style(NodeStyleBuilder {}.horizontal(Alignment::Stretch).build());
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -358,7 +355,7 @@ auto field_editor(ProviderDraftRef draft, usize definition_index, usize field_in
                     send({ SettingsAction::SetBoolean, id, next });
                 },
         });
-        rows.push(cx::Row { heading(caption, theme), rstd::move(toggle) }.gap(12));
+        rows.push(cx::row({ .gap = 12 }, { heading(caption, theme), rstd::move(toggle) }));
     } else if (def.kind == ProviderFieldKind::Option) {
         rows.push(heading(caption, theme));
         const auto colors = settings_item_colors(theme);
@@ -376,12 +373,11 @@ auto field_editor(ProviderDraftRef draft, usize definition_index, usize field_in
     }
     if (! def.description.is_empty())
         rows.push(label(def.description.as_str(),
-                        theme,
                         mat::TypographyRole::BodySmall,
                         theme.colors.on_surface_variant));
     if (! error.is_empty())
-        rows.push(label(error, theme, mat::TypographyRole::BodySmall, theme.colors.error));
-    return cx::column(rstd::move(rows)).gap(4);
+        rows.push(label(error, mat::TypographyRole::BodySmall, theme.colors.error));
+    return cx::column({ .gap = 4 }, rstd::move(rows));
 }
 
 [[vui::compose]]
@@ -399,19 +395,17 @@ auto provider_form(ProviderDraftRef draft, SettingsActions send, const mat::Them
                              String {},
                              draft->server_url_error.clone()));
     rows.push(label(l10n::settings::provider_not_logged_in().as_str(),
-                    theme,
                     mat::TypographyRole::BodyMedium,
                     theme.colors.on_surface_variant));
     if (draft->auth == ProviderAuthStatus::Failed)
         rows.push(label(l10n::settings::provider_preview_connection_failed().as_str(),
-                        theme,
                         mat::TypographyRole::BodyMedium,
                         theme.colors.error));
     rows.push(command_button(l10n::settings::provider_connect(),
                              send,
                              SettingsAction::Connect,
                              mat::ButtonVariant::Outlined)
-                  .style(NodeStyleBuilder {}.horizontal(Alignment::Start).build()));
+                  .align_x(Alignment::Start));
 
     auto group = ""_str;
     for (usize i; i < draft->type->fields.len(); ++i) {
@@ -427,7 +421,7 @@ auto provider_form(ProviderDraftRef draft, SettingsActions send, const mat::Them
         }
     }
 
-    return cx::column(rstd::move(rows)).gap(12);
+    return cx::column({ .gap = 12 }, rstd::move(rows));
 }
 } // namespace
 
@@ -452,19 +446,14 @@ auto settings_actions(SettingsRoute route, SettingsActions send) -> cx::Element 
 export [[vui::compose]]
 auto settings_scroll_view(cx::Element body, vui::Size viewport, bool fit_height,
                           vui::Insets content_padding) -> cx::Element {
-    const auto width = rstd::cmp::min(settings_max_width, viewport.width);
-    auto       style = NodeStyleBuilder {}.width(viewport.width);
-    if (fit_height)
-        style.max_height(viewport.height);
-    else
-        style.height(viewport.height);
-    return cx::scroll_view(
-               cx::Column { rstd::move(body) }
-                   .width(width)
-                   .align_x(Alignment::Center)
-                   .modifier(cx::Modifier {}.padding(content_padding)),
-               { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } })
-        .style(style.build());
+    const auto width  = rstd::cmp::min(settings_max_width, viewport.width);
+    auto       scroll = cx::scroll_view(
+        cx::column({ .modifier = cx::Modifier {}.width(width).padding(content_padding) },
+                   { rstd::move(body) })
+            .align_x(Alignment::Center),
+        { .motion = { .enabled = true }, .viewport_layout = { .fit_height = fit_height } });
+    if (fit_height) return rstd::move(scroll).width(viewport.width).max_height(viewport.height);
+    return rstd::move(scroll).modifier(cx::Modifier {}.size(viewport));
 }
 
 export [[vui::compose]]
@@ -539,11 +528,11 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
                             SettingsCategoryRowOptions options = {}) -> cx::Element {
     const auto theme = mat::current_theme();
     if (items->is_empty())
-        return cx::Stack { cx::text(l10n::settings::no_settings_found())
-                               .color(theme.colors.on_surface_variant)
-                               .format(
-                                   theme.typography.get(mat::TypographyRole::BodyMedium).format()) }
-            .padding(16);
+        return cx::stack(
+            { .modifier = cx::Modifier {}.padding(16) },
+            { mat::text({ .value = l10n::settings::no_settings_found(),
+                          .role  = mat::TypographyRole::BodyMedium,
+                          .color = Some(vui::Color(theme.colors.on_surface_variant)) }) });
     const auto                colors = directory_colors(theme, options.container);
     const auto                shape  = mat::ShapeSpec::rounded(16);
     const mat::ListItemShapes shapes { shape, shape, shape, shape, Some(mat::ShapeSpec(shape)) };
@@ -585,7 +574,7 @@ auto settings_category_rows(const SettingsDirectory& directory, SettingsCategori
             row = reveal_category(rstd::move(row), options.viewport_height);
         rows.push(rstd::move(row).key(key));
     }
-    return cx::column(rstd::move(rows)).gap(4).align_x(Alignment::Stretch);
+    return cx::column({ .gap = 4 }, rstd::move(rows)).align_x(Alignment::Stretch);
 }
 
 export [[vui::compose]]

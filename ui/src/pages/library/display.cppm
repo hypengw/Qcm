@@ -50,31 +50,28 @@ auto library_display_menu(LibraryDisplay display, ChangeLibraryDisplay change,
                 })
                 .key(cx::Key { Serial(mode) }));
     }
-    const auto text  = l10n::browse::grid_spacing_value(i64(display.spacing));
+    auto       text  = l10n::browse::grid_spacing_value(i64(display.spacing));
     auto       style = mat::slider_style(theme, mat::SliderVariant::Legacy);
     style.length     = 208;
-    auto spacing =
-        cx::Column { cx::text(text.as_str())
-                         .format(theme.typography.get(mat::TypographyRole::LabelLarge).format())
-                         .color(theme.colors.on_surface),
-                     mat::slider({
-                         .label = l10n::browse::grid_spacing(),
-                         .value = Scalar(display.spacing),
-                         .on_change =
-                             [change, display](Scalar value) {
-                                 const auto next = unsigned(value);
-                                 if (next != display.spacing) change({ display.layout, next });
-                             },
-                         .input            = { .maximum = 16, .step = 1, .keyboard_step = 1 },
-                         .style            = Some(style),
-                         .variant          = mat::SliderVariant::Legacy,
-                         .label_visibility = mat::SliderLabelVisibility::Never,
-                         .enabled          = display.layout != LibraryLayout::List,
-                     }) }
-            .width(240)
-            .padding(16)
-            .gap(8)
-            .hit_self(false);
+    auto spacing     = cx::column(
+        { .modifier = cx::Modifier {}.width(240).padding(16), .gap = 8, .hit_self = false },
+        { mat::text({ .value = rstd::move(text),
+                      .role  = mat::TypographyRole::LabelLarge,
+                      .color = Some(Color(theme.colors.on_surface)) }),
+          mat::slider({
+              .label = l10n::browse::grid_spacing(),
+              .value = Scalar(display.spacing),
+              .on_change =
+                  [change, display](Scalar value) {
+                      const auto next = unsigned(value);
+                      if (next != display.spacing) change({ display.layout, next });
+                  },
+              .input            = { .maximum = 16, .step = 1, .keyboard_step = 1 },
+              .style            = Some(style),
+              .variant          = mat::SliderVariant::Legacy,
+              .label_visibility = mat::SliderLabelVisibility::Never,
+              .enabled          = display.layout != LibraryLayout::List,
+          }) });
     return cx::fragment({ mat::dropdown_menu_group(
                               { .items = rstd::move(modes), .options = { .position = { 0, 2 } } }),
                           mat::dropdown_menu_group({

@@ -66,11 +66,12 @@ struct ChoiceBodyLayout {
     }
 };
 
+[[vui::compose]]
 auto status_label(ref<str> text, const mat::DialogContentStyle& style) -> cx::Element {
-    auto format = style.text.view();
-    format.wrap = TextWrap::WordOrCharacter;
-    return cx::with_semantics(cx::text(text).format(format).color(style.color),
-                              { .role = SemanticsRole::Text, .label = String::make(text) });
+    return mat::text({ .value = String::make(text),
+                       .color = Some(Color(style.color)),
+                       .wrap  = Some(TextWrap::WordOrCharacter),
+                       .style = Some(TextFormatValue(style.text)) });
 }
 
 [[vui::compose]]
@@ -92,10 +93,7 @@ auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activat
                 format.wrap      = TextWrap::WordOrCharacter;
                 format.max_lines = 2;
                 format.overflow  = TextOverflow::Ellipsis;
-                return cx::text(scope.headline())
-                    .format(format)
-                    .color(scope.color)
-                    .hit_test_visible(false);
+                return scope.text(scope.headline()).format(format).hit_test_visible(false);
             },
     };
     if (show_cover) {
@@ -103,16 +101,16 @@ auto choice_row(BrowseRows rows, Index index, Index count, ActivateMedia activat
         args.leading = [key   = entry.key,
                         color = theme.colors.surface_container_highest](const mat::ListItemScope&) {
             constexpr Scalar side = 48;
-            return cover_art(key,
-                             side,
-                             cx::native(LayoutKind::Leaf)
-                                 .style(NodeStyleBuilder {}
-                                            .width(side)
-                                            .height(side)
-                                            .radius(8)
-                                            .background(color)
-                                            .hit_test_visible(false)
-                                            .build()));
+            return cover_art(
+                key,
+                side,
+                cx::native(
+                    LayoutKind::Leaf,
+                    {
+                        .style    = { .background = color, .radius = 8, .hit_test_visible = false },
+                        .modifier = cx::Modifier {}.size(side, side),
+                    },
+                    {}));
         };
     }
     return mat::list_item(rstd::move(args));
@@ -149,7 +147,8 @@ auto choice_footer(const MixChoiceList& choices, cx::OptionalAction<void()> load
                                                         : l10n::browse::no_playlists().as_str(),
                                     style));
     }
-    return cx::column(rstd::move(parts)).align_x(Alignment::Stretch).gap(4).padding(4);
+    return cx::column({ .modifier = cx::Modifier {}.padding(4), .gap = 4 }, rstd::move(parts))
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -216,21 +215,21 @@ auto bounded_choices(const MixChoiceList& choices, const Rc<const cx::RemountCon
                               return choice_footer(choices, load, style);
                           });
         });
-    auto       list    = cx::lazy_column(
-                             {
-                                 .state            = scroll,
-                                 .padding          = { 0, list_padding, 0, list_padding },
-                                 .spacing          = mat::list_item_segment_gap(),
-                                 .estimated_extent = row_estimate,
-                             },
-                             rstd::move(content))
-                             .reference(node)
-                             .width(width)
-                             .height(height);
+    auto list = cx::lazy_column(
+        {
+            .state            = scroll,
+            .padding          = { 0, list_padding, 0, list_padding },
+            .spacing          = mat::list_item_segment_gap(),
+            .estimated_extent = row_estimate,
+            .modifier         = cx::Modifier {}.size(width, height),
+            .reference        = node,
+        },
+        rstd::move(content));
     const bool advance = choices.has_more && count && ! choices.loading && ! choices.submitting &&
                          ! choices.load_error;
     if (advance && load) observe_choice_end(scroll, count + Index(extra), *load);
-    return page_scrollbar(rstd::move(list), node).width(width).height(height).hit_self(false);
+    return page_scrollbar(rstd::move(list), node, cx::Modifier {}.size(width, height))
+        .hit_self(false);
 }
 } // namespace
 
@@ -248,16 +247,15 @@ auto mix_choice_list(const MixChoiceList& choices, ActivateMedia activate,
         status.push(status_label(choices.write_error->as_str(), error));
     }
     return cx::element(
-               ChoiceBodyLayout {},
-               cx::elements({ cx::stack(rstd::move(status)),
-                              cx::with_constraints(
-                                  cx::Key { "mix-choices-viewport"_str },
-                                  [choices, header, activate, load, style, scroll](
-                                      cx::CompositionContext&, LayoutConstraints limits) {
-                                      return bounded_choices(
-                                          choices, header, activate, load, style, scroll, limits);
-                                  }) }))
-        .align_x(Alignment::Stretch)
-        .hit_self(false);
+        ChoiceBodyLayout {},
+        { .style = { .layout = { .horizontal = Alignment::Stretch }, .hit_self = false } },
+        cx::elements(
+            { cx::stack(rstd::move(status)),
+              cx::with_constraints(cx::Key { "mix-choices-viewport"_str },
+                                   [choices, header, activate, load, style, scroll](
+                                       cx::CompositionContext&, LayoutConstraints limits) {
+                                       return bounded_choices(
+                                           choices, header, activate, load, style, scroll, limits);
+                                   }) }));
 }
 } // namespace qcm::vui_ui

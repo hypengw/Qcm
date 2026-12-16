@@ -162,17 +162,20 @@ auto project_link(ProjectLink link, String label, mat::ButtonSlot icon) -> cx::E
 }
 
 auto space(Scalar height) -> cx::Element {
-    return cx::native(LayoutKind::Leaf).height(height).hit_test_visible(false);
+    return cx::native(
+        LayoutKind::Leaf,
+        { .style = { .hit_test_visible = false }, .modifier = cx::Modifier {}.height(height) },
+        {});
 }
 
+[[vui::compose]]
 auto about_text(ref<str> value, const mat::Theme& theme, mat::TypographyRole role,
                 float opacity = 1) -> cx::Element {
-    auto format      = theme.typography.get(role).format();
-    format.alignment = TextAlignment::Center;
-    format.wrap      = TextWrap::WordOrCharacter;
-    return cx::text(value)
-        .format(format)
-        .color(theme.colors.on_surface.opacity(opacity))
+    return mat::text({ .value     = String::make(value),
+                       .role      = role,
+                       .color     = Some(theme.colors.on_surface.opacity(opacity)),
+                       .alignment = Some(TextAlignment::Center),
+                       .wrap      = Some(TextWrap::WordOrCharacter) })
         .align_x(Alignment::Stretch);
 }
 } // namespace
@@ -196,9 +199,10 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
         rows.push(
             about_text(version, theme, Role::LabelMedium, .8f).key(cx::Key { "version"_str }));
     rows.push(about_text("hypengw"_str, theme, Role::LabelLarge).key(cx::Key { "author"_str }));
-    rows.push(cx::Column { space(8).key(cx::Key { "before-summary"_str }),
+    rows.push(cx::column({ .horizontal = Some(Alignment::Stretch) },
+                         { space(8).key(cx::Key { "before-summary"_str }),
                            about_text(window_text::summary().as_str(), theme, Role::BodyLarge),
-                           space(8).key(cx::Key { "after-summary"_str }) }
+                           space(8).key(cx::Key { "after-summary"_str }) })
                   .align_x(Alignment::Stretch));
     rows.push(
         project_link(ProjectLink::Website, window_text::project_website(), link_icon<globe_icon>())
@@ -207,27 +211,23 @@ auto about_popup(vui::Size size, mat::ClickAction close, ref<str> version = {}) 
                   .key(cx::Key { "issues"_str }));
 
     const auto inset   = rstd::cmp::min(Scalar(24), body.width / 4);
-    auto       column  = cx::column(rstd::move(rows))
-                             .width(body.width - 2 * inset)
-                             .align_x(Alignment::Center)
-                             .gap(8);
-    auto       content = cx::Column { space(4).key(cx::Key { "content-top"_str }),
-                                      rstd::move(column),
-                                      space(4).key(cx::Key { "content-bottom"_str }) }
-                             .width(body.width);
-    auto       style   = NodeStyleBuilder {}.width(body.width);
-    if (fit_height)
-        style.max_height(body.height - bottom);
-    else
-        style.height(body.height);
+    auto       content = cx::column(
+        { .modifier = cx::Modifier {}.width(body.width), .horizontal = Some(Alignment::Center) },
+        { space(4).key(cx::Key { "content-top"_str }),
+          cx::column({ .modifier = cx::Modifier {}.width(body.width - 2 * inset), .gap = 8 },
+                     rstd::move(rows)),
+          space(4).key(cx::Key { "content-bottom"_str }) });
     auto viewport = cx::scroll_view(rstd::move(content),
                                     { .motion          = { .enabled = true },
                                       .viewport_layout = { .fit_height = fit_height } })
-                        .style(style.build())
                         .reference(scroll);
-    auto page     = cx::Column { mat::interactive_scrollbar(
-                                     { .viewport = rstd::move(viewport), .scroll = scroll }),
-                                 space(bottom) };
+    if (fit_height) viewport = rstd::move(viewport).max_height(body.height - bottom);
+    auto bounds = cx::Modifier {}.width(body.width);
+    if (! fit_height) bounds = rstd::move(bounds).height(body.height);
+    auto page = cx::column(
+        { mat::interactive_scrollbar(
+              { .viewport = rstd::move(viewport), .scroll = scroll, .modifier = bounds }),
+          space(bottom) });
     return page_popup({
         .window      = size,
         .pane        = pane,

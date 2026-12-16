@@ -30,42 +30,31 @@ auto connection_page(ConnectionPhase phase, vui::Size size, mat::ClickAction ret
     constexpr Scalar inset = 16;
     const auto       width =
         rstd::cmp::min(Scalar(380), rstd::cmp::max(Scalar(0), size.width - 2 * inset));
-    auto label = cx::with_semantics(
-        cx::text(title.as_str())
-            .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
-            .color(waiting ? theme.colors.on_surface : theme.colors.error)
-            .align_x(Alignment::Center),
-        { .role = SemanticsRole::Text, .label = title.clone() });
-    auto control =
-        waiting
-            ? cx::Stack { mat::circular_progress_indicator(
-                              { .extent = Some(Scalar(32)), .label = l10n::window::connecting() }) }
-                  .align_x(Alignment::Center)
-            : mat::button({
-                              .label    = l10n::window::retry_connection(),
-                              .on_click = retry,
-                              .variant  = mat::ButtonVariant::Text,
-                          })
-                  .align_x(Alignment::Center);
-    auto body = cx::Column { rstd::move(label), rstd::move(control) }
-                    .width(width)
-                    .gap(12)
-                    .align_x(Alignment::Center)
-                    .align_y(Alignment::Center);
-    if (waiting) return cx::Stack { rstd::move(body) };
-    auto settings = mat::icon_button({
-        .label    = l10n::settings::settings(),
-        .on_click = open_settings,
-        .content =
-            [](const mat::ButtonContentScope& scope) {
-                return mat::symbol(icons::settings(), scope.icon_size, scope.color).unwrap();
-            },
-    });
-    return cx::Stack { rstd::move(body),
-                       cx::Stack { rstd::move(settings) }
-                           .align_x(Alignment::Start)
-                           .align_y(Alignment::End)
-                           .padding(inset) };
+    auto label =
+        mat::text({ .value = rstd::move(title),
+                    .role  = mat::TypographyRole::TitleMedium,
+                    .color = Some(Color(waiting ? theme.colors.on_surface : theme.colors.error)) });
+    auto control = waiting
+                       ? mat::circular_progress_indicator(
+                             { .extent = Some(Scalar(32)), .label = l10n::window::connecting() })
+                       : mat::button({ .label    = l10n::window::retry_connection(),
+                                       .on_click = retry,
+                                       .variant  = mat::ButtonVariant::Text });
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(size).background(theme.colors.surface) },
+        [&](cx::StackScope& panel) {
+            panel.add(cx::column(
+                { .modifier   = panel.align(Alignment::Center, Alignment::Center).width(width),
+                  .gap        = 12,
+                  .horizontal = Some(Alignment::Center) },
+                { rstd::move(label), rstd::move(control) }));
+            if (! waiting)
+                panel.add(cx::stack(
+                    { .modifier = panel.align(Alignment::Start, Alignment::End).padding(inset) },
+                    { mat::icon_button({ .label    = l10n::settings::settings(),
+                                         .on_click = open_settings,
+                                         .content = mat::button_icon_slot(icons::settings()) }) }));
+        });
 }
 } // namespace qcm::vui_ui
 

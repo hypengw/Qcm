@@ -27,10 +27,8 @@ auto window_frame(vui::host::WindowCaption* caption, vui::Size viewport, cx::Ele
                                            .controls = caption->controls(state),
                                            .actions  = rstd::move(actions) })
                        .key(cx::Key { "caption"_str }));
-    parts.push(cx::Stack { rstd::move(body) }
-                   .width(viewport.width)
-                   .height(viewport.height)
-                   .hit_self(false)
+    parts.push(cx::stack({ .modifier = cx::Modifier {}.size(viewport), .hit_self = false },
+                         { rstd::move(body) })
                    .key(cx::Key { "client-content"_str }));
     return cx::column(rstd::move(parts));
 }

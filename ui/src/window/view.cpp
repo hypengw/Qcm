@@ -426,33 +426,27 @@ auto playback_actions(BackendStore* store, cx::State<PlayerPopup> popup,
 
 [[vui::compose]]
 auto playing_favorite_button(BackendStore* store, i64 id, PlayingFavorite favorite) -> cx::Element {
-    auto label =
-        favorite.selected ? window_text::remove_from_favorites() : window_text::add_to_favorites();
-    return mat::tooltip_box({
-        .anchor = mat::icon_toggle_button({
-            .label   = label.clone(),
-            .checked = favorite.selected,
-            .on_change =
-                [store, id](bool) {
-                    store->toggle_playing_favorite(id);
-                },
-            .enabled = favorite.enabled && ! favorite.pending,
-            .content =
-                [favorite](const mat::ButtonContentScope& scope) {
-                    if (favorite.pending)
-                        return mat::circular_progress_indicator(
-                            { .extent = Some(vui::Scalar(18)),
-                              .label  = window_text::updating_favorite() });
-                    return mat::symbol(icons::favorite(),
-                                       scope.icon_size,
-                                       scope.color,
-                                       favorite.selected ? 1 : 0)
-                        .unwrap();
-                },
-        }),
+    return mat::icon_toggle_button({
+        .label   = favorite.selected ? window_text::remove_from_favorites()
+                                     : window_text::add_to_favorites(),
+        .checked = favorite.selected,
+        .on_change =
+            [store, id](bool) {
+                store->toggle_playing_favorite(id);
+            },
+        .enabled = favorite.enabled && ! favorite.pending,
+        .tooltip = mat::label_tooltip(),
         .content =
-            [label = rstd::move(label)](const mat::TooltipScope&) {
-                return mat::plain_tooltip({ .label = label.clone() });
+            [favorite](const mat::ButtonContentScope& scope) {
+                if (favorite.pending)
+                    return mat::circular_progress_indicator(
+                        { .extent = Some(vui::Scalar(18)),
+                          .label  = window_text::updating_favorite() });
+                return mat::symbol(icons::favorite(),
+                                   scope.icon_size,
+                                   scope.color,
+                                   favorite.selected ? 1 : 0)
+                    .unwrap();
             },
     });
 }
@@ -470,23 +464,20 @@ auto centered_status(ref<str> text, bool busy, cx::OptionalAction<void()> retry 
     using namespace vui;
     const auto       theme = mat::current_theme();
     Vec<cx::Element> children;
-    children.push(cx::text(text)
-                      .format(theme.typography.get(mat::TypographyRole::TitleMedium).format())
-                      .color(theme.colors.on_surface)
-                      .align_x(Alignment::Center));
-    if (busy) {
-        children.push(cx::Stack { mat::circular_progress_indicator(
-                                      { .extent = Some(Scalar(32)), .label = String::make(text) }) }
-                          .align_x(Alignment::Center));
-    }
-    if (retry)
-        children.push(mat::button({ .label = window_text::retry(), .on_click = *retry })
-                          .align_x(Alignment::Center));
-    return cx::Stack { cx::column(rstd::move(children))
-                           .padding(16)
-                           .gap(12)
-                           .align_x(Alignment::Center)
-                           .align_y(Alignment::Center) };
+    children.push(mat::text({ .value = String::make(text),
+                              .role  = mat::TypographyRole::TitleMedium,
+                              .color = Some(Color(theme.colors.on_surface)) }));
+    if (busy)
+        children.push(mat::circular_progress_indicator(
+            { .extent = Some(Scalar(32)), .label = String::make(text) }));
+    if (retry) children.push(mat::button({ .label = window_text::retry(), .on_click = *retry }));
+    return cx::stack([&](cx::StackScope& panel) {
+        panel.add(
+            cx::column({ .modifier = panel.align(Alignment::Center, Alignment::Center).padding(16),
+                         .gap      = 12,
+                         .horizontal = Some(Alignment::Center) },
+                       rstd::move(children)));
+    });
 }
 
 struct PageTarget {
@@ -618,7 +609,7 @@ auto album_page(const PageTarget& page, const WindowMedia& media, OpenDescriptio
                 store->play_album(detail->album.id.as_str());
             },
             page.detail->scroll));
-    return cx::stack(rstd::move(layers)).width(page.size.width).height(page.size.height);
+    return cx::stack({ .modifier = cx::Modifier {}.size(page.size) }, rstd::move(layers));
 }
 
 [[vui::compose]]
@@ -979,19 +970,18 @@ auto page_content(const WindowContent& window, const MainNavigation& nav, const 
     Vec<cx::Element> children;
     if (header)
         children.push(page_top_bar(page, window, nav, header).key(cx::Key { "page-top-bar"_str }));
-    children.push(cx::Stack { page_body(window, nav, media, page) }
-                      .width(page.size.width)
-                      .height(page.size.height)
+    children.push(cx::stack({ .modifier = cx::Modifier {}.size(page.size) },
+                            { page_body(window, nav, media, page) })
                       .key(cx::Key { "page-body"_str }));
-    auto style = NodeStyleBuilder {}.width(size.width).height(size.height);
+    auto modifier = cx::Modifier {}.size(size);
     if (detail || (ready && layout.tab == MainTab::Library)) {
-        style.clip({ true, Shape::rectangle({ 0, 0, size.width, size.height }) });
+        modifier = rstd::move(modifier).clip(0);
     } else if (! ready || (layout.compact && layout.tab == MainTab::Search)) {
-        style.background(mat::current_theme().colors.surface).radius(layout.radius);
-        if (layout.radius > 0)
-            style.clip({ true, { 0, 0, size.width, size.height }, layout.radius });
+        modifier =
+            rstd::move(modifier).background(mat::current_theme().colors.surface, layout.radius);
+        if (layout.radius > 0) modifier = rstd::move(modifier).clip(layout.radius);
     }
-    return cx::column(rstd::move(children)).style(style.build());
+    return cx::column({ .modifier = modifier }, rstd::move(children));
 }
 
 struct WindowLayout {
@@ -1162,7 +1152,7 @@ auto queue_popup(BackendStore* store, const PlaybackActions& actions, vui::Size 
         .back_label = window_text::back_from_queue(),
         .back       = close,
         .dismiss    = close,
-        .content    = cx::column(rstd::move(body)).width(inner.width).height(inner.height),
+        .content    = cx::column({ .modifier = cx::Modifier {}.size(inner) }, rstd::move(body)),
         .actions =
             [queue, actions, label = rstd::move(restart_label), restart_busy](
                 const mat::ButtonContentScope&) {
@@ -1227,24 +1217,24 @@ auto rail_header(bool expanded, bool back, Connect command) -> cx::Element {
     else
         brand.push(mat::symbol(icons::library_music(), 32, theme.colors.on_surface).unwrap());
     if (expanded)
-        brand.push(cx::text("Qcm"_str)
-                       .format(theme.typography.get(mat::TypographyRole::TitleLarge).format())
-                       .color(theme.colors.on_surface)
+        brand.push(mat::text({ .value = "Qcm"_Str,
+                               .role  = mat::TypographyRole::TitleLarge,
+                               .color = Some(Color(theme.colors.on_surface)) })
                        .align_y(Alignment::Center));
     const auto alignment = expanded ? Alignment::Start : Alignment::Center;
-    return cx::Column { cx::Stack { rstd::move(button) }.style(
-                            NodeStyleBuilder {}
-                                .transform({ .tx = expanded ? Scalar(24) : 0, .ty = 4 })
-                                .horizontal(alignment)
-                                .build()),
-                        cx::row(rstd::move(brand))
-                            .style(NodeStyleBuilder {}
-                                       .transform({ .tx = expanded ? Scalar(32) : 0 })
-                                       .gap(12)
-                                       .horizontal(alignment)
-                                       .build()) }
-        .width(expanded ? expanded_rail_width : collapsed_rail_width)
-        .gap(16);
+    auto       button_frame =
+        cx::native(LayoutKind::Stack,
+                   { .style = { .layout    = { .horizontal = alignment },
+                                .transform = { .tx = expanded ? Scalar(24) : 0, .ty = 4 } } },
+                   cx::elements({ rstd::move(button) }));
+    auto brand_row = cx::native(LayoutKind::Row,
+                                { .style = { .layout    = { .gap = 12, .horizontal = alignment },
+                                             .transform = { .tx = expanded ? Scalar(32) : 0 } } },
+                                rstd::move(brand));
+    return cx::column(
+        { .modifier = cx::Modifier {}.width(expanded ? expanded_rail_width : collapsed_rail_width),
+          .gap      = 16 },
+        { rstd::move(button_frame), rstd::move(brand_row) });
 }
 
 enum class RailPresentation
@@ -1377,10 +1367,10 @@ auto main_rail_footer(const MainRailArgs& args, const MainNavigation& nav) -> Op
             .icon     = main_icon(icons::info),
         }));
     if (footer.is_empty()) return None();
-    return Some(cx::column(rstd::move(footer))
-                    .width(args.width())
-                    .align_x(expanded ? Alignment::Stretch : Alignment::Center)
-                    .gap(expanded ? 0 : 12));
+    return Some(cx::column({ .modifier = cx::Modifier {}.width(args.width()),
+                             .gap      = expanded ? Scalar(0) : Scalar(12) },
+                           rstd::move(footer))
+                    .align_x(expanded ? Alignment::Stretch : Alignment::Center));
 }
 
 [[vui::compose]]
@@ -1393,36 +1383,33 @@ auto main_rail(MainRailArgs args, const MainNavigation& nav) -> cx::Element {
     const bool embedded       = args.presentation == RailPresentation::Embedded;
     auto       items          = main_rail_items(args, nav.select);
     auto       footer_content = main_rail_footer(args, nav);
-    auto       rail_style     = NodeStyleBuilder {}.min_height(height);
-    if (! embedded) rail_style.width(width);
-    auto rail     = mat::wide_navigation_rail(
-                        { .items    = rstd::move(items),
-                          .expanded = args.expanded,
-                          .options = { .insets = { 0, 0, 0, args.play_inset + 12 },
-                                       .header = Some(rail_header(args.expanded, args.back, args.menu)),
-                                       .container_color = Some(Color(theme.colors.surface_container)),
-                                       .expanded_width  = Some(Scalar(expanded_rail_width)),
-                                       .top_padding     = 12,
-                                       .modal           = modal,
-                                       .arrangement = args.presentation == RailPresentation::Collapsed
-                                                          ? mat::WideNavigationRailArrangement::Center
-                                                          : mat::WideNavigationRailArrangement::Top,
-                                       .footer      = rstd::move(footer_content),
-                                       .collapsed_arrangement =
-                                           embedded ? Some(mat::WideNavigationRailArrangement::Center)
-                                                    : None<mat::WideNavigationRailArrangement>() } })
-                        .style(rail_style.build());
-    auto viewport = NodeStyleBuilder {}
-                        .max_width(expanded_rail_width)
-                        .height(height)
-                        .background(theme.colors.surface_container);
-    if (! embedded) viewport.width(width);
+    const auto rail_width     = embedded ? None<Scalar>() : Some(Scalar(width));
+    auto       rail           = mat::wide_navigation_rail(
+                                    { .items    = rstd::move(items),
+                                      .expanded = args.expanded,
+                                      .options = { .insets = { 0, 0, 0, args.play_inset + 12 },
+                                                   .header = Some(rail_header(args.expanded, args.back, args.menu)),
+                                                   .container_color = Some(Color(theme.colors.surface_container)),
+                                                   .expanded_width = Some(Scalar(expanded_rail_width)),
+                                                   .top_padding    = 12,
+                                                   .modal          = modal,
+                                                   .arrangement = args.presentation == RailPresentation::Collapsed
+                                                                      ? mat::WideNavigationRailArrangement::Center
+                                                                      : mat::WideNavigationRailArrangement::Top,
+                                                   .footer = rstd::move(footer_content),
+                                                   .collapsed_arrangement =
+                                                       embedded ? Some(mat::WideNavigationRailArrangement::Center)
+                                                                : None<mat::WideNavigationRailArrangement>() } })
+                                    .width(rail_width)
+                                    .min_height(height);
+    auto       viewport       = cx::Modifier {}.height(height);
+    if (! embedded) viewport = rstd::move(viewport).width(width);
     if (modal)
-        viewport.clip(
-            { true,
-              theme.shapes.get(mat::ShapeRole::CornerLarge).resolve({ 0, 0, width, height }) });
+        viewport = rstd::move(viewport).clip(
+            theme.shapes.get(mat::ShapeRole::CornerLarge).resolve({ 0, 0, width, height }));
     return cx::scroll_view(rstd::move(rail), { .viewport_layout = { .fit_width = true } })
-        .style(viewport.build());
+        .max_width(expanded_rail_width)
+        .modifier(rstd::move(viewport).background(theme.colors.surface_container));
 }
 
 [[vui::compose]]
@@ -1452,9 +1439,7 @@ auto main_bottom_bar(MainTab current, SelectMainTab select) -> cx::Element {
                                              selected](const mat::ButtonContentScope& scope) {
                                                 auto format = scope.text_style.view();
                                                 format.bold = selected;
-                                                return cx::text(display.as_str())
-                                                    .format(format)
-                                                    .color(scope.color);
+                                                return scope.text(display.as_str()).format(format);
                                             },
                                         .indicator_width = Some(Scalar(64)) },
                            .icon    = main_icon(icon, selected ? 1 : 0),
@@ -1555,11 +1540,10 @@ auto expanded_player(BackendStore* store, vui::Size size, const WindowPlayback& 
     if (player->track->song_id > i64()) {
         options.detail_actions = [track = player->track, media, open_comments] {
             const MediaKey key { MediaKind::Song, track->song_id };
-            return cx::Row {
-                media_comments_button(open_comments, key, track->title.as_str()),
-                media_actions_button(
-                    *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above)
-            }
+            return cx::row(
+                       { media_comments_button(open_comments, key, track->title.as_str()),
+                         media_actions_button(
+                             *media, key, track->title.as_str(), {}, MediaMenuPlacement::Above) })
                 .align_x(Alignment::Center);
         };
     }
@@ -2178,22 +2162,20 @@ auto window_chrome(const WindowContent& window, const MainNavigation& nav,
                                      .body    = rstd::move(pane) })
                     .key(cx::Key { "main-pane-layout"_str }));
     if (navigation_height)
-        layers.push(cx::Stack { main_bottom_bar(navigation.pane.layout.tab, nav.select)
-                                    .height(navigation_height)
-                                    .width(size.width)
-                                    .align_y(Alignment::End) }
-                        .key(cx::Key { "main-navigation"_str })
-                        .width(size.width)
-                        .height(size.height)
-                        .hit_self(false));
-    auto chrome = cx::stack(rstd::move(layers))
-                      .key(cx::Key { "main-chrome"_str })
-                      .style(NodeStyleBuilder {}
-                                 .width(size.width)
-                                 .height(size.height)
-                                 .enabled(! now_playing)
-                                 .hit_test_visible(! now_playing)
-                                 .build());
+        layers.push(cx::stack({ .modifier = cx::Modifier {}.size(size), .hit_self = false },
+                              [&](cx::StackScope& panel) {
+                                  panel.add(
+                                      main_bottom_bar(navigation.pane.layout.tab, nav.select)
+                                          .modifier(panel.align(Alignment::Start, Alignment::End)
+                                                        .size(size.width, navigation_height)));
+                              })
+                        .key(cx::Key { "main-navigation"_str }));
+    auto chrome =
+        cx::native(LayoutKind::Stack,
+                   { .style    = { .hit_test_visible = ! now_playing, .enabled = ! now_playing },
+                     .modifier = cx::Modifier {}.size(size) },
+                   rstd::move(layers))
+            .key(cx::Key { "main-chrome"_str });
     return cx::with_semantics(rstd::move(chrome), { .exclude_subtree = now_playing });
 }
 
@@ -2251,35 +2233,30 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
     const bool has_error =
         error && (error->kind != ClientMessageKind::External || ! error->detail.is_empty());
     if (ready && has_error) {
-        auto format      = theme.typography.get(mat::TypographyRole::BodySmall).format();
-        format.max_lines = 1;
-        format.overflow  = TextOverflow::Ellipsis;
-        layers.push(cx::Stack { cx::text(present_message(*error).as_str())
-                                    .format(format)
-                                    .color(theme.colors.on_error_container) }
-                        .key(cx::Key { "main-error"_str })
-                        .width(size.width)
-                        .height(32)
-                        .padding(8)
-                        .background(theme.colors.error_container));
+        layers.push(cx::stack({ .modifier = cx::Modifier {}
+                                                .size(size.width, 32)
+                                                .background(theme.colors.error_container)
+                                                .padding(8) },
+                              { mat::text({ .value = present_message(*error),
+                                            .role  = mat::TypographyRole::BodySmall,
+                                            .color = Some(Color(theme.colors.on_error_container)),
+                                            .max_lines = Some(Index(1)),
+                                            .overflow  = Some(TextOverflow::Ellipsis) }) })
+                        .key(cx::Key { "main-error"_str }));
     }
 
     const auto phase = snapshot->phase;
     const auto scene = phase == BackendPhase::Connecting ? BackendPhase::Loading : phase;
-    const auto style =
-        NodeStyleBuilder {}
-            .width(size.width)
-            .height(size.height)
-            .background(compact ? theme.colors.surface : theme.colors.surface_container)
-            .build();
+    const auto surface = cx::Modifier {}.size(size).background(
+        compact ? theme.colors.surface : theme.colors.surface_container);
     return cx::animated_content(cx::Key { Serial(scene) },
-                                [content = cx::stack(rstd::move(layers)).style(style)] {
+                                [content = cx::stack({ .modifier = surface }, rstd::move(layers))] {
                                     return content;
                                 },
                                 { .transition = phase == BackendPhase::Rejected
                                                     ? None<cx::TimedTransition>()
                                                     : Some(page_replacement_motion()) })
-        .style(style);
+        .modifier(surface);
 }
 
 [[vui::compose]]
@@ -2348,12 +2325,12 @@ auto window_notices(const mat::SnackbarHostState& notices, vui::Scalar width, vu
     -> cx::Element {
     using namespace vui;
     const auto extent = rstd::cmp::min(Scalar(480), rstd::cmp::max(Scalar(0), width - 32));
-    return cx::Column { cx::native(LayoutKind::Leaf).height(32 + top_inset),
-                        mat::snackbar_host({ .state = notices }) }
-        .width(extent)
-        .align_x(Alignment::Center)
-        .align_y(Alignment::Start)
-        .hit_test_visible(false);
+    return cx::column({ .modifier = cx::Modifier {}.width(extent), .hit_test_visible = false },
+                      { cx::native(LayoutKind::Leaf,
+                                   { .modifier = cx::Modifier {}.height(32 + top_inset) },
+                                   {}),
+                        mat::snackbar_host({ .state = notices }) })
+        .align_x(Alignment::Center);
 }
 
 auto media_relations(BackendStore* store, PlayingPageState playing,
@@ -2549,7 +2526,10 @@ auto backend_screen(WindowContent window, CoverStore* covers,
     return cx::provide({ current_covers.provides(covers) },
                        cx::with_locale(ui_locale(preferences.language, locales->as_slice()),
                                        mat::with_theme({ .theme = theme, .content = [window] {
-                                                            return window_content(window);
+                                                            return mat::tooltip_host(
+                                                                { .content = [window] {
+                                                                    return window_content(window);
+                                                                } });
                                                         } })));
 }
 

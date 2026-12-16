@@ -64,25 +64,26 @@ auto detail_play_button(ref<str> label, mat::ClickAction play, cx::LazyState scr
     const auto visible = cx::state(show_detail_play(scroll.layout_info()));
     observe_detail_play_visibility(scroll, visible);
 
-    const auto page = cx::read(page_context).value;
-    return cx::Stack { mat::animate_floating_action_button({
-                           .visible = visible.get(),
-                           .button  = mat::floating_action_button({
-                               .label    = String::make(label),
-                               .on_click = rstd::move(play),
-                               .content  = mat::button_icon_slot(icons::play_arrow()),
-                           }),
-                           .options = { .hidden_scale  = .5,
-                                        .hidden_offset = { 16, 16 },
-                                        .duration_ns   = Some(Serial(200'000'000)) },
-                       }) }
+    const auto page   = cx::read(page_context).value;
+    auto       button = mat::animate_floating_action_button({
+        .visible = visible.get(),
+        .button  = mat::floating_action_button({
+            .label    = String::make(label),
+            .on_click = rstd::move(play),
+            .content  = mat::button_icon_slot(icons::play_arrow()),
+        }),
+        .options = { .hidden_scale  = .5,
+                     .hidden_offset = { 16, 16 },
+                     .duration_ns   = Some(Serial(200'000'000)) },
+    });
+    return cx::stack({ .modifier = cx::Modifier {}
+                                       .padding(page.content_padding)
+                                       .padding(Insets { .right  = 16 + page.margins.right,
+                                                         .bottom = 16 + page.margins.bottom }),
+                       .hit_self = false },
+                     { rstd::move(button) })
         .align_x(Alignment::End)
         .align_y(Alignment::End)
-        .modifier(cx::Modifier {}
-                      .padding(page.content_padding)
-                      .padding(Insets { .right  = 16 + page.margins.right,
-                                        .bottom = 16 + page.margins.bottom }))
-        .hit_self(false)
         .key(cx::Key { "detail-play"_str });
 }
 } // namespace qcm::vui_ui

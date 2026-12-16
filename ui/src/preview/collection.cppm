@@ -22,15 +22,17 @@ constexpr Scalar   max_content_width  = 840;
 constexpr Scalar   wide_header_width  = 520;
 constexpr Scalar   max_cover_extent   = 176;
 
-auto collection_label(ref<str> value, const mat::Theme& theme, mat::TypographyRole role,
-                      Color color, Index max_lines, Alignment alignment) -> cx::Element {
-    auto format      = theme.typography.get(role).format();
-    format.max_lines = max_lines;
-    format.overflow  = TextOverflow::Ellipsis;
-    if (alignment == Alignment::Center) format.alignment = TextAlignment::Center;
-    return cx::with_semantics(
-        cx::text(value).format(format).color(color).align_x(alignment).hit_test_visible(false),
-        { .role = SemanticsRole::Text, .label = String::make(value) });
+[[vui::compose]]
+auto collection_label(ref<str> value, mat::TypographyRole role, Color color, Index max_lines,
+                      Alignment alignment) -> cx::Element {
+    return mat::text({ .value     = String::make(value),
+                       .role      = role,
+                       .color     = Some(color),
+                       .alignment = alignment == Alignment::Center ? Some(TextAlignment::Center)
+                                                                   : None<TextAlignment>(),
+                       .max_lines = Some(max_lines),
+                       .overflow  = Some(TextOverflow::Ellipsis) })
+        .align_x(alignment);
 }
 
 [[vui::compose]]
@@ -47,41 +49,38 @@ auto collection_header(CollectionData data, Scalar width) -> cx::Element {
                             : kind == MediaKind::Playlist ? theme.colors.primary_container
                                                           : theme.colors.surface_container_highest;
 
-    auto       cover    = cx::native(LayoutKind::Leaf)
-                              .style(NodeStyleBuilder {}
-                                         .width(extent)
-                                         .height(extent)
-                                         .horizontal(Alignment::Center)
-                                         .vertical(Alignment::Center)
-                                         .background(color)
-                                         .radius(artist ? extent / 2 : Scalar(8))
-                                         .hit_test_visible(false)
-                                         .build());
+    auto cover = cx::native(LayoutKind::Leaf,
+                            { .style    = { .hit_test_visible = false },
+                              .modifier = cx::Modifier {}
+                                              .size(extent, extent)
+                                              .background(color, artist ? extent / 2 : Scalar(8)) },
+                            {});
     const auto subtitle = browse_subtitle(heading);
     auto       text     = cx::elements({ collection_label(browse_title(heading).as_str(),
-                                                          theme,
                                                           mat::TypographyRole::HeadlineMedium,
                                                           theme.colors.on_surface,
                                                           2,
                                                           alignment) });
     if (! subtitle.is_empty()) {
         text.push(collection_label(subtitle.as_str(),
-                                   theme,
                                    mat::TypographyRole::BodyMedium,
                                    theme.colors.on_surface_variant,
                                    3,
                                    alignment));
     }
-    auto words = cx::column(rstd::move(text))
-                     .width(wide ? width - extent - gap : width)
-                     .align_y(Alignment::Center)
-                     .gap(8)
-                     .hit_self(false);
-    return cx::native(wide ? LayoutKind::Row : LayoutKind::Column,
-                      cx::elements({ rstd::move(cover), rstd::move(words) }))
-        .align_x(Alignment::Stretch)
-        .gap(gap)
-        .hit_self(false);
+    auto words =
+        cx::column({ .modifier = cx::Modifier {}.width(wide ? width - extent - gap : width),
+                     .gap      = 8,
+                     .hit_self = false },
+                   rstd::move(text));
+    auto parts = cx::elements({ rstd::move(cover), rstd::move(words) });
+    if (wide)
+        return cx::row({ .gap = gap, .vertical = Some(Alignment::Center), .hit_self = false },
+                       rstd::move(parts))
+            .align_x(Alignment::Stretch);
+    return cx::column({ .gap = gap, .horizontal = Some(Alignment::Center), .hit_self = false },
+                      rstd::move(parts))
+        .align_x(Alignment::Stretch);
 }
 
 [[vui::compose]]
@@ -158,15 +157,13 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
                             .content_type = Some(cx::Key { "collection-empty"_str }) },
                           [detail] {
                               const auto theme = mat::current_theme();
-                              return cx::Stack { collection_label(
-                                                     collection_empty_message(detail).as_str(),
-                                                     theme,
+                              return cx::stack(
+                                  { .modifier = cx::Modifier {}.padding(8), .hit_self = false },
+                                  { collection_label(collection_empty_message(detail).as_str(),
                                                      mat::TypographyRole::BodyMedium,
                                                      theme.colors.on_surface_variant,
                                                      2,
-                                                     Alignment::Center) }
-                                  .padding(8)
-                                  .hit_self(false);
+                                                     Alignment::Center) });
                           });
                 return;
             }
@@ -189,20 +186,19 @@ auto collection_view(BrowseRows rows, CollectionData detail, ActivateMedia activ
                        });
         });
 
-    auto list = cx::lazy_column({ .state                   = scroll,
-                                  .padding                 = { inset, top, inset, 2 * top },
-                                  .spacing                 = mat::list_item_segment_gap(),
-                                  .estimated_extent        = 64,
-                                  .max_materialized        = 160,
-                                  .retained_slots_per_type = 4 },
-                                rstd::move(content))
-                    .width(width)
-                    .height(viewport.height)
-                    .align_x(Alignment::Center);
-    return cx::Stack { rstd::move(list) }
-        .width(viewport.width)
-        .height(viewport.height)
-        .hit_self(false);
+    return cx::stack(
+        { .modifier = cx::Modifier {}.size(viewport), .hit_self = false },
+        [&](cx::StackScope& panel) {
+            panel.add(cx::lazy_column({ .state                   = scroll,
+                                        .padding                 = { inset, top, inset, 2 * top },
+                                        .spacing                 = mat::list_item_segment_gap(),
+                                        .estimated_extent        = 64,
+                                        .max_materialized        = 160,
+                                        .retained_slots_per_type = 4,
+                                        .modifier = panel.align(Alignment::Center, Alignment::Start)
+                                                        .size(width, viewport.height) },
+                                      rstd::move(content)));
+        });
 }
 } // namespace
 

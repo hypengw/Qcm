@@ -38,6 +38,6 @@ using ChangeLibraryCriteria = cx::Action<void(LibraryCriteria)>;
 export namespace qcm::vui_ui
 {
 [[vui::compose]]
-auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change, vui::Scalar width,
-                   cx::ContentFor<cx::Element> body) -> cx::Element;
+auto library_tools(const LibraryCriteria& criteria, ChangeLibraryCriteria change,
+                   cx::Modifier modifier, cx::ContentFor<cx::Element> body) -> cx::Element;
 } // namespace qcm::vui_ui

@@ -41,7 +41,9 @@ export auto prepare_svg_icon(slice<u8> source) -> Option<vui::svg::Picture> {
     return vui::svg::prepare(*document).ok();
 }
 
-export auto svg_icon(const vui::svg::Picture& picture, vui::Color foreground = {}) -> cx::Element {
-    return cx::native(vui::LayoutKind::Leaf).behavior(SvgIconPainter { picture, foreground });
+export auto svg_icon(const vui::svg::Picture& picture, vui::Color foreground = {},
+                     cx::NativeOptions options = {}) -> cx::Element {
+    return cx::native(vui::LayoutKind::Leaf, rstd::move(options), {})
+        .behavior(SvgIconPainter { picture, foreground });
 }
 } // namespace qcm::vui_ui

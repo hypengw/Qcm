@@ -50,50 +50,51 @@ auto settings_header(SettingsSearchState state, vui::Scalar width, bool wide, bo
     using namespace vui;
     const auto       theme  = mat::current_theme();
     const auto       search = state.set_expanded(true);
-    const auto       center = Alignment::Center;
-    Vec<cx::Element> children;
-    children.push(cx::native(LayoutKind::Leaf).width(wide ? 20 : 12).hit_self(false));
-
-    auto title = cx::text(l10n::settings::settings())
-                     .color(theme.colors.primary)
-                     .format(theme.typography.get(mat::TypographyRole::TitleLarge).format());
-    children.push(rstd::move(title).align_y(center));
-    children.push(cx::native(LayoutKind::Leaf).weight(1).hit_self(false));
-    if (wide) {
-        children.push(mat::search_bar(
-                          {
-                              .query           = state.query->clone(),
-                              .anchor          = state.anchor,
-                              .on_open         = search,
-                              .placeholder     = l10n::settings::search_settings(),
-                              .semantic_label  = l10n::settings::search_settings(),
-                              .enabled         = ! locked,
-                              .container_color = Some(Color(theme.colors.surface_container_lowest)),
-                              .expanded        = Some(state.expanded.get()),
-                              .size            = settings_search_size,
-                          })
-                          .width(360)
-                          .align_y(center));
-        children.push(cx::native(LayoutKind::Leaf).width(68).hit_self(false));
-    } else {
-        children.push(mat::icon_button({
-                                           .label    = l10n::settings::search_settings(),
-                                           .on_click = search,
-                                           .enabled  = ! locked,
-                                           .content  = mat::button_icon_slot(icons::search()),
-                                       })
-                          .align_y(center));
-    }
-    children.push(mat::icon_button({
-                                       .label    = l10n::settings::close_settings(),
-                                       .on_click = dismiss,
-                                       .enabled  = ! locked,
-                                       .content  = mat::button_icon_slot(icons::close()),
-                                   })
-                      .align_y(center));
-    auto row = cx::row(rstd::move(children)).width(width).height(60).padding(4);
-    if (! wide) row = rstd::move(row).reference(state.anchor);
-    return rstd::move(row).key(
+    auto             header = cx::row(
+        {
+            .modifier  = cx::Modifier {}.size(width, 60).padding(4),
+            .vertical  = Some(Alignment::Center),
+            .reference = wide ? None<cx::NodeRef>() : Some(cx::NodeRef(state.anchor)),
+        },
+        [&](cx::RowScope& row) {
+            row.add(cx::native(LayoutKind::Leaf).width(wide ? 20 : 12).hit_self(false));
+            row.add(mat::text({ .value = l10n::settings::settings(),
+                                .role  = mat::TypographyRole::TitleLarge,
+                                .color = Some(Color(theme.colors.primary)) }));
+            row.add(cx::native(LayoutKind::Leaf,
+                               { .style = { .hit_self = false }, .modifier = row.weight(1) },
+                               {}));
+            if (wide) {
+                row.add(mat::search_bar({
+                                            .query          = state.query->clone(),
+                                            .anchor         = state.anchor,
+                                            .on_open        = search,
+                                            .placeholder    = l10n::settings::search_settings(),
+                                            .semantic_label = l10n::settings::search_settings(),
+                                            .enabled        = ! locked,
+                                            .container_color =
+                                                Some(Color(theme.colors.surface_container_lowest)),
+                                            .expanded = Some(state.expanded.get()),
+                                            .size     = settings_search_size,
+                                        })
+                            .width(360));
+                row.add(cx::native(LayoutKind::Leaf).width(68).hit_self(false));
+            } else {
+                row.add(mat::icon_button({
+                    .label    = l10n::settings::search_settings(),
+                    .on_click = search,
+                    .enabled  = ! locked,
+                    .content  = mat::button_icon_slot(icons::search()),
+                }));
+            }
+            row.add(mat::icon_button({
+                .label    = l10n::settings::close_settings(),
+                .on_click = dismiss,
+                .enabled  = ! locked,
+                .content  = mat::button_icon_slot(icons::close()),
+            }));
+        });
+    return rstd::move(header).key(
         cx::Key { wide ? "settings-search-bar"_str : "settings-search-button"_str });
 }
 
