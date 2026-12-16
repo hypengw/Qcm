@@ -370,13 +370,9 @@ auto ResourceCache::authorize_file_client(ref<str> key) const -> ServiceResult<e
 #endif
 }
 auto ResourceCache::authenticated_file_client(const Headers& headers) const -> Option<String> {
-    usize count {};
-    for (const auto& field : headers.as_slice())
-        if (field.name.matches("qcm-file-client"_str)) ++count;
-    auto input = headers.get("qcm-file-client"_str);
-    if (count != usize(1) || input.is_none() || (*input)->as_slice().len() != usize(32))
-        return None();
-    auto digest = licrypto::sha256_hex((*input)->as_slice());
+    auto input = headers.get_unique("qcm-file-client"_str);
+    if (input.is_err() || ! *input || (**input)->as_slice().len() != usize(32)) return None();
+    auto digest = licrypto::sha256_hex((**input)->as_slice());
     if (digest.is_err()) {
         rstd::log::warn("file client hashing failed: {}", digest.as_ref().unwrap_err());
         return None();
@@ -386,52 +382,26 @@ auto ResourceCache::authenticated_file_client(const Headers& headers) const -> O
     return Some(rstd::move(digest).unwrap());
 }
 auto ResourceCache::file_client_for(const Headers& headers) const -> Option<String> {
-    usize count {};
-    for (const auto& field : headers.as_slice())
-        if (field.name.matches("qextra-image-transport"_str)) ++count;
-    auto transport = value(headers, "qextra-image-transport"_str);
-    if (count != usize(1) || transport.is_none() || *transport != "file-lease-v1"_str)
-        return None();
+    auto transport = headers.get_unique_text("qextra-image-transport"_str);
+    if (transport.is_err() || *transport != Some("file-lease-v1"_str)) return None();
     return authenticated_file_client(headers);
 }
-auto ResourceCache::file_lease_response(Option<Arc<ResourceCache>> cache, ref<str> method,
-                                        ref<str> path, const Headers& headers)
-    -> coro<Option<Response>> {
-    constexpr auto prefix = "/resource-file-leases/"_str;
-    if (! path.starts_with(prefix)) co_return None();
-    auto reply = [](int status) {
-        auto result = empty_response(i32(status));
-        (void)result.headers.set("cache-control"_str, "no-store"_str);
-        return result;
-    };
-    auto client = cache.is_some() ? (*cache)->authenticated_file_client(headers) : None<String>();
-    if (client.is_none()) co_return Some(reply(403));
-    auto rest  = path.get(prefix.len(), path.len()).unwrap();
-    auto pair  = rest.split_once("/"_str);
-    bool renew = pair.is_some();
-    auto token = renew ? rstd::get<0>(*pair) : rest;
-    if (renew && rstd::get<1>(*pair) != "renew"_str) co_return Some(reply(404));
+
+auto ResourceCache::file_lease(const Headers& headers, ref<str> token) const
+    -> Result<FileLease, FileLeaseError> {
+    auto client = authenticated_file_client(headers);
+    if (! client) return Err(FileLeaseError::Forbidden);
     if (token.len() != usize(32) || liuuid::Uuid::parse_str(token).is_err())
-        co_return Some(reply(404));
-    if ((*cache)->state_->store.is_none()) co_return Some(reply(503));
-    int status = 405;
-    if (method == "POST"_str && renew) {
-        auto result =
-            co_await (*cache)->storage().renew_file(String::make(token), rstd::move(*client));
-        if (result.is_err())
-            rstd::log::warn("file lease renewal failed: {}", result.as_ref().unwrap_err());
-        status = result.is_err() ? 503 : *result ? 204 : 410;
-    } else if (method == "DELETE"_str && ! renew) {
-        auto result =
-            co_await (*cache)->storage().release_file(String::make(token), rstd::move(*client));
-        if (result.is_err())
-            rstd::log::warn("file lease release failed: {}", result.as_ref().unwrap_err());
-        status = result.is_err() ? 503 : 204;
-    }
-    auto result = reply(status);
-    if (renew && status == 204)
-        (void)result.headers.set("qcm-file-lease-seconds"_str,
-                                 rstd::format("{}", LEASE_SECONDS.to_primitive()).as_str());
-    co_return Some(rstd::move(result));
+        return Err(FileLeaseError::InvalidToken);
+    if (! state_->store) return Err(FileLeaseError::Unavailable);
+    return Ok(FileLease(owner(), String::make(token), rstd::move(*client)));
+}
+
+auto ResourceCache::FileLease::renew() && -> coro<Result<Option<u64>, Error>> {
+    return cache_->storage().renew_file(rstd::move(token_), rstd::move(client_));
+}
+
+auto ResourceCache::FileLease::release() && -> coro<Result<empty, Error>> {
+    return cache_->storage().release_file(rstd::move(token_), rstd::move(client_));
 }
 } // namespace qcm::backend::resource_cache

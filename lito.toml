@@ -37,7 +37,7 @@ rstd-macro = { version = "0.1.17" }
 rstd-serde = { version = "0.1.12" }
 liproto = { version = "0.1.0" }
 liproto-codegen = { version = "0.1.1" }
-liserveto = { version = "0.1.0" }
+liserveto = { version = "0.1.5" }
 liwebsocketo = { version = "0.1.1" }
 lifetchto = { version = "0.1.1" }
 lihttpto = { version = "0.1.2" }

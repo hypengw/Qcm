@@ -2,6 +2,12 @@ module;
 #include <rstd/macro.hpp>
 module qcm.backend;
 import :api.http;
+import :api.file_lease_http;
+import :api.playback_http;
+import :api.resource_http;
+import :api.websocket;
+import :event;
+import :server;
 import :error_response;
 import :memory;
 import :service;
@@ -10,10 +16,8 @@ import liserveto;
 import liproto;
 import qcm.protocol.wire;
 import rstd.log;
-using alloc::rc::make_rc;
 using alloc::rc::Rc;
 using rstd::async::coro;
-using rstd::bytes::Bytes;
 using rstd::sync::Arc;
 using rstd::sync::Mutex;
 using namespace rstd::prelude;
@@ -26,22 +30,39 @@ auto qcm_http_response(HttpResponseResult result) -> liserveto::ResponseResult {
     return Ok(rstd::move(*result));
 }
 
-static auto
-complete_http_response(Rc<Mutex<rstd::async::oneshot::Sender<ProcessResult<QcmMessage>>>> sender,
-                       ProcessResult<QcmMessage> response) -> coro<ProcessResult<empty>> {
-    auto guard = sender->lock().unwrap();
-    (void)guard->send(rstd::move(response));
-    co_return Ok(empty {});
+auto qcm_http_endpoint(const Rc<QcmService>& service, HttpAction action) -> liserveto::Endpoint {
+    return qcm_http_endpoint([service = service.clone(), action](liserveto::Request request) {
+        return action(service.clone(), rstd::move(request));
+    });
+}
+
+auto parameter_text(const liserveto::Request& request, ref<str> name) -> ProcessResult<ref<str>> {
+    auto bytes = request.parameter(name);
+    if (! bytes) return Err(ProcessError::NotFound());
+    auto value = rstd::str_::from_utf8(*bytes);
+    if (value.is_err()) return Err(ProcessError::NotFound());
+    return Ok(*value);
+}
+
+auto parameter_id(const liserveto::Request& request, ref<str> name) -> ProcessResult<i64> {
+    auto text = rstd_try(parameter_text(request, name));
+    if (text.is_empty() || ! rstd::ascii::is_digit(text.as_bytes()[usize()]))
+        return Err(ProcessError::NotFound());
+    auto value = rstd::from_str<i64>(text);
+    if (value.is_err()) return Err(ProcessError::NotFound());
+    return Ok(*value);
 }
 
 static auto process_http_message(Rc<QcmService> service, QcmMessage request,
                                  Arc<ProtocolSession> protocol) -> coro<ProcessResult<QcmMessage>> {
-    auto channel = rstd::async::oneshot::channel<ProcessResult<QcmMessage>>();
-    auto sender  = make_rc<Mutex<rstd::async::oneshot::Sender<ProcessResult<QcmMessage>>>>(
-        rstd::move(channel.get<0>()));
+    using Reply  = ProcessResult<QcmMessage>;
+    using Sender = rstd::async::oneshot::Sender<Reply>;
+    auto channel = rstd::async::oneshot::channel<Reply>();
     auto sink =
-        ResponseSink::make([sender = rstd::move(sender)](i32, ProcessResult<QcmMessage> response) {
-            return complete_http_response(sender.clone(), rstd::move(response));
+        ResponseSink::make([sender = Box<Mutex<Sender>>::make(rstd::move(channel.get<0>()))](
+                               i32, Reply response) -> coro<ProcessResult<empty>> {
+            (void)sender->lock().unwrap()->send(rstd::move(response));
+            co_return Ok(empty {});
         });
     auto processed = rstd_co_try(co_await service.get()->process_request(
         service.clone(), rstd::move(request), *protocol, rstd::move(sink)));
@@ -66,8 +87,14 @@ static auto http_process_response(i32 id, ProcessResult<QcmMessage> result) -> H
     return Ok(liserveto::Response::bytes(rstd::move(encoded)));
 }
 
-static auto qcm_http_post(Rc<QcmService> service, Arc<SessionSlot> session,
+static auto protocol_post(Rc<QcmService> service, const SessionRegistry& sessions,
                           liserveto::Request request) -> coro<HttpResponseResult> {
+    auto session = sessions.active_session();
+    if (! session) {
+        liserveto::Response unavailable;
+        unavailable.head.status = lihttpto::StatusCode::make(u16(503)).unwrap();
+        co_return Ok(rstd::move(unavailable));
+    }
     auto collected = rstd_co_try(co_await request.collect(u64(65536)), [](auto error) {
         return ProcessError::internal(rstd::move(error));
     });
@@ -77,78 +104,31 @@ static auto qcm_http_post(Rc<QcmService> service, Arc<SessionSlot> session,
             i32(), Err(ProcessError::decode(rstd::move(decoded).unwrap_err())));
     const auto id       = decoded->f_id;
     auto       response = co_await rstd::async::select(
-        rstd::async::into_future(
-            process_http_message(service.clone(), rstd::move(*decoded), session->protocol())),
+        rstd::async::into_future(process_http_message(
+            rstd::move(service), rstd::move(*decoded), (*session)->protocol())),
         rstd::async::select(request.shutdown.notified(), request.lifetime.finished()));
     if (response.is_right()) co_return Err(ProcessError::internal("HTTP request cancelled"_str));
     co_return http_process_response(id, rstd::move(response).unwrap_left());
 }
 
-static auto qcm_http_post_request(Rc<QcmService> service, Arc<SessionRegistry> sessions,
-                                  liserveto::Request request) -> coro<HttpResponseResult> {
-    auto session = sessions->active_session();
-    if (session.is_none()) {
-        liserveto::Response unavailable;
-        unavailable.head.status = lihttpto::StatusCode::make(u16(503)).unwrap();
-        co_return Ok(rstd::move(unavailable));
-    }
-    co_return co_await qcm_http_post(service.clone(), rstd::move(*session), rstd::move(request));
-}
+auto qcm_endpoint(Rc<QcmService> service, Arc<SessionRegistry> sessions) -> liserveto::Endpoint {
+    liserveto::Router router;
+    router.merge(websocket_routes(service.clone(), sessions.clone())).unwrap();
+    router.merge(resource_http_routes(service.clone())).unwrap();
+    router.merge(playback_http_routes(service.clone())).unwrap();
 
-static auto dispatch_qcm_http(liserveto::Endpoint post, liserveto::Endpoint routes,
-                              liserveto::Request request) -> coro<liserveto::ResponseResult> {
-    if (request.head().line.method.as_str() == "POST"_str &&
-        ! request.head().line.resource.escaped_path.as_str().starts_with("/playback/"_str))
-        co_return co_await post.call(rstd::move(request));
-    co_return co_await routes.call(rstd::move(request));
-}
-
-auto qcm_http_dispatch(Rc<QcmService> service, Arc<SessionRegistry> sessions,
-                       liserveto::Endpoint routes) -> liserveto::Endpoint {
-    auto post = qcm_http_endpoint([service  = rstd::move(service),
-                                   sessions = rstd::move(sessions)](liserveto::Request request) {
-        return qcm_http_post_request(service.clone(), sessions.clone(), rstd::move(request));
-    });
-    return liserveto::Endpoint::make(
-        [post = rstd::move(post), routes = rstd::move(routes)](liserveto::Request request) {
-            return dispatch_qcm_http(post.clone(), routes.clone(), rstd::move(request));
+    // Legacy clients POST protobuf to arbitrary paths, including registered GET routes.
+    return liserveto::middleware(
+        rstd::move(router).into_endpoint(),
+        [service = rstd::move(service), sessions = rstd::move(sessions)](
+            liserveto::Request request, liserveto::Next next) -> coro<liserveto::ResponseResult> {
+            const auto& line = request.head().line;
+            auto        path = line.resource.escaped_path.as_str();
+            if (line.method == lihttpto::KnownMethod::Post &&
+                ! path.starts_with("/playback/"_str) && ! path.starts_with(file_lease_prefix))
+                co_return qcm_http_response(
+                    co_await protocol_post(service.clone(), *sessions, rstd::move(request)));
+            co_return co_await next.call(rstd::move(request));
         });
-}
-
-auto parameter_text(const liserveto::Request& request, ref<str> name) -> String {
-    auto value = request.parameter(name);
-    if (value.is_none()) return String::make();
-    auto bytes = Vec<u8>::make();
-    for (const auto& byte : *value) bytes.push(u8(byte));
-    return String::from_utf8_unchecked(rstd::move(bytes));
-}
-
-auto parse_i64(ref<str> text) -> Option<i64> {
-    if (text.is_empty()) return None();
-    i64 value {};
-    for (auto byte : text.as_bytes()) {
-        auto digit = byte.to_primitive();
-        if (digit < '0' || digit > '9') return None();
-        auto number = static_cast<long long>(digit - '0');
-        if (value.to_primitive() > (i64::MAX.to_primitive() - number) / 10) return None();
-        value = i64(value.to_primitive() * 10 + number);
-    }
-    return Some(value);
-}
-
-auto text_byte_index(ref<str> text, char needle, rstd::size_t from) -> Option<rstd::size_t> {
-    auto bytes = text.as_bytes();
-    for (rstd::size_t index = from; index < bytes.len().to_primitive(); ++index)
-        if (bytes[usize(index)].to_primitive() == static_cast<unsigned char>(needle))
-            return Some(index);
-    return None();
-}
-
-auto text_byte_slice(ref<str> text, rstd::size_t begin, rstd::size_t end) -> String {
-    auto bytes = text.as_bytes();
-    auto out   = Vec<u8>::make();
-    for (rstd::size_t index = begin; index < end && index < bytes.len().to_primitive(); ++index)
-        out.push(u8(bytes[usize(index)]));
-    return String::from_utf8_unchecked(rstd::move(out));
 }
 } // namespace qcm::backend

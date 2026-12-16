@@ -58,7 +58,7 @@ liorm-macro = { workspace = true }
 licrypto = { workspace = true, features = ["openssl"] }
 liuuid = { workspace = true, pub = true }
 liproto = { workspace = true, pub = true }
-liserveto = { workspace = true, pub = true, features = ["websocket"] }
+liserveto = { workspace = true, pub = true, features = ["json", "websocket"] }
 liwebsocketo = { workspace = true, pub = true }
 lifetchto = { workspace = true, pub = true, features = ["tls"] }
 liunicode = { workspace = true, pub = true }

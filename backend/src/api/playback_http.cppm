@@ -6,7 +6,6 @@ import rstd;
 import rstd.json;
 using alloc::rc::Rc;
 using rstd::async::coro;
-using rstd::sync::Arc;
 using namespace rstd::prelude;
 
 export namespace qcm::backend
@@ -26,7 +25,6 @@ struct PlaybackResourceHttpRequest {
     usize  index;
     String path;
     String query;
-    bool   head;
 };
 
 auto playback_body_json(liserveto::Request& request, bool allow_empty)
@@ -37,5 +35,6 @@ auto playback_resolve_http_request(liserveto::Request& request)
     -> coro<ProcessResult<PlaybackResolveHttpRequest>>;
 auto playback_resource_http_request(const liserveto::Request& request)
     -> ProcessResult<PlaybackResourceHttpRequest>;
-auto install_playback_http_routes(liserveto::Router& router, Rc<QcmService> service) -> void;
+auto playback_resource_routes(liserveto::Endpoint endpoint) -> liserveto::Router;
+auto playback_http_routes(Rc<QcmService> service) -> liserveto::Router;
 } // namespace qcm::backend

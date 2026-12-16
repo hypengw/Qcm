@@ -631,7 +631,7 @@ auto Store::local_file(Version version, String client) const -> StorageFuture<Op
     });
 }
 
-auto Store::renew_file(String token, String client) const -> StorageFuture<bool> {
+auto Store::renew_file(String token, String client) const -> StorageFuture<Option<u64>> {
     return call([token = rstd::move(token), client = rstd::move(client)](Storage& s) {
         return s.renew_file(token.as_str(), client.as_str());
     });

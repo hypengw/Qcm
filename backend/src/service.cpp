@@ -286,13 +286,10 @@ auto QcmService::authorize_file_client(ref<str> key) -> Result<empty, resource_c
     return (*resource_store_)->authorize_file_client(key);
 }
 
-auto QcmService::file_lease_response(ref<str> method, ref<str> path,
-                                     const lihttpto::Headers& headers)
-    -> coro<Option<resource_cache::Response>> {
-    Option<Arc<resource_cache::ResourceCache>> cache;
-    if (resource_store_.is_some()) cache = Some((*resource_store_).clone());
-    return resource_cache::ResourceCache::file_lease_response(
-        rstd::move(cache), method, path, headers);
+auto QcmService::file_lease(const lihttpto::Headers& headers, ref<str> token) const
+    -> Result<resource_cache::ResourceCache::FileLease, resource_cache::FileLeaseError> {
+    if (! resource_store_) return Err(resource_cache::FileLeaseError::Forbidden);
+    return (*resource_store_)->file_lease(headers, token);
 }
 
 auto QcmService::temporary_provider(ref<str> key) -> TmpProviderHandle {

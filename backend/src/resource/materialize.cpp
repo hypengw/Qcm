@@ -517,9 +517,9 @@ auto Storage::acquire_file(i64 id, ref<str> client) -> DbResult<Option<LocalFile
     return Ok(Some(LocalFile {
         rstd::move(path), rstd::move(lease_token), LEASE_SECONDS, rstd::move(generation) }));
 }
-auto Storage::renew_file(ref<str> lease_token, ref<str> client) -> DbResult<bool> {
+auto Storage::renew_file(ref<str> lease_token, ref<str> client) -> DbResult<Option<u64>> {
     rstd_try(expire_leases());
-    if (clock_uncertain) return Ok(false);
+    if (clock_uncertain) return Ok(None());
     i64 id {};
     {
         auto row    = rstd_try(db.query(materialize_detail::renewable_version_query,
@@ -527,7 +527,7 @@ auto Storage::renew_file(ref<str> lease_token, ref<str> client) -> DbResult<bool
                                         parameter("client"_str, client),
                                         parameter("now"_str, lease_now())));
         auto leased = rstd_try(liorm::sqlito::optional_scalar<i64>(row));
-        if (leased.is_none()) return Ok(false);
+        if (leased.is_none()) return Ok(None());
         id = *leased;
     }
     auto value      = rstd_try(load(id));
@@ -544,13 +544,13 @@ auto Storage::renew_file(ref<str> lease_token, ref<str> client) -> DbResult<bool
     }
     if (corrupt) {
         rstd_try(retire_corrupt(id));
-        return Ok(false);
+        return Ok(None());
     }
     rstd_try(persist_clock());
     rstd_try(db.execute(materialize_detail::renew_lease_query,
                         parameter("expires"_str, lease_now() + LEASE_SECONDS),
                         parameter("token"_str, lease_token),
                         parameter("client"_str, client)));
-    return Ok(true);
+    return Ok(Some(u64(LEASE_SECONDS)));
 }
 } // namespace qcm::backend::resource_cache

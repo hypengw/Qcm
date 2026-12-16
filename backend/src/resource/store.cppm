@@ -85,7 +85,7 @@ public:
     auto update_object(ObjectMetadata meta) const -> StorageFuture<empty>;
     auto window(Version version, Range range) const -> StorageFuture<Window>;
     auto local_file(Version version, String client) const -> StorageFuture<Option<LocalFile>>;
-    auto renew_file(String token, String client) const -> StorageFuture<bool>;
+    auto renew_file(String token, String client) const -> StorageFuture<Option<u64>>;
     auto release_file(String token, String client) const -> StorageFuture<empty>;
 };
 } // namespace qcm::backend::resource_cache

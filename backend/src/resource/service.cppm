@@ -29,6 +29,13 @@ struct ResourceRequest {
     auto                  clone() const -> ResourceRequest;
 };
 
+enum class FileLeaseError
+{
+    Forbidden,
+    InvalidToken,
+    Unavailable
+};
+
 class ResourceCache {
     template<typename T>
     using ServiceResult = Result<T, Error>;
@@ -118,8 +125,19 @@ public:
     auto forward(Response response) const -> coro<ServiceResult<ResourceDelivery>>;
     auto object_response(ResourceRequest request) const -> coro<ServiceResult<ResourceDelivery>>;
     auto authorize_file_client(ref<str> key) const -> ServiceResult<empty>;
-    static auto file_lease_response(Option<Arc<ResourceCache>> cache, ref<str> method,
-                                    ref<str> path, const Headers& headers)
-        -> coro<Option<Response>>;
+
+    class FileLease {
+        friend class ResourceCache;
+        Arc<ResourceCache> cache_;
+        String             token_, client_;
+        FileLease(Arc<ResourceCache> cache, String token, String client)
+            : cache_(rstd::move(cache)), token_(rstd::move(token)), client_(rstd::move(client)) {}
+
+    public:
+        auto renew() && -> coro<Result<Option<u64>, Error>>;
+        auto release() && -> coro<Result<empty, Error>>;
+    };
+    auto file_lease(const Headers& headers, ref<str> token) const
+        -> Result<FileLease, FileLeaseError>;
 };
 } // namespace qcm::backend::resource_cache

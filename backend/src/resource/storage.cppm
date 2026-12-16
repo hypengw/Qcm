@@ -154,7 +154,7 @@ struct Storage {
     auto        expire_leases() -> DbResult<empty>;
     auto        externally_pinned(i64) -> DbResult<bool>;
     auto        acquire_file(i64, ref<str>) -> DbResult<Option<LocalFile>>;
-    auto        renew_file(ref<str>, ref<str>) -> DbResult<bool>;
+    auto        renew_file(ref<str>, ref<str>) -> DbResult<Option<u64>>;
     auto        object(ref<str>) -> DbResult<Option<Object>>;
     auto        put_object(ObjectMetadata, slice<u8>) -> DbResult<empty>;
     auto        delete_pack(ref<str>) -> DbResult<empty>;

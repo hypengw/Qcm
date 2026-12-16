@@ -111,8 +111,8 @@ public:
     auto stop_resource_cache() -> coro<empty>;
     auto invalidate_resource_cache(i64 provider) -> coro<empty>;
     auto authorize_file_client(ref<str> key) -> Result<empty, resource_cache::Error>;
-    auto file_lease_response(ref<str> method, ref<str> path, const lihttpto::Headers& headers)
-        -> coro<Option<resource_cache::Response>>;
+    auto file_lease(const lihttpto::Headers& headers, ref<str> token) const
+        -> Result<resource_cache::ResourceCache::FileLease, resource_cache::FileLeaseError>;
     auto temporary_provider(ref<str> key) -> TmpProviderHandle;
     auto provider_instance(i64 id) -> ProviderHandle;
     auto complete_provider_mutation(Rc<QcmService> service, ProviderCommittedMutation& mutation)
