@@ -130,7 +130,9 @@ struct Draft {
 
     auto get() const -> const FilterDraft* { return data.get(); }
     auto operator->() const -> const FilterDraft* { return data.get(); }
-    auto operator==(const Draft& other) const -> bool { return get() == other.get(); }
+    auto operator==(const Draft& other) const noexcept -> bool {
+        return Rc<const FilterDraft>::ptr_eq(data, other.data);
+    }
 };
 
 using DraftState = cx::State<Draft>;
@@ -188,7 +190,7 @@ struct FilterMenu {
 
     auto operator==(const FilterMenu& other) const -> bool {
         return row == other.row && kind == other.kind && expanded == other.expanded &&
-               anchor.link().get() == other.anchor.link().get();
+               anchor.same_instance(other.anchor);
     }
 };
 using MenuState = cx::State<Option<FilterMenu>>;
@@ -477,7 +479,8 @@ struct RuleValueEditor {
         if (! rule) return;
         change_draft(draft, [&](FilterDraft& next) {
             const auto index = next.index_of(row.id);
-            if (! index || next.rows[*index].editor.get() != row.editor.get()) return;
+            if (! index || ! Rc<const TextEdit>::ptr_eq(next.rows[*index].editor, row.editor))
+                return;
             next.rows[*index].rule.text   = rule->text;
             next.rows[*index].rule.number = rule->number;
         });

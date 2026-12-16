@@ -43,11 +43,9 @@ enum class LibraryOrderField
     TrackNumber
 };
 
-struct LibraryOrder {
+struct [[pmacro::derive("rstd::PartialEq")]] LibraryOrder {
     LibraryOrderField field { LibraryOrderField::Title };
     bool              ascending { true };
-
-    friend auto operator==(const LibraryOrder&, const LibraryOrder&) -> bool = default;
 };
 
 constexpr auto library_default_order(LibraryCategory category) -> LibraryOrder {
@@ -91,22 +89,20 @@ struct LibraryRule {
     Rc<const String>       text;
     i32                    number;
 
-    auto value() const -> ref<str> { return text ? text->as_str() : ""_str; }
+    auto value() const noexcept -> ref<str> { return text ? text.get()->as_str() : ""_str; }
 
-    auto operator==(const LibraryRule& other) const -> bool {
+    auto operator==(const LibraryRule& other) const noexcept -> bool {
         return group == other.group && field == other.field && condition == other.condition &&
                value() == other.value() && number == other.number;
     }
 };
 
-struct LibraryRuleLink {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] LibraryRuleLink {
     i32  group_a, group_b;
     bool any {};
-
-    auto operator==(const LibraryRuleLink&) const -> bool = default;
 };
 
-struct LibraryRuleSet {
+struct [[pmacro::derive("rstd::PartialEq")]] LibraryRuleSet {
     Vec<LibraryRule>     rules;
     Vec<LibraryRuleLink> links;
 
@@ -122,9 +118,6 @@ struct LibraryRuleSet {
         rules = rstd::move(other.rules);
         links = rstd::move(other.links);
         return *this;
-    }
-    auto operator==(const LibraryRuleSet& other) const -> bool {
-        return rules == other.rules && links == other.links;
     }
 };
 
@@ -222,11 +215,9 @@ enum class LibraryLayout
     CardGrid
 };
 
-struct LibraryDisplay {
+struct [[pmacro::derive("rstd::PartialEq")]] LibraryDisplay {
     LibraryLayout layout { LibraryLayout::List };
     unsigned      spacing { 12 };
-
-    auto operator==(const LibraryDisplay&) const -> bool = default;
 };
 
 constexpr auto library_valid_order(LibraryCategory category, LibraryOrderField field) -> bool {

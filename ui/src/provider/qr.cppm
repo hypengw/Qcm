@@ -92,6 +92,8 @@ struct QrPainter {
 
     Option<vui::ImageData> image;
 
+    auto operator==(const QrPainter&) const -> bool = default;
+
     auto create() const -> cx::ComposeResult<Node> {
         return Ok(Node { image ? Some(vui::ImageData(*image)) : None<vui::ImageData>() });
     }

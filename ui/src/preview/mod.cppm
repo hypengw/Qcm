@@ -30,15 +30,15 @@ struct Playback {
     rstd::uint64_t                  next_entry { 1 };
 
     friend auto operator==(const Playback& a, const Playback& b) -> bool {
-        return a.current.track.get() == b.current.track.get() &&
-               a.queue.entries.get() == b.queue.entries.get() &&
+        return decltype(a.current.track)::ptr_eq(a.current.track, b.current.track) &&
+               decltype(a.queue.entries)::ptr_eq(a.queue.entries, b.queue.entries) &&
                a.queue.current_entry_id == b.queue.current_entry_id &&
                a.current.position.seconds == b.current.position.seconds &&
                a.current.volume.ratio == b.current.volume.ratio &&
                a.current.mode == b.current.mode && a.current.shuffle == b.current.shuffle &&
                a.current.playing == b.current.playing && a.expanded == b.expanded &&
                a.lyrics_open == b.lyrics_open && a.queue_open == b.queue_open &&
-               a.radio.get() == b.radio.get();
+               decltype(radio)::ptr_eq(a.radio, b.radio);
     }
 
     auto entry(ref<str> title, ref<str> artist, i64 song_id) -> QueueEntry {
@@ -433,7 +433,8 @@ struct MediaEdits {
     }
 
     friend auto operator==(const MediaEdits& a, const MediaEdits& b) -> bool {
-        return a.favorites.get() == b.favorites.get() && a.playlists.get() == b.playlists.get();
+        return decltype(favorites)::ptr_eq(a.favorites, b.favorites) &&
+               decltype(playlists)::ptr_eq(a.playlists, b.playlists);
     }
 };
 
@@ -459,8 +460,8 @@ struct MediaWrites {
     MediaWriteError                error {};
 
     friend auto operator==(const MediaWrites& a, const MediaWrites& b) -> bool {
-        return a.edits == b.edits && a.request.get() == b.request.get() && a.status == b.status &&
-               a.error == b.error;
+        return a.edits == b.edits && decltype(request)::ptr_eq(a.request, b.request) &&
+               a.status == b.status && a.error == b.error;
     }
 };
 
@@ -493,7 +494,7 @@ public:
         const auto current = vui::state::read(value());
         if (! current || current->value().status != MediaWriteStatus::Pending) return false;
         auto next = current->value();
-        if (rendered_.get() != next.request.get()) {
+        if (! decltype(rendered_)::ptr_eq(rendered_, next.request)) {
             rendered_ = next.request;
             return true;
         }

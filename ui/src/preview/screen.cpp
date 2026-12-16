@@ -84,17 +84,15 @@ struct Route {
         details = next.to_const();
     }
 
-    friend auto operator==(const Route& a, const Route& b) -> bool {
-        return a.page == b.page && a.details.get() == b.details.get() &&
-               a.returned.get() == b.returned.get();
+    friend auto operator==(const Route& a, const Route& b) noexcept -> bool {
+        return a.page == b.page && decltype(details)::ptr_eq(a.details, b.details) &&
+               decltype(returned)::ptr_eq(a.returned, b.returned);
     }
 };
 
-struct ScreenPosition {
+struct [[pmacro::derive("rstd::PartialEq")]] ScreenPosition {
     Route route;
     bool  expanded {};
-
-    friend auto operator==(const ScreenPosition&, const ScreenPosition&) -> bool = default;
 };
 
 struct ScreenFocus {
@@ -109,11 +107,10 @@ enum class UtilityPage
     Sync
 };
 
-struct SettingsPane {
+struct [[pmacro::derive("rstd::PartialEq")]] SettingsPane {
     SettingsRoute            route {};
     preview::SettingsPreview preview;
     preview::NetworkPreview  network;
-    friend auto              operator==(const SettingsPane&, const SettingsPane&) -> bool = default;
 };
 
 auto dismiss_settings(SettingsPane state) -> SettingsPane {
@@ -164,7 +161,7 @@ struct LibraryPageState {
     AlbumAppendControls         append;
 };
 
-struct SearchRequest {
+struct [[pmacro::derive("rstd::PartialEq")]] SearchRequest {
     SearchCategory category { SearchCategory::Album };
     String         text;
 
@@ -178,7 +175,6 @@ struct SearchRequest {
         text     = rstd::move(other.text);
         return *this;
     }
-    friend auto operator==(const SearchRequest&, const SearchRequest&) -> bool = default;
 };
 
 struct SearchViewport {
@@ -232,7 +228,8 @@ void restore_focus(cx::CommittedContext& context, rstd::rc::Rc<ScreenFocus> focu
     const cx::FocusRequester* target {};
     if (position.expanded != previous->expanded)
         target = position.expanded ? &focus->back : &focus->player;
-    else if (! position.expanded && position.route.details.get() != previous->route.details.get()) {
+    else if (! position.expanded &&
+             ! decltype(Route::details)::ptr_eq(position.route.details, previous->route.details)) {
         if (position.route.page == previous->route.page && position.route.returned)
             target = &focus->media;
         else if (position.route.active())

@@ -48,7 +48,7 @@ enum class StreamingQuality
     Lossless
 };
 
-struct Preferences {
+struct [[pmacro::derive("rstd::PartialEq")]] Preferences {
     UiLanguage              language { UiLanguage::System };
     ThemeMode               theme_mode { ThemeMode::System };
     AccentMode              accent_mode { AccentMode::System };
@@ -61,8 +61,6 @@ struct Preferences {
     unsigned                decode_cache_mib { 32 }, gpu_cache_mib { 32 };
     unsigned                image_disk_cache_mib { 128 };
     bool                    diagnostics_enabled {};
-
-    friend auto operator==(const Preferences&, const Preferences&) -> bool = default;
 };
 
 struct StorageUsage {

@@ -33,7 +33,8 @@ struct EngagementState {
     SyncRuns          sync;
 
     friend auto operator==(const EngagementState& a, const EngagementState& b) -> bool {
-        return a.comments.get() == b.comments.get() && a.sync.get() == b.sync.get();
+        return CommentSessionRef::ptr_eq(a.comments, b.comments) &&
+               SyncRuns::ptr_eq(a.sync, b.sync);
     }
 };
 
@@ -136,7 +137,7 @@ public:
         auto next = current->value();
         bool changed {}, repaint {};
         if (next.comments && next.comments->status == CommentStatus::Loading) {
-            if (pending_comment_.get() != next.comments.get()) {
+            if (! CommentSessionRef::ptr_eq(pending_comment_, next.comments)) {
                 pending_comment_ = next.comments;
                 repaint          = true;
             } else {
@@ -162,7 +163,7 @@ public:
                 has_busy |= run.status == ProviderSyncStatus::Busy;
             if (! has_busy) {
                 pending_sync_ = {};
-            } else if (pending_sync_.get() != next.sync.get()) {
+            } else if (! SyncRuns::ptr_eq(pending_sync_, next.sync)) {
                 pending_sync_ = next.sync;
                 repaint       = true;
             } else {

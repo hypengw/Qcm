@@ -63,7 +63,7 @@ auto vertical_space(Scalar height) -> cx::Element {
         {});
 }
 
-struct SyncCountsSurface {
+struct [[pmacro::derive("rstd::PartialEq")]] SyncCountsSurface {
     using Node = SyncCountsSurface;
     Color color;
 

@@ -86,8 +86,8 @@ constexpr vui::Index detail_prefetch_items = 2;
 struct DescriptionRequest {
     Rc<const String> text;
 
-    auto operator==(const DescriptionRequest& other) const -> bool {
-        return text.get() == other.text.get();
+    auto operator==(const DescriptionRequest& other) const noexcept -> bool {
+        return Rc<const String>::ptr_eq(text, other.text);
     }
 };
 
@@ -96,7 +96,7 @@ struct AlbumArtistChoices {
     Option<cx::FocusRequester> focus;
 
     auto operator==(const AlbumArtistChoices& other) const -> bool {
-        return rows.get() == other.rows.get() && focus == other.focus;
+        return BrowseRows::ptr_eq(rows, other.rows) && focus == other.focus;
     }
 };
 
@@ -272,11 +272,11 @@ struct DetailViewports {
     }
 
     void restore_focus(const BackendStore& store, Rc<DetailReturnFocus> origin) {
-        if (returning.get() != origin.get()) return;
+        if (! Rc<DetailReturnFocus>::ptr_eq(returning, origin)) return;
         origin->target->restore_after_layout(
             session, origin->focus_revision, [this, &store, origin] {
                 const auto page = vui::state::read(store.value());
-                return returning.get() == origin.get() && page &&
+                return Rc<DetailReturnFocus>::ptr_eq(returning, origin) && page &&
                        page->value()->phase == BackendPhase::Ready &&
                        page->value()->detail_page == origin->page;
             });
@@ -325,10 +325,9 @@ struct WindowMedia {
     MediaRelationActions relations;
 };
 
-struct SettingsCategoryVisit {
+struct [[pmacro::derive("rstd::PartialEq")]] SettingsCategoryVisit {
     SettingsRoute route { SettingsRoute::Main };
     vui::PageId   id, parent;
-    auto          operator==(const SettingsCategoryVisit&) const -> bool = default;
 };
 
 struct SettingsState {
@@ -493,7 +492,8 @@ struct PageTarget {
     auto current() const -> bool {
         const auto page   = vui::state::read(store->value());
         const auto active = vui::state::read(selected.value());
-        return page && page->value().get() == snapshot.get() && active && active->value() == tab;
+        return page && Rc<const BackendSnapshot>::ptr_eq(page->value(), snapshot) && active &&
+               active->value() == tab;
     }
 };
 
@@ -753,7 +753,7 @@ auto search_tab(const PageTarget& page, SearchViewport* search, ActivateMedia op
         const auto count = results->rows ? results->rows->len() : usize();
         observe_page_end(page, scroll, { count }, [store, results] {
             const auto current = vui::state::read(store->search_value());
-            if (current && current->value().get() == results.get())
+            if (current && Rc<const BackendSearchSnapshot>::ptr_eq(current->value(), results))
                 store->request_next_search_page();
         });
     }
@@ -2017,11 +2017,9 @@ auto remember_comment_actions(BackendStore* store) -> CommentActions {
     });
 }
 
-struct PageDestination {
+struct [[pmacro::derive("rstd::PartialEq")]] PageDestination {
     MainTab     tab;
     vui::Serial page, depth;
-
-    auto operator==(const PageDestination&) const -> bool = default;
 
     auto key() const -> cx::Key {
         if (page) return cx::Key { page };

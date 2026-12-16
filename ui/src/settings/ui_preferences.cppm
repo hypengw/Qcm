@@ -21,14 +21,12 @@ namespace mat = vui::material3;
 export namespace qcm::vui_ui
 {
 // An empty value means the platform did not provide that preference.
-struct SystemAppearance {
+struct [[pmacro::derive("rstd::PartialEq")]] SystemAppearance {
     Option<bool>       dark;
     Option<vui::Color> accent_color;
-
-    friend auto operator==(const SystemAppearance&, const SystemAppearance&) -> bool = default;
 };
 
-struct LiveUiPreferences {
+struct [[pmacro::derive("rstd::PartialEq")]] LiveUiPreferences {
     UiLanguage              language { Preferences {}.language };
     ThemeMode               theme_mode { Preferences {}.theme_mode };
     AccentMode              accent_mode { Preferences {}.accent_mode };
@@ -44,8 +42,7 @@ struct LiveUiPreferences {
     static auto load(ref<FsPath>) -> Result<LiveUiPreferences, String>;
     auto        save(ref<FsPath>) const -> Result<empty, String>;
 
-    auto        clone() const -> LiveUiPreferences { return *this; }
-    friend auto operator==(const LiveUiPreferences&, const LiveUiPreferences&) -> bool = default;
+    auto clone() const -> LiveUiPreferences { return *this; }
 
     auto apply(SettingsRoute, PreferencesCommand) -> bool;
     auto ui_projection(Preferences base = {}) const -> Preferences;

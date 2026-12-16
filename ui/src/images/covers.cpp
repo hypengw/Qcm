@@ -140,7 +140,7 @@ struct FrozenCover {
     }
 };
 
-struct PlayingMask {
+struct [[pmacro::derive("rstd::PartialEq")]] PlayingMask {
     struct Node {
         static constexpr bool auto_invalidate = false;
         vui::Scalar           height {};
@@ -190,7 +190,7 @@ struct PlayingMask {
 
 constexpr vui::Scalar playbar_corner_radius = 24;
 
-struct PlaybackGlass {
+struct [[pmacro::derive("rstd::PartialEq")]] PlaybackGlass {
     vui::Color tint, fallback;
     struct Node {
         vui::Color                  tint, fallback;
@@ -226,7 +226,7 @@ struct PlaybackGlass {
     }
 };
 
-struct PlaybackElevation {
+struct [[pmacro::derive("rstd::PartialEq")]] PlaybackElevation {
     vui::Color shadow, outline;
 
     struct Node {

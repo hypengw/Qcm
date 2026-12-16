@@ -41,3 +41,12 @@ struct TimestampDefinition {
 constexpr auto rstd_serde_definition(Timestamp*) { return TimestampDefinition {}; }
 auto           current_millis() -> i64 { return Timestamp::now().as_millis(); }
 } // namespace qcm::backend
+
+export namespace rstd
+{
+template<>
+struct Impl<cmp::PartialEq<qcm::backend::Timestamp>, qcm::backend::Timestamp>
+    : cmp::PartialEqFromOperator<qcm::backend::Timestamp> {};
+template<>
+struct Impl<cmp::Eq, qcm::backend::Timestamp> {};
+} // namespace rstd

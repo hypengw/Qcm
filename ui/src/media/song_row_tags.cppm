@@ -23,7 +23,7 @@ constexpr Scalar label_gap             = 4;
 constexpr Scalar tag_padding           = 2;
 constexpr Scalar subtitle_readable_min = 64;
 
-struct SongLabelFrame {
+struct [[pmacro::derive("rstd::PartialEq")]] SongLabelFrame {
     using Node                            = SongLabelFrame;
     static constexpr bool auto_invalidate = false;
     Option<Color>         outline;
@@ -75,9 +75,7 @@ struct SongLabelFrame {
     }
 };
 
-struct SongSupportingLayout {
-    auto operator==(const SongSupportingLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] SongSupportingLayout {
     auto measure(LayoutMeasureContext& context, LayoutConstraints limits) -> Result<Size, UiError> {
         const auto              subtitle_index = context.child_count() - usize(1);
         const LayoutConstraints natural { None<Scalar>(), limits.max_height };

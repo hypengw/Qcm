@@ -60,7 +60,7 @@ namespace qcm::vui_ui
 {
 namespace
 {
-struct PlayScrim {
+struct [[pmacro::derive("rstd::PartialEq")]] PlayScrim {
     struct Node {
         static constexpr bool auto_invalidate = false;
         Gradient              gradient;

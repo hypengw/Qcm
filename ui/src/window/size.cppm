@@ -14,13 +14,11 @@ using rstd::path::PathBuf;
 
 export namespace qcm::vui_ui
 {
-struct WindowSize {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] WindowSize {
     static constexpr vui::Index minimum_width  = 360;
     static constexpr vui::Index minimum_height = 420;
 
     vui::Index width { 900 }, height { 600 };
-
-    friend auto operator==(const WindowSize&, const WindowSize&) -> bool = default;
 };
 
 class WindowSizeSettings {

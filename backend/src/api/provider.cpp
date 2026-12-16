@@ -384,13 +384,14 @@ auto update_provider_async(TmpProviderStore& store, ProviderRuntime& runtime,
         options.id        = Some(provider_id);
         fresh             = rstd_co_try(runtime.create(registry, rstd::move(options)));
     }
-    auto* candidate = temporary ? temporary.get()->instance.get() : fresh ? fresh.get() : old.get();
-    auto  settings  = normalize_provider_settings(*candidate, entry.settings_json.as_str());
+    auto& candidate = temporary ? temporary.get()->instance : fresh ? fresh : old;
+    auto  settings  = normalize_provider_settings(*candidate.get(), entry.settings_json.as_str());
     if (settings.is_err())
         co_return Ok(ProviderMutationOutcome::SettingsRejected(rstd::move(settings).unwrap_err()));
-    auto settings_values = rstd::move(*settings);
-    if (candidate != old.get())
-        rstd_co_try(candidate->set_settings(
+    auto       settings_values = rstd::move(*settings);
+    const bool replacing       = ! ProviderHandle::ptr_eq(candidate, old);
+    if (replacing)
+        rstd_co_try(candidate.get()->set_settings(
             SettingsSnapshot { entry.settings_revision, settings_values.clone() }));
     rstd::log::info("update provider {} tmp={} auth={}",
                     provider_id,
@@ -402,11 +403,11 @@ auto update_provider_async(TmpProviderStore& store, ProviderRuntime& runtime,
     String base_url;
     String auth_json;
     String cookie;
-    if (temporary && temporary->instance.get() != old.get()) {
-        custom         = rstd_co_try(temporary.get()->instance.get()->save_session());
-        base_url       = temporary->instance->base_url();
-        auth_json      = rstd_co_try(encode_provider_auth(*temporary->instance));
-        cookie         = rstd_co_try(temporary.get()->instance.get()->save_cookie());
+    if (temporary && replacing) {
+        custom         = rstd_co_try(candidate.get()->save_session());
+        base_url       = candidate->base_url();
+        auth_json      = rstd_co_try(encode_provider_auth(*candidate));
+        cookie         = rstd_co_try(candidate.get()->save_cookie());
         replace_fields = true;
     } else if (entry.authentication.is_Authenticate()) {
         auto& authentication = entry.authentication.as_Authenticate().input;

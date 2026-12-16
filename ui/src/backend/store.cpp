@@ -125,7 +125,7 @@ void BackendStore::stage_playing_media(vui::state::GraphUpdate& update, i64 id, 
     PlayingMedia next { .song_id = id, .favorite = favorite };
     if (song_changed || refresh_entities) {
         auto       relations    = project_song_relations(id, entities);
-        const bool same_artists = same_playing_artists(before->artists, relations.artists);
+        const bool same_artists = rstd::cmp::eq(before->artists, relations.artists);
         if (! song_changed && same_artists && relations.album == before->album &&
             favorite == before->favorite)
             return;

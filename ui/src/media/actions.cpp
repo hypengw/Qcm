@@ -45,7 +45,7 @@ struct ActionPopup {
     PopupPane             pane {};
 
     friend auto operator==(const ActionPopup& a, const ActionPopup& b) -> bool {
-        return a.origin.get() == b.origin.get() && a.pane == b.pane;
+        return Rc<const PopupOrigin>::ptr_eq(a.origin, b.origin) && a.pane == b.pane;
     }
 };
 
@@ -582,10 +582,9 @@ auto copy_menu_items(const Rc<const MediaMenu>& menu, const Option<cx::NodeRef>&
         { .navigate = rstd::move(back), .navigation_key = vui::Key::Left });
 }
 
-struct CopyMenuState {
-    bool        expanded {};
-    Serial      focus_request {};
-    friend auto operator==(const CopyMenuState&, const CopyMenuState&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] CopyMenuState {
+    bool   expanded {};
+    Serial focus_request {};
 };
 
 struct CopySubmenu {
@@ -727,7 +726,7 @@ struct PlaylistWriteFeedback {
     rstd::rc::Rc<const SmallStr> error;
 
     auto operator==(const PlaylistWriteFeedback& other) const -> bool {
-        return error.get() == other.error.get();
+        return Rc<const SmallStr>::ptr_eq(error, other.error);
     }
 };
 

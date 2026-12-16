@@ -24,11 +24,9 @@ namespace qcm::vui_ui
 {
 namespace
 {
-struct ButtonIcon {
+struct [[pmacro::derive("rstd::PartialEq")]] ButtonIcon {
     PlaybackIcon source;
     ref<str>     fallback;
-
-    friend auto operator==(const ButtonIcon&, const ButtonIcon&) -> bool = default;
 };
 
 struct Icon {
@@ -357,10 +355,9 @@ auto time_label(rstd::uint64_t total) -> String {
 
 auto view_width(Scalar width) -> Scalar { return finite(width) ? max(Scalar(240), width) : 360; }
 
-struct SeekScrub {
-    Scalar      ratio {};
-    bool        changed {};
-    friend auto operator==(const SeekScrub&, const SeekScrub&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] SeekScrub {
+    Scalar ratio {};
+    bool   changed {};
 };
 
 [[vui::compose]]
@@ -741,12 +738,11 @@ auto queue_move(const QueueRowList& entries, Index source, Index before) -> Opti
     });
 }
 
-struct QueueDragPreview {
+struct [[pmacro::derive("rstd::PartialEq")]] QueueDragPreview {
     Index        source;
     QueueEntryId entry;
     Point        point;
     Scalar       grab_offset;
-    friend auto  operator==(const QueueDragPreview&, const QueueDragPreview&) -> bool = default;
 };
 
 auto queue_drop(const LazyLayoutInfo& layout, const QueueRowList& entries,
@@ -1016,7 +1012,7 @@ struct QueueDrag {
         return Ok(Node { press, entries, scroll, viewport, preview, move });
     }
     auto update(Node& node, BehaviorContext&) const -> ComposeResult<empty> {
-        if (node.entries.get() != entries.get()) node.finish();
+        if (! Rc<const QueueRowList>::ptr_eq(node.entries, entries)) node.finish();
         node.entries  = entries;
         node.scroll   = scroll;
         node.viewport = viewport;

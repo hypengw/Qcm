@@ -33,24 +33,20 @@ constexpr Scalar playback_pane_inset = 16;
 
 export namespace qcm::vui_ui
 {
-struct QueueEntryId {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq", "rstd::Hash")]] QueueEntryId {
     rstd::uint64_t value {};
-    friend auto    operator==(const QueueEntryId&, const QueueEntryId&) -> bool = default;
 };
 
-struct PlaybackTime {
-    Scalar      seconds {};
-    friend auto operator==(const PlaybackTime&, const PlaybackTime&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] PlaybackTime {
+    Scalar seconds {};
 };
 
-struct VolumeLevel {
-    Scalar      ratio { 1 };
-    friend auto operator==(const VolumeLevel&, const VolumeLevel&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] VolumeLevel {
+    Scalar ratio { 1 };
 };
 
-struct PlaybackBuffer {
-    Scalar      begin {}, end {};
-    friend auto operator==(const PlaybackBuffer&, const PlaybackBuffer&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] PlaybackBuffer {
+    Scalar begin {}, end {};
 };
 
 struct PlaybackTrack {
@@ -91,24 +87,22 @@ struct PlaybackState {
     auto entry_id() const -> QueueEntryId { return track ? track->entry_id : QueueEntryId {}; }
 
     friend auto operator==(const PlaybackState& a, const PlaybackState& b) -> bool {
-        return a.track.get() == b.track.get() && a.duration == b.duration && a.volume == b.volume &&
-               a.source_epoch == b.source_epoch && a.mode == b.mode && a.shuffle == b.shuffle &&
-               a.random_playback == b.random_playback && a.connected == b.connected &&
-               a.playing == b.playing && a.can_previous == b.can_previous &&
-               a.can_next == b.can_next && a.seekable == b.seekable &&
-               a.can_play_pause == b.can_play_pause && a.can_set_volume == b.can_set_volume &&
-               a.can_change_order == b.can_change_order && a.busy == b.busy &&
-               a.bar_mode == b.bar_mode;
+        return Rc<const PlaybackTrack>::ptr_eq(a.track, b.track) && a.duration == b.duration &&
+               a.volume == b.volume && a.source_epoch == b.source_epoch && a.mode == b.mode &&
+               a.shuffle == b.shuffle && a.random_playback == b.random_playback &&
+               a.connected == b.connected && a.playing == b.playing &&
+               a.can_previous == b.can_previous && a.can_next == b.can_next &&
+               a.seekable == b.seekable && a.can_play_pause == b.can_play_pause &&
+               a.can_set_volume == b.can_set_volume && a.can_change_order == b.can_change_order &&
+               a.busy == b.busy && a.bar_mode == b.bar_mode;
     }
 };
 
-struct PlaybackPosition {
+struct [[pmacro::derive("rstd::PartialEq")]] PlaybackPosition {
     QueueEntryId           entry_id;
     Serial                 source_epoch {};
     PlaybackTime           position;
     Option<PlaybackBuffer> buffer;
-
-    friend auto operator==(const PlaybackPosition&, const PlaybackPosition&) -> bool = default;
 };
 
 struct PlaybackPositionSource {

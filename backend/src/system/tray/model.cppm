@@ -74,10 +74,9 @@ inline auto failed(String reason) -> dbusto::Error {
     return dbusto::Error::Remote("org.freedesktop.DBus.Error.Failed"_Str, rstd::move(reason));
 }
 
-struct MenuState {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] MenuState {
     bool connected {}, playing {}, playable {}, next {}, previous {}, shuffle {};
     i32  loop {};
-    auto operator==(const MenuState&) const -> bool = default;
 };
 
 class TrayModel {

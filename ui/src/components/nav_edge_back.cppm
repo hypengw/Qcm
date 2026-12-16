@@ -269,13 +269,18 @@ struct EdgeBehavior {
     Scalar                            width;
     bool                              mirrored;
 
+    auto matches(const auto& other) const noexcept -> bool {
+        return decltype(registration)::ptr_eq(registration, other.registration) &&
+               width == other.width && mirrored == other.mirrored;
+    }
+    auto operator==(const EdgeBehavior& other) const noexcept -> bool { return matches(other); }
+
     auto create() const -> cx::ComposeResult<Node> {
         return Ok(Node { registration, width, mirrored });
     }
 
     auto update(Node& node, cx::BehaviorContext&) const -> cx::ComposeResult<empty> {
-        if (node.registration.get() != registration.get() || node.width != width ||
-            node.mirrored != mirrored) {
+        if (! matches(node)) {
             node.clear();
             node.registration = registration;
             node.width        = width;

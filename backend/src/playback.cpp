@@ -428,7 +428,7 @@ struct PlaybackSessions::State {
     auto cancel_provider(ProviderHandle provider) -> void {
         if (! provider) return;
         for (auto& session : playback_sessions_)
-            if (! session->token.is_empty() && session->provider.get() == provider.get())
+            if (! session->token.is_empty() && ProviderHandle::ptr_eq(session->provider, provider))
                 discard_playback(session.clone());
     }
     auto invalidate(ProviderHandle provider) -> coro<empty> {
@@ -436,7 +436,7 @@ struct PlaybackSessions::State {
         cancel_provider(provider.clone());
         Vec<AbortOnDropHandle<empty>> closing;
         for (usize index {}; index < playback_cleanup_tasks_.len();)
-            if (playback_cleanup_tasks_[index].provider.get() == provider.get()) {
+            if (ProviderHandle::ptr_eq(playback_cleanup_tasks_[index].provider, provider)) {
                 auto task = playback_cleanup_tasks_.remove(index);
                 closing.push(rstd::move(task.task));
             } else

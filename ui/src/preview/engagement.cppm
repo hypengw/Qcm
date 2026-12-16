@@ -31,9 +31,8 @@ struct CommentSnapshot {
 };
 using CommentSnapshotRef = rstd::rc::Rc<const CommentSnapshot>;
 
-struct ProviderSyncId {
-    vui::Index  value {};
-    friend auto operator==(const ProviderSyncId&, const ProviderSyncId&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq", "rstd::Hash")]] ProviderSyncId {
+    vui::Index value {};
 };
 
 enum class ProviderSyncStatus

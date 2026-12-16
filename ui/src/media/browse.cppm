@@ -11,7 +11,7 @@ namespace cx = vui::compose;
 
 export namespace qcm::vui_ui
 {
-enum class MediaKind
+enum class [[pmacro::derive("rstd::PartialEq", "rstd::Eq", "rstd::Hash")]] MediaKind
 {
     Album,
     Playlist,
@@ -20,7 +20,7 @@ enum class MediaKind
     Song
 };
 
-struct MediaKey {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq", "rstd::Hash")]] MediaKey {
     MediaKind kind;
     SmallStr  id;
 
@@ -39,27 +39,21 @@ struct MediaKey {
         auto value = rstd::from_str<i64>(id.as_str());
         return value && *value > i64() ? Some(i64(*value)) : None();
     }
-
-    friend auto operator==(const MediaKey&, const MediaKey&) -> bool = default;
 };
 
-struct MediaActivation {
+struct [[pmacro::derive("rstd::PartialEq")]] MediaActivation {
     MediaKey key;
     unsigned section {};
     cx::Key  item_key { vui::Serial(0) };
-
-    friend auto operator==(const MediaActivation&, const MediaActivation&) -> bool = default;
 };
 
 using ActivateMedia = cx::Action<void(MediaActivation)>;
 
-struct BrowseCounts {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] BrowseCounts {
     Option<i64> albums, songs, tracks;
-
-    auto operator==(const BrowseCounts&) const -> bool = default;
 };
 
-struct BrowseEntry {
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] BrowseEntry {
     MediaKey     key;
     SmallStr     title, subtitle;
     BrowseCounts counts {};

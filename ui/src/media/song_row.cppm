@@ -32,9 +32,9 @@ struct SongRowModel {
     bool               pending {}, enabled {}, can_play {};
 
     auto operator==(const SongRowModel& other) const -> bool {
-        return id == other.id && tags.get() == other.tags.get() && duration == other.duration &&
-               favorite == other.favorite && pending == other.pending && enabled == other.enabled &&
-               can_play == other.can_play;
+        return id == other.id && Rc<const SongTags>::ptr_eq(tags, other.tags) &&
+               duration == other.duration && favorite == other.favorite &&
+               pending == other.pending && enabled == other.enabled && can_play == other.can_play;
     }
 };
 
@@ -51,7 +51,7 @@ struct SongRowWatch {
     Value         value;
 
     auto operator==(const SongRowWatch& other) const -> bool {
-        return source.get() == other.source.get() && value.id() == other.value.id();
+        return SongRowHandle::ptr_eq(source, other.source) && value.id() == other.value.id();
     }
 };
 
@@ -108,7 +108,7 @@ auto song_row_model(i64 id, const MediaActionsHandle& actions) -> SongRowModel {
     const auto  watch  = cx::state(SongRowWatch {});
     observe_song_row(id, source, watch);
     const auto bound = watch.get();
-    auto facts = bound.source.get() == source.get()
+    auto facts = SongRowHandle::ptr_eq(bound.source, source)
                      ? BackendEntities::SongObservation::facts(cx::snapshot(bound.value).value())
                      : source->read(id);
     const auto activity = cx::read(source->activity);

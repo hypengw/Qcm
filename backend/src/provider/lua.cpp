@@ -290,7 +290,7 @@ public:
         -> rstd::async::coro<ProviderResult<ResourceResponse>> {
         namespace http = luato::extra::http;
         auto owner     = call.owner.upgrade();
-        if (! owner || (*owner).get() != bindings_.get())
+        if (! owner || ! BindingsContextHandle::ptr_eq(*owner, bindings_))
             co_return Err(ProviderError::internal("resource belongs to another provider"_str));
         if (bindings_->http.is_none())
             co_return Err(

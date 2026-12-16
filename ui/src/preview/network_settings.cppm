@@ -156,8 +156,9 @@ public:
         return false;
     }
 
-    friend auto operator==(const NetworkPreview& a, const NetworkPreview& b) -> bool {
-        return a.snapshot_.get() == b.snapshot_.get() && a.draft_.get() == b.draft_.get();
+    friend auto operator==(const NetworkPreview& a, const NetworkPreview& b) noexcept -> bool {
+        return NetworkSnapshotRef::ptr_eq(a.snapshot_, b.snapshot_) &&
+               ProxyDraftRef::ptr_eq(a.draft_, b.draft_);
     }
 
     void dispatch(NetworkCommand command, const SettingsSnapshotRef& settings) {

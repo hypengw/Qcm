@@ -34,7 +34,7 @@ using PlayLibrary    = cx::Action<void(bool)>;
 using Category       = LibraryCategory;
 using OrderField     = LibraryOrderField;
 
-struct LibrarySurface {
+struct [[pmacro::derive("rstd::PartialEq")]] LibrarySurface {
     using Node = LibrarySurface;
     Color       color;
     CornerRadii corners;

@@ -19,10 +19,9 @@ namespace qcm::vui_ui
 {
 namespace
 {
-struct LyricPresentation {
-    Index       current {};
-    bool        seekable {};
-    friend auto operator==(const LyricPresentation&, const LyricPresentation&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq")]] LyricPresentation {
+    Index current {};
+    bool  seekable {};
 };
 
 const CompositionLocal<StableValue<LyricPresentation>> lyric_presentation { StableValue {
@@ -195,7 +194,7 @@ auto lyric_follow_effect(const LyricsData& lyrics, NodeRef viewport, LazyState s
                   if (live.is_err()) return Err(cx::state_error(live.unwrap_err()));
                   if (live->value()) return Ok(empty {});
                   const bool immediate =
-                      aligned->data.get() != lyrics.get() || aligned->viewport != size;
+                      ! LyricsData::ptr_eq(aligned->data, lyrics) || aligned->viewport != size;
                   constexpr auto center = LazyScrollAlignment::Center;
                   auto result = immediate
                                     ? scroll.request_scroll_to_item(target, 0, center)

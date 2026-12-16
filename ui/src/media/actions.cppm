@@ -150,11 +150,9 @@ enum class MediaMenuPlacement
     Above
 };
 
-struct SongFavoriteActivity {
+struct [[pmacro::derive("rstd::PartialEq")]] SongFavoriteActivity {
     i64  song {};
     bool writing {};
-
-    auto operator==(const SongFavoriteActivity&) const -> bool = default;
 };
 
 struct SongRowAccess {

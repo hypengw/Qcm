@@ -60,7 +60,7 @@ inline auto take_prepared(BindingsContextHandle context, const luato::UserDataHa
     return handle.with_mut<PreparedResourceHandle>(
         [&](PreparedResourceHandle& value) -> Result<PreparedResourceCall, luato::Error> {
             auto owner = value.owner.upgrade();
-            if (! owner || (*owner).get() != context.get())
+            if (! owner || ! BindingsContextHandle::ptr_eq(*owner, context))
                 return Err(fail("resource belongs to another provider"_str));
             if (value.call.is_none()) return Err(fail("resource already consumed"_str));
             if (! context->session.active() ||

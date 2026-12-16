@@ -14,12 +14,7 @@ namespace entity = qcm::protocol::wire::p_entity;
 namespace qcm::vui_ui
 {
 BackendEntities::BackendEntities(vui::state::Graph& graph)
-    : scope_(graph
-                 .cell(make_store_rc<media::Scope>().to_const(),
-                       [](const Scope& a, const Scope& b) {
-                           return a.get() == b.get();
-                       })
-                 .unwrap()),
+    : scope_(graph.cell(make_store_rc<media::Scope>().to_const(), Scope::ptr_eq).unwrap()),
       songs_(media::Store<media::Song>::create(graph).unwrap()),
       albums_(media::Store<media::Album>::create(graph).unwrap()),
       artists_(media::Store<media::Artist>::create(graph).unwrap()),
@@ -51,7 +46,7 @@ auto BackendEntities::stage(GraphUpdate& update, const entity::M_EntityBatch& ba
     auto current = update.read(scope_);
     if (current.is_err()) return Err("Could not read media entity scope"_Str);
     const auto before = current.unwrap().value();
-    if (before->instance && before->instance->as_str() != batch.f_instance.as_str())
+    if (before->instance && ! rstd::cmp::eq(*before->instance, batch.f_instance))
         return Err("Media entity backend instance changed"_Str);
     Rc<media::Scope> replacement;
     auto             edit = [&]() -> media::Scope& {

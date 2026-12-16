@@ -20,10 +20,9 @@ namespace
 using Type    = wire::E_MessageType;
 using Payload = wire::M_QcmMessage::C_o_payload;
 
-struct HomeProviderStamp {
-    i64         id;
-    u64         epoch;
-    friend auto operator==(const HomeProviderStamp&, const HomeProviderStamp&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq", "rstd::Hash")]] HomeProviderStamp {
+    i64 id;
+    u64 epoch;
 };
 
 struct HomeRadioRequest {

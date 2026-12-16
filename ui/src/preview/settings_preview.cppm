@@ -121,8 +121,9 @@ public:
     auto draft() const -> ProviderDraftRef { return draft_; }
     void discard() { draft_ = {}; }
 
-    friend auto operator==(const SettingsPreview& a, const SettingsPreview& b) -> bool {
-        return a.snapshot_.get() == b.snapshot_.get() && a.draft_.get() == b.draft_.get();
+    friend auto operator==(const SettingsPreview& a, const SettingsPreview& b) noexcept -> bool {
+        return SettingsSnapshotRef::ptr_eq(a.snapshot_, b.snapshot_) &&
+               ProviderDraftRef::ptr_eq(a.draft_, b.draft_);
     }
 
     auto dispatch(SettingsRoute route, SettingsCommand command) -> Option<SettingsRoute> {

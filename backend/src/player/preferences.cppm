@@ -22,13 +22,12 @@ PlayerPreferencesData {
 
 export namespace qcm::backend
 {
-struct PlayerPreferences {
+struct [[pmacro::derive("rstd::PartialEq")]] PlayerPreferences {
     double volume { 1 };
     u32    fade_ms { 500 };
     i32    loop_mode {};
     bool   shuffle {}, random_mode {};
 
-    auto        operator==(const PlayerPreferences&) const -> bool = default;
     static auto load(ref<Path> file) -> Result<PlayerPreferences, String>;
     auto        save(ref<Path> file) const -> Result<empty, String>;
 

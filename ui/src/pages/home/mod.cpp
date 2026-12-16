@@ -638,10 +638,8 @@ auto home_inset(cx::Element content, Scalar width, Scalar left) -> cx::Element {
                    { rstd::move(content) });
 }
 
-struct ShelfLayout {
+struct [[pmacro::derive("rstd::PartialEq")]] ShelfLayout {
     Scalar width, left, right, side;
-
-    auto operator==(const ShelfLayout&) const -> bool = default;
 };
 
 [[vui::compose]]
@@ -764,9 +762,10 @@ auto live_shelf_layout(Scalar width, Insets margins) -> ShelfLayout {
 
 [[vui::compose]]
 void position_last_played(HomeViewport* scrolling, BrowseRows last_played) {
-    if (last_played && last_played.get() != scrolling->positioned_last_played.get()) {
+    if (last_played && ! BrowseRows::ptr_eq(last_played, scrolling->positioned_last_played)) {
         cx::on_commit([scrolling, last_played](cx::CommittedContext&) -> cx::ComposeResult<empty> {
-            if (last_played.get() == scrolling->positioned_last_played.get()) return Ok(empty {});
+            if (BrowseRows::ptr_eq(last_played, scrolling->positioned_last_played))
+                return Ok(empty {});
             auto reset = scrolling->shelves[last_played_section - 1].request_scroll_to_item(0);
             if (reset.is_err())
                 return Err(cx::ComposeError(cx::ComposeStage::Action, Some(reset.unwrap_err())));

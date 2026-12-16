@@ -63,9 +63,7 @@ auto mix_text(ref<str> text, mat::TypographyRole role, Color color, Index lines 
         .align_x(Alignment::Stretch);
 }
 
-struct MixInfoLayout {
-    auto operator==(const MixInfoLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] MixInfoLayout {
     static constexpr Scalar inline_gap  = 12;
     static constexpr Scalar stacked_gap = 4;
     bool                    centered;

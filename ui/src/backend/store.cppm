@@ -103,9 +103,8 @@ struct BackendLyrics {
     bool                  loading {}, loaded {};
 };
 
-struct PlayingFavorite {
-    bool        selected {}, enabled {}, pending {};
-    friend auto operator==(const PlayingFavorite&, const PlayingFavorite&) -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] PlayingFavorite {
+    bool selected {}, enabled {}, pending {};
 };
 
 struct PlayingMedia {
@@ -314,12 +313,7 @@ class BackendStore {
 
     template<class T>
     auto cell(Rc<const T> value = make_store_rc<T>().to_const()) -> Cell<T> {
-        return graph_
-            .cell(rstd::move(value),
-                  [](const auto& a, const auto& b) {
-                      return a.get() == b.get();
-                  })
-            .unwrap();
+        return graph_.cell(rstd::move(value), Rc<const T>::ptr_eq).unwrap();
     }
 
     auto current_player() const -> const PlaybackStateData* {
@@ -330,20 +324,6 @@ class BackendStore {
 
     auto current_queue() const -> const PlaybackQueueData* {
         return player_queue_ ? &*player_queue_ : nullptr;
-    }
-
-    static auto same_playing_artists(const BrowseRows& a, const BrowseRows& b) -> bool {
-        if (a.get() == b.get()) return true;
-        if (! a || ! b || a->len() != b->len()) return false;
-        for (usize i; i < a->len(); ++i) {
-            const auto& left  = (*a)[i];
-            const auto& right = (*b)[i];
-            if (left.key != right.key || left.title.as_str() != right.title.as_str() ||
-                left.subtitle.as_str() != right.subtitle.as_str() || left.counts != right.counts ||
-                left.unknown_artist != right.unknown_artist)
-                return false;
-        }
-        return true;
     }
 
     void stage_playing_media(vui::state::GraphUpdate& update, i64 id, bool ready,

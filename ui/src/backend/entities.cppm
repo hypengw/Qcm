@@ -59,10 +59,9 @@ struct Field<Text> {
     Field(Field&&) = default;
 };
 
-struct Timestamp {
-    i64  seconds;
-    i32  nanos;
-    bool operator==(const Timestamp&) const = default;
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] Timestamp {
+    i64 seconds;
+    i32 nanos;
 };
 struct Song {
     Field<Text>                       name, sort_name;
@@ -94,29 +93,6 @@ struct Mix {
     Field<Option<Timestamp>> update_at;
 };
 
-template<class T>
-auto equal(const T& a, const T& b) -> bool {
-    return a == b;
-}
-template<class T, class A>
-auto equal(const Vec<T, A>& a, const Vec<T, A>& b) -> bool {
-    if (a.len() != b.len()) return false;
-    for (usize i; i < a.len(); ++i)
-        if (! equal(a[i], b[i])) return false;
-    return true;
-}
-template<class T>
-auto equal(const Rc<const T>& a, const Rc<const T>& b) -> bool {
-    return a && b ? equal(*a, *b) : bool(a) == bool(b);
-}
-
-auto equal_tags(const SongTags& stored, slice<SmallStr> incoming) -> bool {
-    if (stored.len() != incoming.len()) return false;
-    for (usize i; i < incoming.len(); ++i)
-        if (stored[i].as_str() != incoming[i].as_str()) return false;
-    return true;
-}
-
 struct Patch {
     u64  revision;
     bool changed {};
@@ -126,7 +102,7 @@ struct Patch {
     void set(Field<T>& field, T value) {
         if (field.revision > revision) return;
         if (field.revision == revision) {
-            valid = valid && equal(field.value, value);
+            valid = valid && rstd::cmp::eq(field.value, value);
             return;
         }
         field   = { revision, rstd::move(value) };
@@ -147,8 +123,7 @@ struct Patch {
     }
     void set_text(Field<Text>& field, Option<ref<str>> value) {
         if (field.revision > revision) return;
-        const bool same = field.value && value ? field.value->as_str() == *value
-                                               : bool(field.value) == bool(value);
+        const bool same = rstd::cmp::eq(field.value, value);
         if (field.revision == revision) {
             valid = valid && same;
             return;
@@ -159,7 +134,7 @@ struct Patch {
     }
     void tags(Field<Rc<const SongTags>>& field, slice<SmallStr> value) {
         if (field.revision > revision) return;
-        const bool same = field.value && equal_tags(*field.value, value);
+        const bool same = field.value && rstd::cmp::eq(field.value->as_slice(), value);
         if (field.revision == revision) {
             valid = valid && same;
             return;
@@ -277,14 +252,14 @@ using Record = Rc<const Entry<T>>;
 
 struct RecordEqual {
     template<class T>
-    auto operator()(const Record<T>& first, const Record<T>& second) const -> bool {
-        return first.get() == second.get();
+    auto operator()(const Record<T>& first, const Record<T>& second) const noexcept -> bool {
+        return Record<T>::ptr_eq(first, second);
     }
 };
 
 template<class T>
 using Store = vui::state::KeyedStore<i64, Record<T>, rstd::hash::RandomState,
-                                     vui::state::ValueEqual, RecordEqual>;
+                                     ::alloc::collections::DefaultHashEqual<i64>, RecordEqual>;
 
 template<class T>
 auto find(const Store<T>& store, i64 id, GraphUpdate* pending) -> Record<T> {

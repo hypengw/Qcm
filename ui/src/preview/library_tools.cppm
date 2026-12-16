@@ -14,7 +14,7 @@ enum class LibrarySort
     Name
 };
 
-struct LibraryCriteria {
+struct [[pmacro::derive("rstd::PartialEq")]] LibraryCriteria {
     LibrarySort sort { LibrarySort::Original };
     bool        ascending { true };
     String      filter;
@@ -29,7 +29,6 @@ struct LibraryCriteria {
         filter    = rstd::move(other.filter);
         return *this;
     }
-    friend auto operator==(const LibraryCriteria&, const LibraryCriteria&) -> bool = default;
 };
 
 using ChangeLibraryCriteria = cx::Action<void(LibraryCriteria)>;

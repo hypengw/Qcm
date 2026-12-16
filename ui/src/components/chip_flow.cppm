@@ -12,9 +12,7 @@ namespace
 {
 using namespace vui;
 
-struct ChipFlow {
-    auto operator==(const ChipFlow&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] ChipFlow {
     Scalar gap;
 
     struct Cursor {

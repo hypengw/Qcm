@@ -25,7 +25,7 @@ auto ctx_call(const BindingsContextHandle& context, const luato::UserDataHandle&
     -> Result<Rc<LuaCallState>, luato::Error> {
     auto read = [&](const LuaContext& object) -> Result<Rc<LuaCallState>, luato::Error> {
         auto owner = object.owner.upgrade();
-        if (! owner || (*owner).get() != context.get())
+        if (! owner || ! BindingsContextHandle::ptr_eq(*owner, context))
             return Err(fail("context belongs to another provider"_str));
         rstd_try(object.call->check());
         return Ok(object.call.clone());

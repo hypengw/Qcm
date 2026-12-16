@@ -393,8 +393,8 @@ auto album_sort_label(AlbumTrackSort field) -> String {
 struct AlbumSortSelection {
     AlbumDisplayData display;
 
-    auto operator==(const AlbumSortSelection& other) const -> bool {
-        return display.get() == other.display.get();
+    auto operator==(const AlbumSortSelection& other) const noexcept -> bool {
+        return AlbumDisplayData::ptr_eq(display, other.display);
     }
 };
 
@@ -437,7 +437,7 @@ auto sort_album(AlbumDetailData detail, AlbumTrackOrder order, AlbumDisplayData 
     -> AlbumDisplayData {
     auto  result = make_store_rc<AlbumDisplay>(AlbumDisplay { detail, order });
     auto& view   = *result.get();
-    if (previous && previous->detail.get() == detail.get()) {
+    if (previous && AlbumDetailData::ptr_eq(previous->detail, detail)) {
         view.show_discs = previous->show_discs;
         for (const auto& group : previous->discs.as_slice())
             view.discs.push({ group.disc, group.tracks.clone() });
@@ -478,8 +478,8 @@ struct AlbumMenu {
 struct AlbumMenuSelection {
     rstd::rc::Rc<const AlbumMenu> menu;
 
-    auto operator==(const AlbumMenuSelection& other) const -> bool {
-        return menu.get() == other.menu.get();
+    auto operator==(const AlbumMenuSelection& other) const noexcept -> bool {
+        return decltype(menu)::ptr_eq(menu, other.menu);
     }
 };
 using AlbumMenuState = cx::State<AlbumMenuSelection>;
@@ -497,7 +497,7 @@ auto remember_album_detail(const AlbumDetailData&               detail,
         cx::state(AlbumSortSelection { memory ? memory->display : AlbumDisplayData() });
     const auto menu    = cx::state(AlbumMenuSelection {});
     auto       display = sort.get().display;
-    if (detail && (! display || display->detail.get() != detail.get())) {
+    if (detail && (! display || ! AlbumDetailData::ptr_eq(display->detail, detail))) {
         const auto order = display ? display->order : AlbumTrackOrder {};
         display = cx::remember({ cx::by_identity(detail), order.field, order.ascending }, [&] {
             return sort_album(detail, order);
@@ -513,7 +513,7 @@ void observe_album_menu_anchor(AlbumMenuState state, cx::NodeRef anchor) {
         return cx::EffectLease([state, anchor] {
             const auto current = vui::state::read(state.value());
             if (current && current->value().menu &&
-                current->value().menu->anchor.link().get() == anchor.link().get())
+                current->value().menu->anchor.same_instance(anchor))
                 (void)state.set({});
         });
     });

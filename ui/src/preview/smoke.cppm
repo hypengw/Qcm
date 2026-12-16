@@ -130,7 +130,7 @@ class Smoke {
             player.queue.current_entry_id != Some(active) || player.current.position.seconds != 42)
             return false;
         player.move(active, Some(QueueEntryId { 500 }));
-        if (player.queue.entries.get() != moved.get()) return false;
+        if (! decltype(player.queue.entries)::ptr_eq(player.queue.entries, moved)) return false;
         player.move(duplicate, None());
         for (usize i; i < original->len(); ++i)
             if ((*player.queue.entries.get())[i].entry_id != (*original.get())[i].entry_id)

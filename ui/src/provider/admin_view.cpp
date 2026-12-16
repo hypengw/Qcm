@@ -790,9 +790,7 @@ auto provider_admin_body(Rc<const ProviderAdminSnapshot> snapshot, ProviderStatu
     return cx::stack({ .hit_self = false }, rstd::move(layers));
 }
 
-struct WelcomeContentLayout {
-    auto operator==(const WelcomeContentLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] WelcomeContentLayout {
     Scalar width, body_height, scroll_height;
     bool   titled;
 

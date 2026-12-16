@@ -31,11 +31,9 @@ enum class ArtistAlbumSort
     AddedTime
 };
 
-struct ArtistAlbumOrder {
+struct [[pmacro::derive("rstd::PartialEq")]] ArtistAlbumOrder {
     ArtistAlbumSort sort { ArtistAlbumSort::PublishTime };
     bool            ascending {};
-
-    auto operator==(const ArtistAlbumOrder&) const -> bool = default;
 };
 
 struct ArtistDetails {
@@ -77,8 +75,8 @@ struct PopupRequest {
 
     explicit operator bool() const { return bool(request); }
     auto     operator->() const -> const ArtistPopupRequest* { return request.get(); }
-    auto     operator==(const PopupRequest& other) const -> bool {
-        return request.get() == other.request.get();
+    auto     operator==(const PopupRequest& other) const noexcept -> bool {
+        return decltype(request)::ptr_eq(request, other.request);
     }
 };
 using PopupState = cx::State<PopupRequest>;
@@ -335,7 +333,7 @@ void observe_artist_menu_anchors(PopupState popup, cx::NodeRef sort, cx::NodeRef
             if (! current || ! current->value() || ! current->value()->anchor) return;
             const auto& request = current->value();
             const auto& anchor  = request->kind == ArtistPopup::Sort ? sort : display;
-            if (request->anchor->link().get() == anchor.link().get()) (void)popup.set({});
+            if (request->anchor->same_instance(anchor)) (void)popup.set({});
         });
     });
 }

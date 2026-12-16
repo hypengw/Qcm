@@ -32,9 +32,7 @@ constexpr Scalar avatar_side   = 36;
 constexpr Scalar reaction_gap  = 4;
 constexpr auto   reaction_size = mat::ButtonSize::ExtraSmall;
 
-struct CommentPageLayout {
-    auto operator==(const CommentPageLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] CommentPageLayout {
     auto measure(LayoutMeasureContext& context, LayoutConstraints limits) -> Result<Size, UiError> {
         const Size size { limits.max_width.unwrap_or(limits.min_width),
                           limits.max_height.unwrap_or(limits.min_height) };
@@ -64,9 +62,7 @@ struct CommentPageLayout {
     }
 };
 
-struct CommentControlsLayout {
-    auto operator==(const CommentControlsLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] CommentControlsLayout {
     Scalar gap;
 
     // Wrap without reparenting the controls or changing their focus order.

@@ -169,7 +169,7 @@ auto TaskOwner::start_sync(i64 provider_id, ProviderHandle instance, coro<empty>
     if (sync_stopping_) return Err(ProcessError::internal("task owner is stopping"_str));
     for (const auto& entry : sync_)
         if (entry.provider_id == provider_id) {
-            if (! entry.owned.cancelled && entry.instance.get() == instance.get() &&
+            if (! entry.owned.cancelled && ProviderHandle::ptr_eq(entry.instance, instance) &&
                 (! instance || instance->lifecycle_epoch() == entry.lifecycle))
                 return Ok(entry.owned.handle);
             return Err(ProcessError::internal("previous sync is stopping"_str));

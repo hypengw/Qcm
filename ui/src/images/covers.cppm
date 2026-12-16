@@ -24,11 +24,9 @@ namespace http = lifetchto::http;
 
 namespace qcm::vui_ui
 {
-struct ArtworkStamp {
+struct [[pmacro::derive("rstd::PartialEq")]] ArtworkStamp {
     ArtworkLoad status;
     vui::Serial image;
-
-    auto operator==(const ArtworkStamp&) const -> bool = default;
 };
 
 class CoverSource {

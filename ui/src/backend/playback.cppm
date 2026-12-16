@@ -106,17 +106,10 @@ auto artist_names(slice<SmallStr> artists) -> SmallStr {
     return names.to_small_str_in(store_allocator());
 }
 
-auto same_artist_names(slice<SmallStr> saved, const auto& incoming) -> bool {
-    if (saved.len() != incoming.len()) return false;
-    for (usize i; i < saved.len(); ++i)
-        if (saved[i].as_str() != incoming[i].as_str()) return false;
-    return true;
-}
-
 auto playback_credit(const wire::M_PlayerStateMsg& state, const PlaybackStateData* previous)
     -> Rc<const PlaybackCredit> {
-    if (previous && previous->credit->title.as_str() == state.f_title.as_str() &&
-        same_artist_names(previous->credit->artists.as_slice(), state.f_artists))
+    if (previous && rstd::cmp::eq(previous->credit->title, state.f_title) &&
+        rstd::cmp::eq(previous->credit->artists, state.f_artists))
         return previous->credit;
     auto artists =
         StoreVector<SmallStr>::with_capacity_in(state.f_artists.len(), store_allocator());
@@ -185,7 +178,7 @@ auto accept_playback_state(const wire::M_PlayerStateMsg& state, const PlaybackSt
     return { .revision     = state.f_revision,
              .source_epoch = state.f_source_epoch,
              .credit       = playback_credit(state, previous),
-             .album        = previous && previous->album.as_str() == state.f_album.as_str()
+             .album        = previous && rstd::cmp::eq(previous->album, state.f_album)
                                  ? previous->album.clone()
                                  : store_text(state.f_album.as_str()),
              .song_id      = state.f_song_id ? (*state.f_song_id)->f_value : i64(),
@@ -256,7 +249,7 @@ auto playback_song_id(const PlaybackStateData* state) -> i64 {
 auto same_playback_credit(const PlaybackStateData* previous, const PlaybackStateData& next)
     -> bool {
     return previous && previous->song_id == next.song_id &&
-           previous->credit.get() == next.credit.get();
+           Rc<const PlaybackCredit>::ptr_eq(previous->credit, next.credit);
 }
 
 struct PlaybackProjection {
@@ -420,11 +413,9 @@ auto player_volume(VolumeLevel volume, const PlaybackStateData* state, const Pla
     return Some(rstd::move(request));
 }
 
-struct PlaybackSettingsView {
-    unsigned    fade_ms { 500 };
-    bool        random {}, fade_enabled {}, random_enabled {};
-    friend auto operator==(const PlaybackSettingsView&, const PlaybackSettingsView&)
-        -> bool = default;
+struct [[pmacro::derive("rstd::PartialEq", "rstd::Eq")]] PlaybackSettingsView {
+    unsigned fade_ms { 500 };
+    bool     random {}, fade_enabled {}, random_enabled {};
 };
 
 auto project_playback_settings(const PlaybackStateData* state, const PlaybackQueueData* queue)

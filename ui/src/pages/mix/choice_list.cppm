@@ -37,9 +37,7 @@ constexpr Scalar row_estimate  = 76;
 constexpr Scalar list_padding  = 8;
 constexpr Index  prefetch_rows = 2;
 
-struct ChoiceBodyLayout {
-    auto operator==(const ChoiceBodyLayout&) const -> bool = default;
-
+struct [[pmacro::derive("rstd::PartialEq")]] ChoiceBodyLayout {
     auto measure(LayoutMeasureContext& context, LayoutConstraints limits) -> Result<Size, UiError> {
         auto status = context.measure_child(usize(0), { limits.max_width, limits.max_height });
         if (! status) return Err(status.unwrap_err());
