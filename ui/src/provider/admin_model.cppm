@@ -32,6 +32,9 @@ enum class ProviderAdminAction
     Reload,
     StartQr,
     SelectAuth,
+    ChooseFolders,
+    AddFolder,
+    RemoveFolder,
     SetBoolean,
     SetOption
 };
@@ -41,6 +44,17 @@ struct ProviderAdminCommand {
     i64                 id {};
     vui::Index          index {}, option {};
     bool                checked {};
+    Rc<const String>    label;
+};
+
+struct ProviderFolderRequest {
+    vui::Serial      serial {};
+    Rc<const String> title;
+};
+
+struct ProviderFolderEdit {
+    vui::Serial   id;
+    vui::TextEdit path;
 };
 
 struct ProviderAdminFieldView {
@@ -73,6 +87,9 @@ enum class ProviderAdminIssueKind
     ServerChanged,
     MissingName,
     MissingServer,
+    MissingFolder,
+    InvalidFolders,
+    FolderPickerFailed,
     RestartQr,
     MissingCredentials,
     PluginUnavailable,
@@ -100,6 +117,7 @@ struct ProviderAdminFormView {
     String                      type;
     Option<vui::svg::Picture>   icon;
     Option<vui::TextEdit>       name, server, identity, password;
+    Vec<ProviderFolderEdit>     folders;
     Vec<ProviderAuthMethod>     methods;
     Option<ProviderAuthMethod>  auth;
     Vec<ProviderAdminFieldView> fields;

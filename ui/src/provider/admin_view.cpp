@@ -12,6 +12,7 @@ import :provider.qr;
 import :provider.status;
 import :settings;
 import :settings.panel;
+import qcm.protocol.local;
 import rstd;
 import vui.material3;
 import vui.material3.tokens.foundation;
@@ -33,6 +34,12 @@ using namespace vui;
 using AdminDispatch = cx::Action<void(ProviderAdminCommand)>;
 using AdminForm     = Rc<const ProviderAdminFormView>;
 using enum ProviderAdminAction;
+
+[[vui::compose]]
+auto provider_type_label(ref<str> type) -> String {
+    return type == qcm::protocol::local_provider_type ? l10n::provider::local_music()
+                                                      : String::make(type);
+}
 
 [[vui::compose]]
 auto admin_title(ProviderAdminRoute route) -> String {
@@ -79,6 +86,9 @@ auto issue_label(const ProviderAdminIssue& issue) -> String {
     case Issue::ServerChanged: return l10n::provider::server_url_changed();
     case Issue::MissingName: return l10n::provider::enter_provider_name();
     case Issue::MissingServer: return l10n::provider::enter_server_url();
+    case Issue::MissingFolder: return l10n::provider::enter_music_folder();
+    case Issue::InvalidFolders: return l10n::provider::invalid_music_folders();
+    case Issue::FolderPickerFailed: return l10n::provider::folder_picker_failed();
     case Issue::RestartQr: return l10n::provider::restart_qr_for_changed_server();
     case Issue::MissingCredentials: return l10n::provider::enter_credentials();
     case Issue::PluginUnavailable: return l10n::provider::provider_plugin_unavailable();
@@ -161,10 +171,11 @@ auto provider_rows(ProviderStatusSnapshot providers, ProviderKinds kinds, AdminD
         const auto  id       = provider.id;
         const auto  key      = cx::Key { Serial(id.to_primitive()) };
         auto        group    = cx::group(key);
+        auto        type     = provider_type_label(provider.type.as_str());
         rows.push(mat::list_item(
                       {
                           .headline   = provider.name.clone(),
-                          .supporting = provider.type.clone(),
+                          .supporting = type == provider.name ? String {} : rstd::move(type),
                           .on_click   = admin_click(dispatch, { BeginEdit, id }),
                           .enabled    = ! busy,
                           .segment    = mat::list_item_segment(i, count),
@@ -202,21 +213,25 @@ auto kind_rows(Rc<const ProviderAdminSnapshot> snapshot, AdminDispatch dispatch,
         const auto       count  = Index(kinds->len().to_primitive());
         const auto       colors = settings_item_colors(theme);
         for (Index i {}; i < count; ++i) {
-            types.push(
-                mat::list_item(
-                    {
-                        .headline = (*kinds)[usize(i)].name.clone(),
-                        .on_click = admin_click(dispatch, { .action = BeginAdd, .index = i }),
-                        .enabled  = ! snapshot->busy,
-                        .segment  = mat::list_item_segment(i, count),
-                        .colors   = Some(mat::ListItemColors(colors)),
-                        .leading =
-                            [kinds, i](const mat::ListItemScope& scope) {
-                                return provider_logo((*kinds)[usize(i)].icon, 24, scope.color);
-                            },
-                        .trailing = row_icon(icons::chevron_right()),
-                    })
-                    .key(cx::Key { Serial(i) }));
+            const auto&          type  = (*kinds)[usize(i)].name;
+            auto                 title = provider_type_label(type.as_str());
+            ProviderAdminCommand command { .action = BeginAdd, .index = i };
+            if (type == qcm::protocol::local_provider_type)
+                command.label = rstd::rc::make_rc<String>(title.clone()).to_const();
+            types.push(mat::list_item({
+                                          .headline = rstd::move(title),
+                                          .on_click = admin_click(dispatch, command),
+                                          .enabled  = ! snapshot->busy,
+                                          .segment  = mat::list_item_segment(i, count),
+                                          .colors   = Some(mat::ListItemColors(colors)),
+                                          .leading =
+                                              [kinds, i](const mat::ListItemScope& scope) {
+                                                  return provider_logo(
+                                                      (*kinds)[usize(i)].icon, 24, scope.color);
+                                              },
+                                          .trailing = row_icon(icons::chevron_right()),
+                                      })
+                           .key(cx::Key { Serial(i) }));
         }
         rows.push(cx::column({ .gap = mat::list_item_segment_gap() }, rstd::move(types)));
     } else if (! snapshot->busy && ! error) {
@@ -591,7 +606,7 @@ auto settings_field(AdminForm form, Index index, AdminDispatch dispatch, bool en
 auto provider_form_heading(AdminForm form, Scalar width, Color color) -> cx::Element {
     const auto side = min(Scalar(42), width / 2);
     const auto gap  = min(Scalar(8), width / 8);
-    auto       name = mat::text({ .value     = form->type.clone(),
+    auto       name = mat::text({ .value     = provider_type_label(form->type.as_str()),
                                   .role      = mat::TypographyRole::TitleLarge,
                                   .color     = Some(color),
                                   .max_lines = Some(Index(2)),
@@ -655,6 +670,53 @@ auto provider_sections(AdminForm form, AdminDispatch dispatch, bool enabled, Sca
 }
 
 [[vui::compose]]
+auto music_folders(AdminForm form, AdminDispatch dispatch, bool enabled, Scalar width,
+                   const mat::Theme& theme) -> cx::Element {
+    Vec<cx::Element> rows;
+    rows.push(provider_section_title(l10n::provider::music_folders().as_str(), width, theme));
+    rows.push(admin_text(l10n::provider::music_folders_help().as_str(), theme));
+    for (Index i {}; usize(i) < form->folders.len(); ++i) {
+        const auto& folder = form->folders[usize(i)];
+        const auto  key    = cx::Key { folder.id };
+        auto        group  = cx::group(key);
+        rows.push(admin_input({
+                                  .model     = folder.path.clone(),
+                                  .label     = l10n::provider::folder_path(),
+                                  .enabled   = enabled,
+                                  .max_lines = 3,
+                                  .trailing =
+                                      [dispatch, i](const mat::TextFieldContentScope& scope) {
+                                          return admin_icon_button(
+                                              l10n::provider::remove_folder(),
+                                              icons::remove(),
+                                              admin_click(dispatch,
+                                                          { .action = RemoveFolder, .index = i }),
+                                              scope.enabled);
+                                      },
+                              })
+                      .key(key));
+    }
+#if defined(__linux__) && ! defined(__ANDROID__)
+    const auto title = rstd::rc::make_rc<String>(l10n::provider::choose_folders()).to_const();
+    rows.push(mat::button({
+                              .label    = title->clone(),
+                              .on_click = admin_click(dispatch,
+                                                      { .action = ChooseFolders, .label = title }),
+                              .enabled  = enabled,
+                              .variant  = mat::ButtonVariant::FilledTonal,
+                          })
+                  .align_x(Alignment::Stretch));
+#endif
+    rows.push(admin_button(l10n::provider::add_folder_path(),
+                           dispatch,
+                           AddFolder,
+                           mat::ButtonVariant::Outlined,
+                           enabled)
+                  .align_x(Alignment::Stretch));
+    return cx::column({ .modifier = cx::Modifier {}.width(width), .gap = 8 }, rstd::move(rows));
+}
+
+[[vui::compose]]
 auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispatch, Scalar width,
                    const mat::Theme& theme, ref<str> error = ""_str) -> cx::Element {
     const bool qr          = form->auth && *form->auth == ProviderAuthMethod::Qr;
@@ -683,7 +745,9 @@ auto provider_form(AdminForm form, bool editing, bool busy, AdminDispatch dispat
             rows.push(editing ? edit_auth_selector(form, dispatch, enabled, width)
                               : auth_selector(form, dispatch, enabled, width, theme));
     }
-    if (form->server)
+    if (form->type == qcm::protocol::local_provider_type)
+        rows.push(music_folders(form, dispatch, enabled, width, theme));
+    else if (form->server)
         rows.push(admin_input({ .model   = form->server->clone(),
                                 .label   = l10n::provider::server_url(),
                                 .enabled = ! busy }));

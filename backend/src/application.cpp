@@ -1,5 +1,8 @@
 module;
 #include <rstd/macro.hpp>
+extern "C" {
+#include <libavutil/log.h>
+}
 module qcm.backend.application;
 import qcm.backend;
 import qcm.backend.startup_trace;
@@ -606,6 +609,9 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
     static auto logger = rstd::log::EnvLogger {};
     (void)rstd::log::set_logger(logger);
     rstd::log::set_max_level(logger.filter());
+    if (! rstd::log::log_enabled(rstd::log::Level::Debug, "qcm.local"_str) &&
+        av_log_get_level() > AV_LOG_ERROR)
+        av_log_set_level(AV_LOG_ERROR);
     StartupTrace trace(STARTUP_LABELS);
     auto         argument_span = trace.span(StartupStage::Arguments);
     rstd::env::args_init(argc, argv);
@@ -737,7 +743,7 @@ auto qcm::backend::run_application(int argc, char** argv) -> int {
     auto device_id = rstd::move(setting->device_id);
 
     auto registry = trace.measure(StartupStage::Plugins, [] {
-        return LuaProviderPlugin::load_default();
+        return ProviderRegistry::load_default();
     });
     if (registry.is_err()) {
         rstd::log::error("cannot load provider registry: {}", registry.as_ref().unwrap_err());

@@ -27,7 +27,8 @@ public:
             playback.is_some() ? Some(playback->lifetime.clone()) : None<PlaybackLifetime>();
         if (lifetime && ! (*lifetime)->active()) co_return Err(ResourceError::invalidated());
         // Image HTTP caching belongs to the frontend network stack.
-        if (plan.kind == resource_cache::ResourceKind::Image || cache == nullptr) {
+        if (plan.kind == resource_cache::ResourceKind::Image || cache == nullptr ||
+            plan.preparation.cache_mode() == resource_cache::CacheMode::Direct) {
             plan.preparation = rstd::move(plan.preparation).with_lifetime(rstd::move(lifetime));
             auto response =
                 rstd_co_try(co_await rstd::move(plan).execute_async(true), ResourceError::provider);

@@ -1,4 +1,5 @@
 export module qcm.backend:server;
+export import :api.http;
 import :service;
 import :session;
 import liserveto;
@@ -11,7 +12,6 @@ using namespace rstd::prelude;
 
 export namespace qcm::backend
 {
-auto qcm_endpoint(Rc<QcmService> service, Arc<SessionRegistry> sessions) -> liserveto::Endpoint;
 auto serve_qcm(TcpListener listener, Rc<QcmService> service, liserveto::Shutdown shutdown,
                liserveto::ServerLimits limits = {}, Option<Arc<SessionRegistry>> registry = {})
     -> coro<Result<liserveto::ServerReport, rstd::io::error::Error>>;

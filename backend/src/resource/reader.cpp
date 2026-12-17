@@ -3,6 +3,7 @@ module;
 #include <rstd/enum.hpp>
 module qcm.backend;
 import :resource.service;
+import :resource.policy;
 import :resource.service_state;
 import :resource.store;
 import :resource.response;
@@ -363,14 +364,15 @@ auto ResourceCache::respond(ResourceRequest request) const
     if (not_modified(version.meta.policy, request.headers))
         co_return Ok(
             ResourceDelivery::Body(empty_response(i32(304), restore(version.meta.headers))));
-    auto requested = client_range(request.headers, version.meta);
+    auto requested = select_range(request.headers, version.meta.geometry.length,
+                                  version.meta.policy.range_value());
     if (requested.is_none()) {
         auto headers = restore(version.meta.headers);
         (void)headers.set("content-range"_str,
                           rstd::format("bytes */{}", version.meta.geometry.length).as_str());
         co_return Ok(ResourceDelivery::Body(empty_response(i32(416), rstd::move(headers))));
     }
-    auto range = *requested;
+    auto range = requested->range;
     if (request.kind == ResourceKind::Image && ! request.headers.contains("range"_str)) {
         auto client = file_client_for(request.headers);
         if (client.is_some()) {
@@ -423,7 +425,7 @@ auto ResourceCache::respond(ResourceRequest request) const
     if (version.meta.ranges || rstd_co_try(co_await storage().complete(version.clone())))
         (void)headers.set("accept-ranges"_str, "bytes"_str);
     bool partial = range.start != u64() || range.end != version.meta.geometry.length ||
-                   range_requested(request.headers, version.meta);
+                   requested->partial;
     if (partial)
         (void)headers.set(
             "content-range"_str,

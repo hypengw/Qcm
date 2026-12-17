@@ -399,6 +399,7 @@ dependencies = [
   "rstd-parse",
   "rstd-serde",
   "sqlito",
+  "wavsen",
 ]
 runtime-dependencies = [
   "qcm-jellyfin-lua",

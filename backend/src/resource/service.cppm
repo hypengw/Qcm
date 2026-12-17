@@ -99,8 +99,6 @@ class ResourceCache {
     static auto response_geometry(const Response& response)
         -> ServiceResult<Option<tuple<u64, Range>>>;
     static auto identity_encoding(ref<str> encoding) -> bool;
-    static auto client_range(const Headers& headers, const Metadata& meta) -> Option<Range>;
-    static auto range_requested(const Headers& headers, const Metadata& meta) -> bool;
     static auto empty_response(i32 status, Headers headers = {}) -> Response;
     auto passthrough(Response response, OwnedSemaphorePermit reader, Arc<PreparedResource> prepared,
                      Option<OwnedSemaphorePermit> buffer   = {},

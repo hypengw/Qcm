@@ -59,6 +59,7 @@ enum class ProviderSyncMode
 struct [[pmacro::derive("rstd::Clone")]] ProviderSyncConfig {
     ProviderSyncMode mode { ProviderSyncMode::Legacy };
     Vec<ItemType>    types;
+    bool             sync_on_update {};
     auto             clone() const -> ProviderSyncConfig;
 };
 inline auto ProviderSyncConfig::clone() const -> ProviderSyncConfig {

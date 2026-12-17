@@ -17,7 +17,8 @@ enum class CacheMode
 {
     ByteRange,
     WholeObject,
-    Document
+    Document,
+    Direct
 };
 enum class ResourceKind
 {
@@ -53,6 +54,8 @@ class PreparedRequest {
     static auto normalized_url(const lihttpto::Url& url, const Vec<String>& transient) -> String;
 
 public:
+    static auto direct(lihttpto::Url source, const lihttpto::Headers& headers)
+        -> ProviderResult<PreparedRequest>;
     static auto make(ref<str> method, ref<str> url, lihttpto::Headers headers, bool has_body,
                      Option<Duration> timeout = None()) -> ProviderResult<PreparedRequest>;
     auto        with_cache_mode(CacheMode mode) && -> PreparedRequest {

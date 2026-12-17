@@ -1,5 +1,6 @@
 export module qcm.backend:resource.policy;
 export import lihttpto;
+import :resource.format;
 export import rstd.json;
 using lihttpto::Headers;
 using namespace rstd::prelude;
@@ -15,6 +16,12 @@ auto value(const Headers& headers, ref<str> name) -> Option<ref<str>>;
 auto restore(const Headers& headers) -> Headers;
 auto forwarded(const Headers& headers) -> Headers;
 auto saved(const Headers& headers) -> Headers;
+struct ByteRequest {
+    Range range;
+    bool  partial;
+};
+auto select_range(const Headers& headers, u64 length, Option<ref<str>> validator = None())
+    -> Option<ByteRequest>;
 } // namespace qcm::backend::resource_cache
 
 export namespace qcm::backend::resource_cache

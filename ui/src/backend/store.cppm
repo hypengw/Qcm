@@ -825,6 +825,14 @@ public:
     auto providers_value() const { return providers_view_.value(); }
     auto provider_admin_value() const { return provider_admin_view_.value(); }
     auto provider_auth_deadline() const { return provider_admin_.deadline(); }
+    auto provider_folder_request() const -> const ProviderFolderRequest& {
+        return provider_admin_.folder_request();
+    }
+
+    void complete_provider_folder_request(vui::Serial serial, Option<Vec<String>> paths) {
+        if (admitted_ && provider_admin_.complete_folder_request(serial, rstd::move(paths)))
+            publish_provider_admin();
+    }
 
     auto open_provider_admin() -> Option<vui::PageId> {
         if (! admitted_ || phase() != BackendPhase::Ready) return None();

@@ -264,6 +264,47 @@ constexpr auto playback_resume = array<ref<str>, 2> {
     "CREATE TABLE playback_resume_entry("
     "ordinal INTEGER PRIMARY KEY CHECK(ordinal >= 0), song_id INTEGER NOT NULL)"_str
 };
+constexpr auto local_music = array<ref<str>, 12> {
+    "CREATE TABLE local_root("
+    "id INTEGER PRIMARY KEY,"
+    "library_id INTEGER NOT NULL REFERENCES library(library_id) ON DELETE CASCADE,"
+    "location TEXT NOT NULL, dir_key TEXT NOT NULL DEFAULT '', access_ref TEXT, online INTEGER NOT "
+    "NULL,"
+    "scan_seq INTEGER NOT NULL DEFAULT 0, completed_seq INTEGER NOT NULL DEFAULT 0,"
+    "UNIQUE(library_id,location))"_str,
+    "CREATE TABLE local_file("
+    "id INTEGER PRIMARY KEY, root_id INTEGER NOT NULL REFERENCES local_root(id) ON DELETE CASCADE,"
+    "relative_path TEXT NOT NULL, kind INTEGER NOT NULL CHECK(kind BETWEEN 0 AND 3),"
+    "file_key TEXT NOT NULL, size_bytes INTEGER NOT NULL, mtime_ns INTEGER NOT NULL,"
+    "parse_version INTEGER NOT NULL, seen_seq INTEGER NOT NULL,"
+    "state TEXT NOT NULL CHECK(state IN ('ready','error','missing')),"
+    "missing_since INTEGER, last_error TEXT, content_hash BLOB)"_str,
+    "CREATE UNIQUE INDEX local_file_active_path ON local_file(root_id,relative_path) "
+    "WHERE state <> 'missing'"_str,
+    "CREATE INDEX local_file_path ON local_file(root_id,relative_path)"_str,
+    "CREATE INDEX local_file_key ON local_file(file_key,root_id)"_str,
+    "CREATE INDEX local_file_seen ON local_file(root_id,seen_seq)"_str,
+    "CREATE TABLE local_track("
+    "song_id INTEGER PRIMARY KEY REFERENCES song(id) ON DELETE CASCADE,"
+    "audio_file_id INTEGER NOT NULL REFERENCES local_file(id) ON DELETE CASCADE,"
+    "cue_file_id INTEGER REFERENCES local_file(id),"
+    "cue_track_no INTEGER NOT NULL DEFAULT 0,"
+    "start_frame INTEGER NOT NULL DEFAULT 0, end_frame INTEGER,"
+    "lyrics_file_id INTEGER REFERENCES local_file(id) ON DELETE SET NULL,"
+    "cover_file_id INTEGER REFERENCES local_file(id) ON DELETE SET NULL,"
+    "embedded_cover INTEGER NOT NULL DEFAULT 0,"
+    "CHECK((cue_file_id IS NULL AND cue_track_no=0 AND start_frame=0 AND end_frame IS NULL) OR "
+    "(cue_file_id IS NOT NULL AND cue_track_no>0 AND start_frame>=0 "
+    "AND (end_frame IS NULL OR end_frame>start_frame))),"
+    "UNIQUE(audio_file_id,cue_track_no))"_str,
+    "CREATE INDEX local_track_cue ON local_track(cue_file_id)"_str,
+    "CREATE INDEX local_track_lyrics ON local_track(lyrics_file_id)"_str,
+    "CREATE INDEX local_track_cover ON local_track(cover_file_id)"_str,
+    "CREATE TABLE local_item_key("
+    "item_id INTEGER NOT NULL REFERENCES item(id) ON DELETE CASCADE,"
+    "kind TEXT NOT NULL, value TEXT NOT NULL, PRIMARY KEY(item_id,kind,value))"_str,
+    "CREATE INDEX local_item_lookup ON local_item_key(kind,value,item_id)"_str
+};
 constexpr auto cache_tables =
     array<ref<str>, 2> { "CREATE TABLE IF NOT EXISTS cache("
                          "id INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL,"
@@ -294,8 +335,8 @@ constexpr auto cache_blocks =
                          "CREATE UNIQUE INDEX IF NOT EXISTS cache_block_source_key_block_index "
                          "ON cache_block(source_key, block_index)"_str };
 
-auto table() -> array<Migration, 11> {
-    return array<Migration, 11> {
+auto table() -> array<Migration, 12> {
+    return array<Migration, 12> {
         Migration { "m20220101_000004_create_provider_table"_str, provider.as_slice() },
         Migration { "m20220101_000005_create_library_table"_str, library.as_slice() },
         Migration { "m20250824_000001_create_table"_str, main_tables.as_slice() },
@@ -307,6 +348,7 @@ auto table() -> array<Migration, 11> {
         Migration { "m20261019_000002_network_proxies"_str, network_proxies.as_slice() },
         Migration { "m20261104_000001_plugin_installation_state"_str, plugin_state.as_slice() },
         Migration { "m20261121_000001_playback_resume"_str, playback_resume.as_slice() },
+        Migration { "m20261217_000001_local_music"_str, local_music.as_slice() },
     };
 }
 auto cache_table() -> array<Migration, 2> {

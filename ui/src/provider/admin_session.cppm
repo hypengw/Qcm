@@ -3,6 +3,7 @@ import :backend.provider_admin;
 import :memory;
 import :provider.admin_model;
 import :provider.status;
+import qcm.protocol.local;
 import qcm.protocol.wire;
 import rstd;
 import rstd.json;
@@ -28,12 +29,14 @@ auto provider_text(ref<str> text = ""_str) -> vui::TextEdit {
     return vui::TextEdit::create(text).unwrap();
 }
 
-auto provider_text_value(const Option<vui::TextEdit>& edit) -> String {
-    if (edit) {
-        const auto state = edit->state();
-        if (state.is_ok()) return String::make(*state->text.text());
-    }
+auto provider_text_value(const vui::TextEdit& edit) -> String {
+    const auto state = edit.state();
+    if (state.is_ok()) return String::make(*state->text.text());
     return {};
+}
+
+auto provider_text_value(const Option<vui::TextEdit>& edit) -> String {
+    return edit ? provider_text_value(*edit) : String {};
 }
 
 auto text_of(const json::Value& value) -> String {
@@ -89,6 +92,8 @@ export class ProviderAdminSession {
     String                            original_name_;
     Option<Methods>                   auth_;
     Option<vui::TextEdit>             name_, server_, identity_, password_;
+    Vec<ProviderFolderEdit>           folders_;
+    ProviderFolderRequest             picker_;
     Option<ProviderSettingsData>      settings_;
     json::Map                         values_;
     Vec<Option<vui::TextEdit>>        editors_;
@@ -105,6 +110,8 @@ export class ProviderAdminSession {
 
     auto kind() const -> const ProviderKind& { return (*form_kinds_)[kind_]; }
 
+    auto local() const -> bool { return kind().name == qcm::protocol::local_provider_type; }
+
     auto form_open() const -> bool { return route_ == Route::Edit || route_ == Route::Setup; }
 
     auto is_write() const -> bool {
@@ -113,7 +120,8 @@ export class ProviderAdminSession {
     }
 
     auto busy() const -> bool {
-        return awaiting_provider_ || (current_ && current_ != Some(Request::PollQr));
+        return awaiting_provider_ || picker_.serial ||
+               (current_ && current_ != Some(Request::PollQr));
     }
 
     void set_route(Route route, bool reset_path = false) {
@@ -192,6 +200,7 @@ export class ProviderAdminSession {
     void invalidate_requests() {
         ++draft_;
         request_ = {};
+        picker_  = {};
         current_ = None();
     }
 
@@ -209,6 +218,7 @@ export class ProviderAdminSession {
         password_         = None();
         settings_         = None();
         values_           = {};
+        folders_.clear();
         editors_.clear();
         errors_            = {};
         error_             = {};
@@ -222,10 +232,33 @@ export class ProviderAdminSession {
             (void)send_request(Request::Metas, provider_metas_request(), send);
     }
 
+    void append_folder(ref<str> path) {
+        auto edit = vui::TextEdit::create(path, { .single_line = false });
+        if (edit.is_err()) {
+            error_ = { Issue::FolderPickerFailed };
+            return;
+        }
+        folders_.push({ vui::new_session(), rstd::move(edit).unwrap() });
+    }
+
+    auto selected_folders() const -> Vec<String> {
+        Vec<String> result;
+        for (const auto& folder : folders_.as_slice()) {
+            auto value = provider_text_value(folder.path);
+            if (! value.is_empty()) result.push(rstd::move(value));
+        }
+        return result;
+    }
+
     void reset_editors() {
         name_ = Some(provider_text(original_name_.as_str()));
-        server_ =
-            kind().server_url ? Some(provider_text(original_account_.server.as_str())) : None();
+        folders_.clear();
+        if (local()) {
+            auto roots = qcm::protocol::decode_local_roots(original_account_.server.as_str());
+            for (const auto& root : roots.as_slice()) append_folder(root.as_str());
+        } else if (kind().server_url) {
+            server_ = Some(provider_text(original_account_.server.as_str()));
+        }
         auth_     = method_for(kind(), original_account_);
         identity_ = Some(provider_text(original_account_.identity.as_str()));
         password_ = Some(provider_text());
@@ -265,6 +298,11 @@ export class ProviderAdminSession {
     }
 
     auto account() const -> ProviderAccount {
+        if (local()) {
+            auto roots = selected_folders();
+            if (roots.is_empty()) return {};
+            return { .server = qcm::protocol::encode_local_roots(roots) };
+        }
         auto server   = provider_text_value(server_);
         auto identity = provider_text_value(identity_);
         return { auth_,
@@ -319,7 +357,8 @@ export class ProviderAdminSession {
     }
 
     auto save(auto& send) -> bool {
-        if (! form_open() || current_ || (route_ == Route::Edit && ! settings_)) return false;
+        if (! form_open() || current_ || picker_.serial || (route_ == Route::Edit && ! settings_))
+            return false;
         error_     = {};
         auto value = name();
         if (value.is_empty()) {
@@ -340,10 +379,15 @@ export class ProviderAdminSession {
         }
         if (use_qr && ! qr_authenticated && (route_ == Route::Setup || changed))
             return start_qr(send);
+        if (local() && login.server.is_empty()) {
+            error_ = { Issue::MissingFolder };
+            return true;
+        }
         const bool authenticate =
-            ! use_qr && auth_.is_some() && (route_ == Route::Setup || changed);
-        if (authenticate && (login.identity.is_empty() || secret.is_empty() ||
-                             (kind().server_url && login.server.is_empty()))) {
+            ! use_qr && (auth_.is_some() || local()) && (route_ == Route::Setup || changed);
+        if (authenticate && auth_ &&
+            (login.identity.is_empty() || secret.is_empty() ||
+             (kind().server_url && login.server.is_empty()))) {
             error_ = { Issue::MissingCredentials };
             return true;
         }
@@ -414,6 +458,8 @@ export class ProviderAdminSession {
                                 qr_.name.clone(),
                                 qr_.avatar_url.clone() }
         };
+        for (const auto& folder : folders_.as_slice())
+            form.folders.push({ folder.id, folder.path.clone() });
         if (settings_) {
             const auto values = collect_settings();
             for (usize i; i < settings_->fields.len(); ++i) {
@@ -499,11 +545,31 @@ export class ProviderAdminSession {
             }
             reset_qr(send);
         }
+        if (local() && result->message == qcm::protocol::invalid_local_roots) {
+            error_ = { Issue::InvalidFolders };
+            return;
+        }
         error_  = { Issue::AuthFailed, store_text(result->message.as_str()), result->outcome };
         errors_ = rstd::move(result->field_errors);
     }
 
 public:
+    auto folder_request() const -> const ProviderFolderRequest& { return picker_; }
+
+    auto complete_folder_request(vui::Serial serial, Option<Vec<String>> paths) -> bool {
+        if (! serial || serial != picker_.serial) return false;
+        picker_ = {};
+        if (! paths) {
+            error_ = { Issue::FolderPickerFailed };
+            return true;
+        }
+        rstd::collections::HashSet<String> selected;
+        for (auto& path : selected_folders()) (void)selected.insert(rstd::move(path));
+        for (const auto& path : *paths)
+            if (selected.insert(path.clone())) append_folder(path.as_str());
+        return true;
+    }
+
     auto snapshot() const -> ProviderAdminSnapshot {
         return { .route             = route_,
                  .kinds             = kinds_,
@@ -629,6 +695,8 @@ public:
                 provider_         = selected->id;
                 original_name_    = selected->name.clone();
                 original_account_ = selected->account.clone();
+            } else if (local() && command.label) {
+                original_name_ = command.label->clone();
             }
             reset_editors();
             if (editing)
@@ -680,6 +748,22 @@ public:
                 (void)send_request(Request::Settings, provider_settings_request(provider_), send);
             return true;
         case Action::StartQr: return start_qr(send);
+        case Action::ChooseFolders:
+        case Action::AddFolder:
+        case Action::RemoveFolder: {
+            if (! form_open() || ! local() || busy() || (route_ == Route::Edit && ! settings_))
+                return false;
+            error_ = {};
+            if (command.action == Action::ChooseFolders) {
+                picker_ = { vui::new_session(), command.label };
+            } else if (command.action == Action::AddFolder) {
+                append_folder(""_str);
+            } else {
+                if (usize(command.index) >= folders_.len()) return false;
+                (void)folders_.remove(usize(command.index));
+            }
+            return true;
+        }
         case Action::SelectAuth: {
             const auto pos = usize(command.index);
             if (! form_open() || busy() || pos >= kind().auth.len()) return false;

@@ -7,6 +7,7 @@ export import :db.database;
 export import :db.fts_setup;
 export import :db.size;
 export import :db.migrate;
+export import :db.local;
 export import :db.sync.run;
 export import :db.sync.state;
 export import :db.state.playlog;

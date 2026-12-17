@@ -3,6 +3,7 @@ module;
 module qcm.backend;
 import :memory;
 import :resource.service;
+import :resource.policy;
 import :resource.service_state;
 import :resource.store;
 import licrypto;
@@ -251,7 +252,7 @@ auto ResourceCache::respond_object(ResourceRequest request) const
     meta.target     = rstd::move(completed.meta.target);
     meta.ranges     = true;
     meta.layout     = Layout::Blocks();
-    auto requested  = client_range(request.headers, meta);
+    auto requested  = select_range(request.headers, meta.geometry.length, meta.policy.range_value());
     if (requested.is_none()) {
         (void)headers.set("content-range"_str,
                           rstd::format("bytes */{}", meta.geometry.length).as_str());
@@ -259,8 +260,7 @@ auto ResourceCache::respond_object(ResourceRequest request) const
         response.effective_url = Some(rstd::move(effective));
         co_return Ok(ResourceDelivery::Body(rstd::move(response)));
     }
-    auto range   = *requested;
-    bool partial = range_requested(request.headers, meta);
+    auto [range, partial] = *requested;
     (void)headers.set("content-length"_str, rstd::format("{}", range.end - range.start).as_str());
     (void)headers.set("accept-ranges"_str, "bytes"_str);
     (void)headers.set("age"_str, rstd::format("{}", meta.policy.age()).as_str());

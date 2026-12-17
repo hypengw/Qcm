@@ -678,7 +678,15 @@ auto QcmService::process_backend_event(Rc<QcmService> service, BackendEvent even
                 rstd::log::error(
                     "provider {} initial sync failed to start: {}", id, task.as_ref().unwrap_err());
         }
-        RSTD_CASE(UpdateProvider, id) {}
+        RSTD_CASE(UpdateProvider, id) {
+            auto config = provider_runtime_->sync_config(id);
+            if (config && config->sync_on_update) {
+                auto task = start_sync_task(service.clone(), id);
+                if (task.is_err())
+                    rstd::log::error("provider {} rescan failed to start: {}", id,
+                                     task.as_ref().unwrap_err());
+            }
+        }
         RSTD_CASE(DeleteProvider, id) {}
         RSTD_CASE(ReplaceProvider, id) {}
     }

@@ -3,6 +3,7 @@ module;
 #include <rstd/enum.hpp>
 module qcm.backend;
 import :resource.policy;
+import :resource.format;
 using lihttpto::Headers;
 using namespace rstd::prelude;
 using namespace rstd::literals;
@@ -125,6 +126,34 @@ auto now() -> u64 {
     auto elapsed =
         rstd::time::SystemTime::now().duration_since(rstd::time::SystemTime::unix_epoch());
     return elapsed.is_ok() ? elapsed->as_secs() : u64();
+}
+
+auto select_range(const Headers& headers, u64 length, Option<ref<str>> validator)
+    -> Option<ByteRequest> {
+    auto full     = ByteRequest { { u64(), length }, false };
+    auto if_range = value(headers, "if-range"_str);
+    if (if_range && (! validator || *validator != *if_range)) return Some(full);
+    auto text = value(headers, "range"_str);
+    if (! text || ! text->starts_with("bytes="_str) || text->contains(","_str)) return Some(full);
+    auto pair = text->get(usize(6), text->len()).unwrap().split_once("-"_str);
+    if (! pair) return Some(full);
+    auto first = rstd::get<0>(*pair), last = rstd::get<1>(*pair);
+    if (first.is_empty()) {
+        auto suffix = rstd::from_str<u64>(last);
+        if (suffix.is_err()) return Some(full);
+        if (*suffix == u64() || length == u64()) return None();
+        return Some(ByteRequest { { length.saturating_sub(*suffix), length }, true });
+    }
+    auto start = rstd::from_str<u64>(first);
+    if (start.is_err()) return Some(full);
+    auto end = length;
+    if (! last.is_empty()) {
+        auto parsed = rstd::from_str<u64>(last);
+        if (parsed.is_err() || *parsed < *start) return Some(full);
+        end = rstd::cmp::min(parsed->saturating_add(u64(1)), length);
+    }
+    if (*start >= end) return None();
+    return Some(ByteRequest { { *start, end }, true });
 }
 
 auto value(const Headers& headers, ref<str> name) -> Option<ref<str>> {

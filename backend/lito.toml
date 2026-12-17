@@ -9,7 +9,17 @@ standard = "c++23"
 name = "qcm-backend"
 module = "qcm.backend"
 archive = "qcm_backend"
-source-groups = ["player-impl", "resource-impl", "sync-batch-impl"]
+source-groups = ["local-impl", "player-impl", "resource-impl", "sync-batch-impl"]
+
+[source-groups.local-impl]
+sources = [
+  "src/db/local/derived.cpp",
+  "src/db/local/entities.cpp",
+  "src/db/local/scan.cpp",
+  "src/db/local/source.cpp",
+  "src/local/media.cpp",
+  "src/local/resource.cpp",
+]
 
 [source-groups.player-impl]
 sources = ["src/player/session_resume.cpp"]
@@ -44,6 +54,7 @@ sources = [
 
 [dependencies]
 qcm-protocol = { workspace = true, pub = true }
+wavsen = { workspace = true }
 qcm-backend-macro = { workspace = true }
 rstd-log = { workspace = true }
 rstd-nostd = { workspace = true, usage = "link", condition = "!build.link-stdlib" }

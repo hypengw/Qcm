@@ -58,6 +58,13 @@ auto PreparedRequest::normalized_url(const lihttpto::Url& url, const Vec<String>
     return result;
 }
 
+auto PreparedRequest::direct(lihttpto::Url source, const lihttpto::Headers& headers)
+    -> ProviderResult<PreparedRequest> {
+    PreparedRequest request(rstd::move(source), {}, {}, {}, None(), CacheMode::Direct, {});
+    rstd_try(request.apply_headers(headers));
+    return Ok(rstd::move(request));
+}
+
 auto PreparedRequest::make(ref<str> method, ref<str> url, lihttpto::Headers headers, bool has_body,
                            Option<Duration> timeout) -> ProviderResult<PreparedRequest> {
     if (method != "GET"_str || has_body)

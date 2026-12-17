@@ -290,42 +290,6 @@ auto ResourceCache::response_geometry(const Response& response)
     if (*content_length != length) return Err(Error::state("range length mismatch"_str));
     return Ok(Some(tuple<u64, Range>(*total, Range { *start, *end + u64(1) })));
 }
-auto ResourceCache::range_requested(const Headers& headers, const Metadata& meta) -> bool {
-    auto if_range  = value(headers, "if-range"_str);
-    auto validator = meta.policy.range_value();
-    if (if_range.is_some() && (validator.is_none() || *validator != *if_range)) return false;
-    auto text = value(headers, "range"_str);
-    if (text.is_none() || ! text->starts_with("bytes="_str) || text->contains(","_str))
-        return false;
-    auto pair = text->get(usize(6), text->len()).unwrap().split_once("-"_str);
-    if (pair.is_none()) return false;
-    auto start = rstd::get<0>(*pair), end = rstd::get<1>(*pair);
-    if (start.is_empty()) return rstd::from_str<u64>(end).is_ok();
-    auto parsed = rstd::from_str<u64>(start);
-    if (parsed.is_err()) return false;
-    if (end.is_empty()) return true;
-    auto last = rstd::from_str<u64>(end);
-    return last.is_ok() && *last >= *parsed;
-}
-auto ResourceCache::client_range(const Headers& headers, const Metadata& meta) -> Option<Range> {
-    auto length = meta.geometry.length;
-    if (! range_requested(headers, meta)) return Some(Range { u64(), length });
-    auto text  = value(headers, "range"_str).unwrap();
-    auto pair  = text.get(usize(6), text.len()).unwrap().split_once("-"_str).unwrap();
-    auto first = rstd::get<0>(pair), last = rstd::get<1>(pair);
-    if (first.is_empty()) {
-        auto suffix = rstd::from_str<u64>(last).unwrap();
-        if (suffix == u64() || length == u64()) return None();
-        return Some(Range { suffix >= length ? u64() : length - suffix, length });
-    }
-    auto start = rstd::from_str<u64>(first).unwrap();
-    auto end =
-        last.is_empty()
-            ? length
-            : rstd::cmp::min(rstd::from_str<u64>(last).unwrap().saturating_add(u64(1)), length);
-    if (start >= end || start >= length) return None();
-    return Some(Range { start, end });
-}
 auto ResourceCache::empty_response(i32 status, Headers headers) -> Response {
     if (status != i32(304)) (void)headers.set("content-length"_str, "0"_str);
     return { status, rstd::move(headers), {}, None() };

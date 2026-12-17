@@ -8,6 +8,7 @@ import :provider.status;
 import :settings;
 import :settings.panel;
 import lihttpto;
+import qcm.protocol.local;
 import qcm.protocol.wire;
 import rstd;
 import rstd.json;
@@ -26,6 +27,10 @@ namespace wire = qcm::protocol::wire;
 
 namespace qcm::vui_ui::live_network
 {
+auto supports_proxy(const ProviderStatusRow& provider) -> bool {
+    return provider.type != qcm::protocol::local_provider_type;
+}
+
 struct [[pmacro::derive("serde::derive"), pmacro::helper("serde::derive", ignore_unknown)]] Record {
     String   id, name, url;
     Vec<i64> provider_ids;
@@ -434,7 +439,8 @@ public:
                 bool exists = false;
                 if (providers)
                     for (const auto& row : providers->as_slice())
-                        if (row.id == command.provider_id) exists = true;
+                        if (row.id == command.provider_id && live_network::supports_proxy(row))
+                            exists = true;
                 if (! exists) return false;
                 draft_->provider_ids.push(i64(command.provider_id));
             } else {
@@ -629,17 +635,20 @@ auto proxy_list(Rc<const LiveNetworkSnapshot> snapshot, Dispatch dispatch, const
 auto provider_rows(Rc<const LiveNetworkSnapshot> snapshot, ProviderStatusSnapshot providers,
                    const ProviderKinds& kinds, Dispatch dispatch, const mat::Theme& theme,
                    bool enabled) -> cx::Element {
-    if (! providers || providers->is_empty())
-        return label(l10n::settings::proxy_provider_empty().as_str(), theme);
+    Index count {};
+    if (providers)
+        for (const auto& provider : providers->as_slice())
+            if (supports_proxy(provider)) ++count;
+    if (! count) return label(l10n::settings::proxy_provider_empty().as_str(), theme);
     Vec<cx::Element> rows;
-    const auto       count  = Index(providers->len().to_primitive());
     const auto       colors = settings_item_colors(theme);
-    for (Index i {}; i < count; ++i) {
-        const auto& provider = (*providers)[usize(i)];
-        const auto  id       = provider.id;
-        const auto  key      = cx::Key { Serial(id.to_primitive()) };
-        auto        group    = cx::group(key);
-        auto        status   = l10n::settings::proxy_direct_connection();
+    for (const auto& provider : providers->as_slice()) {
+        if (! supports_proxy(provider)) continue;
+        const auto i      = Index(rows.len().to_primitive());
+        const auto id     = provider.id;
+        const auto key    = cx::Key { Serial(id.to_primitive()) };
+        auto       group  = cx::group(key);
+        auto       status = l10n::settings::proxy_direct_connection();
         if (snapshot->proxies)
             for (const auto& proxy : snapshot->proxies->as_slice()) {
                 if (! contains(proxy.provider_ids, id)) continue;

@@ -7,7 +7,6 @@ import :api.playback_http;
 import :api.resource_http;
 import :api.websocket;
 import :event;
-import :server;
 import :error_response;
 import :memory;
 import :service;

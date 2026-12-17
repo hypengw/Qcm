@@ -15,6 +15,9 @@ import :pages.comments;
 import :images.covers;
 import :images.disk_cache;
 import :window.daemon_bus;
+#if defined(__linux__) && ! defined(__ANDROID__)
+import :window.folder_picker;
+#endif
 import :media.description;
 import :media.detail_play;
 import :pages.home;
@@ -2760,6 +2763,9 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
         (void)wake.request();
     });
     ClipboardBridge clipboard { app.window(), notices };
+#if defined(__linux__) && ! defined(__ANDROID__)
+    ProviderFolderPicker folder_picker { app.window(), store };
+#endif
     auto            device = app.device_session();
     CoverStore      covers(
         runtime->handle(),
@@ -2826,6 +2832,9 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
             }
         }
         clipboard.observe(events.input.as_slice());
+#if defined(__linux__) && ! defined(__ANDROID__)
+        folder_picker.observe(events.desktop.as_slice());
+#endif
         const auto store_advanced = store.advance(collect && collect->observes_backend_wakes());
         if (auto token = store.take_activation())
             request_window_activation(app.window(), token->as_str());
@@ -2868,6 +2877,9 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
             composition_stats.observe();
             if (collect) collect->observe(result, home.page.current_layout_info(), composition);
             if (result.paint_only) return Ok(empty {});
+#if defined(__linux__) && ! defined(__ANDROID__)
+            folder_picker.advance();
+#endif
             store.flush_library_preferences();
             const auto& settings = store.ui_preferences();
             app.set_diagnostics_enabled(store.diagnostics_enabled());
