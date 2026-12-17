@@ -252,7 +252,7 @@ auto ResourceCache::respond_object(ResourceRequest request) const
     meta.target     = rstd::move(completed.meta.target);
     meta.ranges     = true;
     meta.layout     = Layout::Blocks();
-    auto requested  = select_range(request.headers, meta.geometry.length, meta.policy.range_value());
+    auto requested = select_range(request.headers, meta.geometry.length, meta.policy.range_value());
     if (requested.is_none()) {
         (void)headers.set("content-range"_str,
                           rstd::format("bytes */{}", meta.geometry.length).as_str());

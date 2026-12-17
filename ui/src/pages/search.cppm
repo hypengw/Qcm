@@ -174,7 +174,7 @@ auto category_switch(SearchCategory category, SubmitSearch submit, Scalar width)
 
 [[vui::compose]]
 auto no_results(Size size) -> cx::Element {
-    const auto theme   = mat::current_theme();
+    const auto theme = mat::current_theme();
     return cx::stack({ .modifier = cx::Modifier {}.size(size), .hit_self = false },
                      [&](cx::StackScope& box) {
                          box.add(mat::text({
@@ -392,7 +392,7 @@ auto live_search_row(BrowseRows rows, Index index, Index count, ActivateMedia op
         .segment = mat::list_item_segment(index, count),
         .leading =
             [key = row.key, theme](const mat::ListItemScope&) {
-                constexpr Scalar side = 48;
+                constexpr Scalar side        = 48;
                 auto             placeholder = cx::stack(
                     { .modifier = cx::Modifier {}
                                       .size(side, side)

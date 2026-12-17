@@ -2246,8 +2246,8 @@ auto window_scene(const WindowContent& window, const MainNavigation& nav,
                         .key(cx::Key { "main-error"_str }));
     }
 
-    const auto phase = snapshot->phase;
-    const auto scene = phase == BackendPhase::Connecting ? BackendPhase::Loading : phase;
+    const auto phase   = snapshot->phase;
+    const auto scene   = phase == BackendPhase::Connecting ? BackendPhase::Loading : phase;
     const auto surface = cx::Modifier {}.size(size).background(
         compact ? theme.colors.surface : theme.colors.surface_container);
     return cx::animated_content(cx::Key { Serial(scene) },
@@ -2766,8 +2766,8 @@ auto run_backend_ui(Option<u16> requested_port, Option<String> cache_root, Strin
 #if defined(__linux__) && ! defined(__ANDROID__)
     ProviderFolderPicker folder_picker { app.window(), store };
 #endif
-    auto            device = app.device_session();
-    CoverStore      covers(
+    auto       device = app.device_session();
+    CoverStore covers(
         runtime->handle(),
         graph,
         port,

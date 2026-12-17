@@ -50,10 +50,10 @@ auto library_display_menu(LibraryDisplay display, ChangeLibraryDisplay change,
                 })
                 .key(cx::Key { Serial(mode) }));
     }
-    auto       text  = l10n::browse::grid_spacing_value(i64(display.spacing));
-    auto       style = mat::slider_style(theme, mat::SliderVariant::Legacy);
-    style.length     = 208;
-    auto spacing     = cx::column(
+    auto text    = l10n::browse::grid_spacing_value(i64(display.spacing));
+    auto style   = mat::slider_style(theme, mat::SliderVariant::Legacy);
+    style.length = 208;
+    auto spacing = cx::column(
         { .modifier = cx::Modifier {}.width(240).padding(16), .gap = 8, .hit_self = false },
         { mat::text({ .value = rstd::move(text),
                       .role  = mat::TypographyRole::LabelLarge,

@@ -683,8 +683,8 @@ auto QcmService::process_backend_event(Rc<QcmService> service, BackendEvent even
             if (config && config->sync_on_update) {
                 auto task = start_sync_task(service.clone(), id);
                 if (task.is_err())
-                    rstd::log::error("provider {} rescan failed to start: {}", id,
-                                     task.as_ref().unwrap_err());
+                    rstd::log::error(
+                        "provider {} rescan failed to start: {}", id, task.as_ref().unwrap_err());
             }
         }
         RSTD_CASE(DeleteProvider, id) {}

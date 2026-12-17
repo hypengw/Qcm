@@ -364,8 +364,8 @@ auto ResourceCache::respond(ResourceRequest request) const
     if (not_modified(version.meta.policy, request.headers))
         co_return Ok(
             ResourceDelivery::Body(empty_response(i32(304), restore(version.meta.headers))));
-    auto requested = select_range(request.headers, version.meta.geometry.length,
-                                  version.meta.policy.range_value());
+    auto requested = select_range(
+        request.headers, version.meta.geometry.length, version.meta.policy.range_value());
     if (requested.is_none()) {
         auto headers = restore(version.meta.headers);
         (void)headers.set("content-range"_str,
@@ -424,8 +424,8 @@ auto ResourceCache::respond(ResourceRequest request) const
     (void)headers.set("content-length"_str, rstd::format("{}", range.end - range.start).as_str());
     if (version.meta.ranges || rstd_co_try(co_await storage().complete(version.clone())))
         (void)headers.set("accept-ranges"_str, "bytes"_str);
-    bool partial = range.start != u64() || range.end != version.meta.geometry.length ||
-                   requested->partial;
+    bool partial =
+        range.start != u64() || range.end != version.meta.geometry.length || requested->partial;
     if (partial)
         (void)headers.set(
             "content-range"_str,

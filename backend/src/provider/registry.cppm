@@ -26,8 +26,8 @@ class ProviderRegistry {
 
 public:
     static auto load_default() -> ProviderResult<ProviderRegistry>;
-    auto metas() const -> slice<ProviderMetaInfo> { return metas_.as_slice(); }
-    auto find(ref<str> type_name) const -> const ProviderMetaInfo* {
+    auto        metas() const -> slice<ProviderMetaInfo> { return metas_.as_slice(); }
+    auto        find(ref<str> type_name) const -> const ProviderMetaInfo* {
         for (const auto& meta : metas_)
             if (meta.type_name == type_name) return rstd::addressof(meta);
         return nullptr;

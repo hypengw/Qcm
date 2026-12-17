@@ -81,8 +81,8 @@ auto resource_response(resource_cache::Response source) -> liserveto::Response {
 }
 
 auto resource_response(resource_cache::ResourceDelivery delivery) -> HttpResponseResult {
-    auto response = rstd_try(rstd::move(delivery).into_response(),
-                             ProcessError::from_resource(rstd::move(_e)));
+    auto response =
+        rstd_try(rstd::move(delivery).into_response(), ProcessError::from_resource(rstd::move(_e)));
     return Ok(resource_response(rstd::move(response)));
 }
 
@@ -92,11 +92,11 @@ static auto image_http(Rc<QcmService> service, liserveto::Request request)
     auto image_type = rstd_co_try(parameter_text(request, "image_type"_str));
     auto id         = rstd_co_try(parameter_id(request, "id"_str));
     auto partition  = request.headers()
-                         .get_unique_text(qcm::protocol::image_cache_partition_header)
-                         .unwrap_or(Some(""_str));
-    auto headers = resource_request_headers(request);
-    auto plan    = rstd_co_try(co_await service.get()->image_resource_plan(
-        id, item_type, image_type, headers, partition));
+                          .get_unique_text(qcm::protocol::image_cache_partition_header)
+                          .unwrap_or(Some(""_str));
+    auto headers    = resource_request_headers(request);
+    auto plan       = rstd_co_try(
+        co_await service.get()->image_resource_plan(id, item_type, image_type, headers, partition));
     if (plan.is_none()) co_return Err(ProcessError::NotFound());
     const auto mismatch = plan->partition_mismatch;
     auto       delivery = rstd_co_try(
@@ -128,8 +128,7 @@ static auto audio_http(Rc<QcmService> service, liserveto::Request request)
 auto resource_http_routes(Rc<QcmService> service) -> liserveto::Router {
     liserveto::Router router;
     router.mount("/resource-file-leases"_str, file_lease_endpoint(service.clone())).unwrap();
-    router
-        .get("/image/{item_type}/{id}/{image_type}"_str, qcm_http_endpoint(service, image_http))
+    router.get("/image/{item_type}/{id}/{image_type}"_str, qcm_http_endpoint(service, image_http))
         .unwrap();
     router.get("/audio/{item_type}/{id}"_str, qcm_http_endpoint(service, audio_http)).unwrap();
     return router;

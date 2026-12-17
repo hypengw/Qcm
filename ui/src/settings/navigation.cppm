@@ -48,9 +48,9 @@ auto remember_settings_search(bool locked) -> SettingsSearchState {
 auto settings_header(SettingsSearchState state, vui::Scalar width, bool wide, bool locked,
                      mat::ClickAction dismiss) -> cx::Element {
     using namespace vui;
-    const auto       theme  = mat::current_theme();
-    const auto       search = state.set_expanded(true);
-    auto             header = cx::row(
+    const auto theme  = mat::current_theme();
+    const auto search = state.set_expanded(true);
+    auto       header = cx::row(
         {
             .modifier  = cx::Modifier {}.size(width, 60).padding(4),
             .vertical  = Some(Alignment::Center),

@@ -310,7 +310,7 @@ auto navigation(Page page, cx::State<Route> route, bool compact, vui::Scalar hei
             (void)route.set({ .page = target });
         } };
         auto label = page_label(target);
-        auto       icon     = mat::button_icon_slot(destination.icon());
+        auto icon  = mat::button_icon_slot(destination.icon());
         if (compact) {
             items.push(mat::navigation_bar_item({
                                                     .label    = rstd::move(label),

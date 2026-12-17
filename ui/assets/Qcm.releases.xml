@@ -1,4 +1,16 @@
 <releases>
+  <release version="1.6.0" date="2026-12-17">
+    <description>
+      <ul>
+        <li>add music from multiple local folders to your library</li>
+        <li>scan new and changed files and group tracks by album and artist</li>
+        <li>keep favorites and playlists when folders go offline or tracks are renamed</li>
+        <li>show embedded artwork, cover images and matching LRC lyrics for local tracks</li>
+        <li>play local files directly without copying them into the music cache</li>
+        <li>fix missing Jellyfin and Subsonic plugins in Flatpak installations</li>
+      </ul>
+    </description>
+  </release>
   <release version="1.5.1" date="2026-12-15">
     <description>
       <ul>
