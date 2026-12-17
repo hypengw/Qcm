@@ -74,4 +74,6 @@ sources = ["bin/main.cpp"]
 link-stdlib = false
 
 [runtime-dependencies]
+qcm-jellyfin-lua = { workspace = true }
 qcm-player = { workspace = true }
+qcm-subsonic-lua = { workspace = true }

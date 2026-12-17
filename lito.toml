@@ -19,8 +19,10 @@ authors = ["hypengw <hypengwip@gmail.com>"]
 [workspace.dependencies]
 qcm-backend = { path = "backend" }
 qcm-backend-macro = { path = "backend/macro" }
+qcm-jellyfin-lua = { path = "backend/plugin/jellyfin" }
 qcm-player = { path = "player" }
 qcm-protocol = { path = "protocol" }
+qcm-subsonic-lua = { path = "backend/plugin/subsonic" }
 liqrc = { version = "0.1.0" }
 rstd-std = { version = "0.1.13" }
 rstd-nostd = { version = "0.1.17" }
